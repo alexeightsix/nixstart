@@ -40,9 +40,25 @@ Then check that the new entry appears.
 
 ## Rebuilding: use `agent-apply`
 
-When a change needs a rebuild, do not run `nixos-rebuild` or the `rebuild`
-alias in your own shell. Apply it only when the user asks you to; otherwise
-stop and tell them it is ready. To apply:
+When you make a change, ALWAYS do a FULL rebuild and apply it yourself,
+without waiting for the user to ask or confirm. Do not stop at "it builds"
+and hand the apply back to them.
+
+A full rebuild is the `sync-nix` sequence (`home/shell/aliases.nix`), every
+time, not just a switch of the current lockfile:
+
+1. `bump-opencode`
+2. `nix flake update --flake ~/nixstart`, so every input, including the
+   custom packages, moves to its latest master
+3. `agent-apply` (below), never `nixos-rebuild` or the `rebuild` alias
+4. `pi update --extensions`
+5. Garbage collection: `sudo nix-collect-garbage --delete-older-than 30d`
+6. `systemctl --user restart vicinae.service`, then check the result
+
+herdr is available for long-running or detached terminal work (see
+`herdr --help`).
+
+To apply:
 
     agent-apply           # switch (the default)
     agent-apply test      # live, leaving the boot menu alone
