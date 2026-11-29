@@ -235,8 +235,8 @@ let
       panel_off="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/display-panel-off"
 
       # Same test as the script's: connected and carrying a mode.
-      external=$(xrandr --query | awk -v int="$internal" '
-        /^[^ ]/            { out = ($2 == "connected" && $1 != int) ? $1 : ""; next }
+      external=$(xrandr --query | awk -v panel="$internal" '
+        /^[^ ]/            { out = ($2 == "connected" && $1 != panel) ? $1 : ""; next }
         out != ""          { print out; out = "" }
       ')
 
