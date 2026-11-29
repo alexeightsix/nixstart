@@ -34,12 +34,20 @@ let
   script = pkgs.writeShellApplication {
     name = "display-dock";
     runtimeInputs = [
+      pkgs.coreutils # id, rm
       pkgs.xrandr
       pkgs.gawk
       pkgs.gnugrep
     ];
     text = ''
       internal=${lib.escapeShellArg dock.internal}
+
+      # Set by display-panel-toggle, below. A flag rather than an xrandr call
+      # of its own because the watcher re-runs this on every drm event — and
+      # switching an output off is one — so a panel turned off behind this
+      # script's back comes straight back on. Runtime dir, so a reboot or a
+      # new session always starts with the panel lit.
+      panel_off="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/display-panel-off"
       ${lib.optionalString below ''
         # The mode --auto would pick, as WxH, so the centred placement
         # further down can do arithmetic on a layout not yet applied.
@@ -118,6 +126,10 @@ let
         # is what makes it easy to miss — what gives it away is `flameshot
         # gui` grabbing a canvas twice the height of the screen.
         args+=(--output "$internal" ${internalModeArg} --primary --pos 0x0)
+        # Undocked, the panel is the only screen, so the flag cannot apply —
+        # and it is dropped rather than kept, so that docking again later
+        # does not come back to a dark panel nobody remembers turning off.
+        rm -f "$panel_off"
         xrandr "''${args[@]}"
         exit 0
       fi
@@ -163,6 +175,9 @@ let
       # The panel: off, or kept on at the end of the chain it sits next to.
       # right-of anchors to the last external, left-of to the first, so that
       # it lands outside the row rather than in the middle of it.
+      if [ -e "$panel_off" ]; then
+        args+=(--output "$internal" --off)
+      else
       ${
         lib.optionalString (!dock.keepInternal) ''
           args+=(--output "$internal" --off)
@@ -198,14 +213,77 @@ let
 
         args+=(--output "$internal" ${internalModeArg} --pos "''${x}x''${row_height}")
       ''}
+      fi
 
       xrandr "''${args[@]}"
+    '';
+  };
+
+  # The panel on and off while docked — for watching something on the
+  # monitor without the laptop lit up underneath it. Flips the flag and lets
+  # the script above apply it, so there is one place that decides the layout.
+  toggle = pkgs.writeShellApplication {
+    name = "display-panel-toggle";
+    runtimeInputs = [
+      pkgs.coreutils # id, touch, rm
+      pkgs.xrandr
+      pkgs.gawk
+      pkgs.libnotify
+    ];
+    text = ''
+      internal=${lib.escapeShellArg dock.internal}
+      panel_off="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/display-panel-off"
+
+      # Same test as the script's: connected and carrying a mode.
+      external=$(xrandr --query | awk -v int="$internal" '
+        /^[^ ]/            { out = ($2 == "connected" && $1 != int) ? $1 : ""; next }
+        out != ""          { print out; out = "" }
+      ')
+
+      if [ -z "$external" ]; then
+        notify-send --app-name=Display --icon=video-display \
+          -h string:x-dunst-stack-tag:display-panel \
+          "Laptop screen" "No external monitor — keeping the panel on"
+        exit 0
+      fi
+
+      if [ -e "$panel_off" ]; then
+        rm -f "$panel_off"
+        state="on"
+      else
+        touch "$panel_off"
+        state="off"
+      fi
+
+      ${lib.getExe script}
+
+      notify-send --app-name=Display --icon=video-display \
+        -h string:x-dunst-stack-tag:display-panel \
+        "Laptop screen" "Panel $state"
     '';
   };
 in
 {
   config = lib.mkIf dock.enable {
-    home.packages = [ script ];
+    home.packages = [
+      script
+      toggle
+    ];
+
+    # Named for what you would type: "screen", "panel", "laptop".
+    xdg.desktopEntries.display-panel-toggle = {
+      name = "Toggle Laptop Screen";
+      genericName = "Laptop Screen";
+      comment = "Turn the built-in panel off or back on while an external monitor is connected";
+      icon = "video-display";
+      exec = lib.getExe toggle;
+      terminal = false;
+      categories = [
+        "Settings"
+        "HardwareSettings"
+      ];
+      settings.Keywords = "screen;panel;laptop;display;monitor;internal;off;on;toggle;movie;blank;";
+    };
 
     # Applied once when the session comes up. After autorandr, so that a saved
     # profile is the starting point and this only has to correct it.
