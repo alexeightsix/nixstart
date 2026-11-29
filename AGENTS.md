@@ -53,7 +53,10 @@ time, not just a switch of the current lockfile:
 3. `agent-apply` (below), never `nixos-rebuild` or the `rebuild` alias
 4. `pi update --extensions`
 5. Garbage collection: `sudo nix-collect-garbage --delete-older-than 30d`
-6. `systemctl --user restart vicinae.service`, then check the result
+6. `systemctl --user restart vicinae.service`, then check the result. Do
+   this even when the change only edits an existing launcher program:
+   vicinae caches each entry's `Exec`, which is a store path, so until it
+   restarts it keeps running the old build.
 
 herdr is available for long-running or detached terminal work (see
 `herdr --help`).
