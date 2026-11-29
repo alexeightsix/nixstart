@@ -45,6 +45,7 @@ let
   opencodeUpstream = inputs.opencode.packages.${pkgs.stdenv.hostPlatform.system};
   opencodeNodeModulesHash = {
     "2.2.5" = "sha256-+GgLX4lq8fPOJVoDGp220uiCTLB0ZwrBkcNo36q9MZU=";
+    "2.4.3" = "sha256-IQmeXlaBODwO8oIGeQuQYiSRRKqVwo2P8UpRsYfFhAg=";
   };
   opencodeVersion = builtins.head (lib.splitString "+" opencodeUpstream.opencode.version);
   opencodeHashed =

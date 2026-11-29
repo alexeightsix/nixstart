@@ -70,7 +70,7 @@
     # Deliberately no `inputs.nixpkgs.follows`, for the same reason as
     # coding-agents: the package carries a node_modules hash computed against
     # its own nixpkgs' bun.
-    opencode.url = "github:anomalyco/opencode/v2.2.5";
+    opencode.url = "github:anomalyco/opencode/v2.4.3";
 
     # witr — "why is this running?": traces a process, port, container or file
     # back to the chain that started it. Taken from its own flake.

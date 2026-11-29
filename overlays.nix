@@ -42,4 +42,12 @@ inputs: final: prev: {
     doCheck = false;
   });
 
+  # Obsidian 1.15.1 on Electron 45 dies at startup with "Cannot read
+  # properties of undefined (reading 'origin')" in main.js. nixpkgs moved
+  # its electron from 43 to 45 between 2026-10-27 and 2026-11-27 with the
+  # Obsidian version unchanged, and 43 runs it fine. Pinned here rather than
+  # in system/desktop/apps.nix so the i3 autostart gets the same build.
+  # Drop this once a newer Obsidian starts on the default electron.
+  obsidian = prev.obsidian.override { electron = final.electron_43; };
+
 }
