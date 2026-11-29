@@ -248,7 +248,14 @@ vim.api.nvim_create_user_command("OilToggle", function()
   end
 end, { nargs = 0 })
 
-vim.keymap.set("n", "<leader>e", "<CMD>:OilToggle<CR>")
+if vim.g.vscode then
+  -- Inside VS Code (vscode-neovim) there's no floating Oil: toggle its sidebar.
+  vim.keymap.set("n", "<leader>e", function()
+    require("vscode").action("workbench.action.toggleSidebarVisibility")
+  end)
+else
+  vim.keymap.set("n", "<leader>e", "<CMD>:OilToggle<CR>")
+end
 
 vim.keymap.set("n", "<leader>td", "<CMD>Gitsigns toggle_deleted<CR>")
 

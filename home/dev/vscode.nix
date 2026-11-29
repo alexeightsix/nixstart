@@ -105,7 +105,17 @@ let
     ];
 
   keybindings = (pkgs.formats.json { }).generate "vscode-keybindings.json" (
-    togglePane "ctrl+alt+p" "github-pull-requests" ++ togglePane "ctrl+alt+r" "github-pull-request"
+    togglePane "ctrl+alt+p" "github-pull-requests"
+    ++ togglePane "ctrl+alt+r" "github-pull-request"
+    # space e in the editor is Neovim's <leader>e (lua/config/keys.lua); this
+    # one closes the sidebar again once it has focus.
+    ++ [
+      {
+        key = "space e";
+        command = "workbench.action.toggleSidebarVisibility";
+        when = "sideBarFocus && !inputFocus";
+      }
+    ]
   );
 in
 {
