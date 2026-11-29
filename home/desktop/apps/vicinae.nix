@@ -41,6 +41,9 @@ let
         "/var/lib/flatpak/exports/share/applications"
         "${config.home.homeDirectory}/.local/share/flatpak/exports/share/applications"
       ];
+      # The built-in AI chat (AI Chat, Quick AI, ...): no model is set up, so
+      # it only clutters the results.
+      ai.enabled = false;
       calculator.enabled = false;
       manage-shortcuts.entrypoints.create.enabled = true;
       shortcuts = {
