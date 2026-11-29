@@ -44,6 +44,7 @@
     ./dev/agents.nix
     ./dev/claude-plugins.nix
     ./dev/pi.nix
+    ./dev/vscode.nix
   ];
 
   # Both live in this repository, so the store path is this flake's source.

@@ -16,6 +16,9 @@ builtins.elem name [
   "intelephense"
   "via"
   "vscode-extension-github-copilot"
+  "vscode"
+  "vscode-extension-bmewburn-vscode-intelephense-client"
+  "vscode-extension-anthropic-claude-code"
 ]
 
 # The Android SDK, which is one licence spread over seventeen derivations.

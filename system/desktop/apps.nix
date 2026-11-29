@@ -56,4 +56,10 @@
 
   services.ratbagd.enable = true;
   programs.dconf.enable = true;
+
+  # For applications whose upstream ships a Flatpak ahead of nixpkgs —
+  # Ladybird's alpha releases come from its own Flatpak remote, while
+  # nixpkgs carries an unstable snapshot. The apps themselves are installed
+  # per user with `flatpak install --user`, not declared here.
+  services.flatpak.enable = true;
 }

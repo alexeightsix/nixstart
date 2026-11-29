@@ -37,6 +37,9 @@ let
         "${config.home.homeDirectory}/.nix-profile/share/applications"
         "${config.home.homeDirectory}/.local/share/applications"
         "/run/current-system/sw/share/applications"
+        # Flatpak apps (system/desktop/apps.nix), system-wide and per user.
+        "/var/lib/flatpak/exports/share/applications"
+        "${config.home.homeDirectory}/.local/share/flatpak/exports/share/applications"
       ];
       calculator.enabled = false;
       manage-shortcuts.entrypoints.create.enabled = true;
