@@ -93,6 +93,9 @@ case "$MODE" in
         systemctl --user daemon-reload || true
         systemctl --user restart weather-wallpaper.service 2>/dev/null || true
         systemctl --user start display-dock.service display-dock-watch.service 2>/dev/null || true
+        # vicinae caches each launcher entry's Exec, a store path, so without
+        # this a new program is missing and a changed one runs its old build.
+        systemctl --user try-restart vicinae.service 2>/dev/null || true
         i3-msg restart >/dev/null 2>&1 || true
         warn "Done. If Ctrl+; still fails, log out and back in — the portal is a"
         warn "system service and the session needs to pick it up."
