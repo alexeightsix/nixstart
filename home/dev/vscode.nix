@@ -35,7 +35,21 @@ let
   settings = (pkgs.formats.json { }).generate "vscode-settings.json" ({
     "workbench.colorTheme" = "Rosé Pine";
     "workbench.startupEditor" = "none";
-    "window.menuBarVisibility" = "toggle";
+    "window.menuBarVisibility" = "compact";
+    "window.commandCenter" = false;
+    "workbench.layoutControl.enabled" = false;
+    "workbench.browser.showInTitleBar" = false;
+    "workbench.activityBar.location" = "hidden";
+    "workbench.activityBar.compact" = true;
+    "extensions.ignoreRecommendations" = true;
+
+    # Copilot chat is off; Claude Code is the assistant.
+    "chat.agent.enabled" = false;
+    "chat.viewSessions.enabled" = false;
+    "chat.contextUsage.enabled" = false;
+
+    "git.autofetch" = true;
+    "comments.thread.confirmOnCollapse" = "never";
 
     "editor.fontFamily" = font;
     "editor.fontSize" = fontSize;
@@ -65,7 +79,7 @@ let
 
     # Versions come from the lockfile, not VS Code.
     "update.mode" = "none";
-    "extensions.autoUpdate" = false;
+    "extensions.autoUpdate" = "off";
     "extensions.autoCheckUpdates" = false;
     "telemetry.telemetryLevel" = "off";
     "intelephense.telemetry.enabled" = false;
@@ -74,6 +88,44 @@ let
     "go.toolsManagement.checkForUpdates" = "off";
     "go.toolsManagement.autoUpdate" = false;
     "rust-analyzer.server.path" = "rust-analyzer";
+
+    # gopls as lua/config/lsp.lua sets it up, and golangci-lint (v2) for
+    # linting, as Neovim's diagnostics have it.
+    "go.lintTool" = "golangci-lint-v2";
+    # The extension looks for a binary named golangci-lint-v2 and downloads
+    # one into ~/go/bin when it's missing; use the one on PATH instead.
+    "go.alternateTools" = {
+      "golangci-lint-v2" = "golangci-lint";
+    };
+    "gopls" = {
+      analyses = {
+        unusedparams = true;
+        shadow = false;
+        nilness = true;
+        unusedwrite = true;
+        useany = true;
+        ST1000 = false;
+        ST1003 = false;
+        QF1008 = false;
+      };
+      staticcheck = true;
+      gofumpt = true;
+      usePlaceholders = true;
+      completeUnimported = true;
+      semanticTokens = true;
+      deepCompletion = false;
+      directoryFilters = [
+        "-**/node_modules"
+        "-**/.git"
+      ];
+      hints = {
+        assignVariableTypes = true;
+        compositeLiteralFields = true;
+        constantValues = true;
+        parameterNames = true;
+        rangeVariableTypes = true;
+      };
+    };
 
     "[javascript]" = prettier;
     "[javascriptreact]" = prettier;
@@ -115,10 +167,37 @@ let
         command = "workbench.action.toggleSidebarVisibility";
         when = "sideBarFocus && !inputFocus";
       }
+
+      # shift+k in normal mode is Neovim's K (lua/config/keys.lua): the LSP
+      # hover, which is a function's signature on a call. gopls shows only a
+      # variable's type there, not its fields, so a second shift+k while the
+      # hover is up peeks the type's definition: the struct itself.
+      {
+        key = "shift+k";
+        command = "editor.action.showHover";
+        when = "editorTextFocus && neovim.mode == normal && !editorHoverVisible";
+      }
+      {
+        key = "shift+k";
+        command = "editor.action.peekTypeDefinition";
+        when = "editorTextFocus && neovim.mode == normal && editorHoverVisible";
+      }
     ]
   );
 in
 {
+  # The Go extension's other tools: the debugger, staticcheck, and the
+  # generators behind "Go: Generate Unit Tests", "Add Tags To Struct Fields"
+  # and "Generate Interface Stubs". gopls and golangci-lint come from
+  # home/dev/neovim.nix.
+  home.packages = with pkgs; [
+    delve
+    go-tools
+    gotests
+    gomodifytags
+    impl
+  ];
+
   programs.vscode = {
     enable = true;
     package = pkgs.vscode;
@@ -141,6 +220,18 @@ in
       bmewburn.vscode-intelephense-client
       rust-lang.rust-analyzer
       sumneko.lua
+    ]
+    # Go by GoLand (public preview): GoLand's Go analysis as a language
+    # server. Not in nixpkgs yet. Disable golang.go in a workspace that uses
+    # it, or both servers answer and every result shows up twice.
+    ++ pkgs.vscode-utils.extensionsFromVscodeMarketplace [
+      {
+        publisher = "jetbrains";
+        name = "goland-server";
+        version = "0.0.181";
+        arch = "linux-x64";
+        hash = "sha256-esDnsZHBp1rMI4qMIadTWtJZ+bRFEUcqA6P+LpWES4Y=";
+      }
     ];
   };
 

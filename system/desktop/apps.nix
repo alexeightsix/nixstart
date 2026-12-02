@@ -13,6 +13,7 @@
     slack
     discord
     zoom-us
+    teams-for-linux # Microsoft dropped its Linux client; this is the community wrapper
     telegram-desktop
 
     # notes, api, db

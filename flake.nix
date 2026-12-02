@@ -34,8 +34,8 @@
     # rather than repeated here.
     #
     # Only the package is used, never the overlay: the overlay also replaces
-    # claude-code and codex, which come from nixpkgs in home/dev/agents.nix
-    # and are fine as they are.
+    # claude-code, which comes from nixpkgs in home/dev/agents.nix and is
+    # fine as it is.
     #
     # Deliberately no `inputs.nixpkgs.follows`. The derivation pins an
     # npmDepsHash computed against its own nixpkgs, and that hash does not
@@ -60,17 +60,6 @@
     # version visible in the file and means `nix flake update` cannot move it
     # on its own — bumping ghostty is an edit to this line.
     ghostty.url = "github:ghostty-org/ghostty/ca91d0a24e67b3eecdb23c943227cd2b3908747b";
-
-    # opencode from its own flake rather than nixpkgs, which trails the
-    # releases (2.1.4 against 2.2.4 upstream when this was added). Pinned to
-    # a release tag like ghostty is pinned to a commit, so `nix flake update`
-    # cannot move it; the `bump-opencode` alias rewrites this line to the newest
-    # release, and `update` / `sync-nix` run it first.
-    #
-    # Deliberately no `inputs.nixpkgs.follows`, for the same reason as
-    # coding-agents: the package carries a node_modules hash computed against
-    # its own nixpkgs' bun.
-    opencode.url = "github:anomalyco/opencode/v2.4.3";
 
     # witr — "why is this running?": traces a process, port, container or file
     # back to the chain that started it. Taken from its own flake.

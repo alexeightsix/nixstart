@@ -47,13 +47,12 @@ and hand the apply back to them.
 A full rebuild is the `sync-nix` sequence (`home/shell/aliases.nix`), every
 time, not just a switch of the current lockfile:
 
-1. `bump-opencode`
-2. `nix flake update --flake ~/nixstart`, so every input, including the
+1. `nix flake update --flake ~/nixstart`, so every input, including the
    custom packages, moves to its latest master
-3. `agent-apply` (below), never `nixos-rebuild` or the `rebuild` alias
-4. `pi update --extensions`
-5. Garbage collection: `sudo nix-collect-garbage --delete-older-than 30d`
-6. Check the result. `agent-apply` restarts vicinae itself
+2. `agent-apply` (below), never `nixos-rebuild` or the `rebuild` alias
+3. `pi update --extensions`
+4. Garbage collection: `sudo nix-collect-garbage --delete-older-than 30d`
+5. Check the result. `agent-apply` restarts vicinae itself
    (`scripts/apply/apply.sh`): vicinae caches each entry's `Exec`, which is
    a store path, so until it restarts it keeps running the old build.
 

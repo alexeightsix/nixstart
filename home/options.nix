@@ -298,7 +298,7 @@ in
     agents = mkOption {
       type = types.bool;
       default = false;
-      description = "Coding agents: claude-code, codex, opencode, pi.";
+      description = "Coding agents: claude-code, pi.";
     };
   };
 }
