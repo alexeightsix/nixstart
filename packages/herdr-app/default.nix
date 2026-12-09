@@ -27,11 +27,11 @@ let
   # below makes sure it never has to.
   core = stdenv.mkDerivation rec {
     pname = "herdr-core";
-    version = "0.1.20";
+    version = "0.1.23";
 
     src = fetchurl {
       url = "https://releases.herdr.dev/core/${version}/herdr-core-linux-x86_64.tar.gz";
-      hash = "sha256-rGuGiQxFGjdYRiCqpDi3G8DQvUMKLnwdfglfBSxBTnQ=";
+      hash = "sha256-wneaGD2NrlGD4Io0krf8sk6V1domOGQoNlqISpwCBm0=";
     };
     sourceRoot = ".";
 
@@ -43,11 +43,11 @@ let
 in
 stdenv.mkDerivation rec {
   pname = "herdr-app";
-  version = "0.1.15";
+  version = "0.1.19";
 
   src = fetchurl {
     url = "https://releases.herdr.dev/app/${version}/herdr-app-linux-x86_64.tar.gz";
-    hash = "sha256-+Z4eBL6CwOELL2nudAPKNDhvSA2SUR31hlr0cD52Vd0=";
+    hash = "sha256-a1N3wj7pdXyEeR1ON0+c1TkwxSjZgCB6jwk0jw7f7zk=";
   };
 
   nativeBuildInputs = [

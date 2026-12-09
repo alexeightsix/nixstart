@@ -17,7 +17,7 @@ does not appear in it. Check this every time you add a package:
 - **TUI program or script**: add an `xdg.desktopEntries.<name>` whose `exec`
   opens it in ghostty
   (`${lib.getExe config.programs.ghostty.package} -e …`), the way
-  `home/desktop/audio/bluetooth-headphones.nix` does for `bt`.
+  `home/desktop/apps/network.nix` does.
 
 Skip this only for plain command-line tools that nobody launches on their
 own (`ripgrep`, `jq`, or libraries pulled in for other packages). When

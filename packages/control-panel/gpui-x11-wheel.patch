@@ -1,0 +1,39 @@
+--- a/src/platform/linux/x11/client.rs	2026-12-09 14:20:45.045263969 -0500
++++ b/src/platform/linux/x11/client.rs	2026-12-09 14:20:45.065139947 -0500
+@@ -1128,11 +1128,10 @@
+                     }
+                     Some(ButtonOrScroll::Scroll(direction)) => {
+                         drop(state);
+-                        // Emulated scroll button presses are sent simultaneously with smooth scrolling XinputMotion events.
+-                        // Since handling those events does the scrolling, they are skipped here.
+-                        if !event
+-                            .flags
+-                            .contains(xinput::PointerEventFlags::POINTER_EMULATED)
++                        // nixstart: wheel buttons drive scrolling, emulated or not, and the
++                        // smooth-scroll valuators below are ignored. The valuator path
++                        // produced no scrolling at all for a mouse behind keyd's virtual
++                        // pointer, while every notch still arrives here as a button.
+                         {
+                             let scroll_delta = match direction {
+                                 ScrollDirection::Up => Point::new(0.0, SCROLL_LINES),
+@@ -1195,18 +1194,8 @@
+                     }));
+                 }
+ 
+-                state = self.0.borrow_mut();
+-                if let Some(mut pointer) = state.pointer_device_states.get_mut(&event.sourceid) {
+-                    let scroll_delta = get_scroll_delta_and_update_state(pointer, &event);
+-                    drop(state);
+-                    if let Some(scroll_delta) = scroll_delta {
+-                        window.handle_input(PlatformInput::ScrollWheel(make_scroll_wheel_event(
+-                            position,
+-                            scroll_delta,
+-                            modifiers,
+-                        )));
+-                    }
+-                }
++                // nixstart: smooth-scroll valuators are not used; see the wheel
++                // buttons in XinputButtonPress.
+             }
+             Event::XinputEnter(event) if event.mode == xinput::NotifyMode::NORMAL => {
+                 let window = self.get_window(event.event)?;

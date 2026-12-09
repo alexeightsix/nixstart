@@ -45,9 +45,6 @@ vim.opt.writebackup = false                -- if a file is being edited by anoth
 vim.diagnostic.config({
   virtual_text = true,
   float = false,
-  jump = {
-    float = false,
-  },
   update_in_insert = true,
 })
 

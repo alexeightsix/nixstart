@@ -36,7 +36,11 @@ in
   config = lib.mkIf cfg.agents {
     home.packages = [
       pkgs.claude-code
+      pkgs.claude-desktop # packages/claude-desktop, the official Linux beta
       pkgs.grok-cli
+      # Google's agents, for Gemini 4 Neon (a hosted model; nothing runs locally).
+      pkgs.antigravity-ide
+      pkgs.antigravity-cli # replaces gemini-cli, which Google retired
 
       # herdr, the agent multiplexer: the TUI from nixpkgs, and the desktop
       # app (with its herdr-core server) from packages/herdr-app.

@@ -125,32 +125,6 @@ let
     '';
   };
 
-  # Volume control on the left of $mod+0, Bluetooth on the right. The assigns
-  # put both on workspace 10 and the default split lays them side by side, but
-  # in whichever order their windows happen to map — so the second is only
-  # started once the first is on screen.
-  audioPanels = pkgs.writeShellApplication {
-    name = "i3-audio-panels";
-    runtimeInputs = [
-      pkgs.coreutils # seq, sleep
-      pkgs.i3
-      pkgs.jq
-      pkgs.pavucontrol
-      pkgs.blueman
-    ];
-    text = ''
-      pavucontrol &
-      for _ in $(seq 50); do
-        if i3-msg -t get_tree \
-          | jq -e 'any(.. | objects; .window_properties?.class? == "pavucontrol")' > /dev/null; then
-          break
-        fi
-        sleep 0.2
-      done
-      exec blueman-manager
-    '';
-  };
-
   # $mod+Return opens Herdr and starts a new space in it. Herdr is a single
   # window over herdr-core's terminals, so a press with it already open
   # reuses that window rather than starting another. Ghostty stays for the
@@ -314,12 +288,13 @@ in
     exec --no-startup-id ${lib.getExe pkgs.picom} --config ${
       config.xdg.configFile."picom/picom.conf".source
     } -b
-    exec --no-startup-id ${lib.getExe pkgs.feh} --bg-fill ${desktop._resolvedWallpaper}
+    exec --no-startup-id ${desktop._applyWallpaper}
 
-    # The volume and Bluetooth windows, always open on $mod+0 side by side —
-    # see audioPanels. `exec` rather than `exec_always`, so a reload does
-    # not open a second pair.
-    exec --no-startup-id ${lib.getExe audioPanels}
+    # The control panel (packages/control-panel), on the workspace set in its
+    # own settings ($mod+0 unless changed). --login opens it unless "Open at
+    # login" is off there. From PATH: home.packages carries it with its settings.
+    # `exec` rather than `exec_always`, so a reload does not open a second.
+    exec --no-startup-id control-panel --login
     exec --no-startup-id ${monitorScript}
 
     # Obsidian, always open on $mod+6 — the assign below puts it there.
@@ -433,9 +408,8 @@ in
     assign [class="(?i)obsidian"] number 6
     assign [class="^Google-chrome$"] 3
     assign [class="^com.mitchellh.ghostty.login$"] number 1
-    # `number 10` is $mod+0's workspace: "10" on the primary screen.
-    assign [class="^Blueman-manager$"] number 10
-    assign [class="^pavucontrol$"] number 10
+    # No assign for the control panel: it moves itself to the workspace set
+    # in its own settings (packages/control-panel).
 
     for_window [class=(?i)firefox] focus
     for_window [class=TelegramDesktop] focus

@@ -42,7 +42,8 @@ let
     text = ''
       internal=${lib.escapeShellArg dock.internal}
 
-      # Set by display-panel-toggle, below. A flag rather than an xrandr call
+      # Set by the control panel's laptop screen switch
+      # (packages/control-panel/panel.zsh). A flag rather than an xrandr call
       # of its own because the watcher re-runs this on every drm event — and
       # switching an output off is one — so a panel turned off behind this
       # script's back comes straight back on. Runtime dir, so a reboot or a
@@ -219,71 +220,10 @@ let
     '';
   };
 
-  # The panel on and off while docked — for watching something on the
-  # monitor without the laptop lit up underneath it. Flips the flag and lets
-  # the script above apply it, so there is one place that decides the layout.
-  toggle = pkgs.writeShellApplication {
-    name = "display-panel-toggle";
-    runtimeInputs = [
-      pkgs.coreutils # id, touch, rm
-      pkgs.xrandr
-      pkgs.gawk
-      pkgs.libnotify
-    ];
-    text = ''
-      internal=${lib.escapeShellArg dock.internal}
-      panel_off="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/display-panel-off"
-
-      # Same test as the script's: connected and carrying a mode.
-      external=$(xrandr --query | awk -v panel="$internal" '
-        /^[^ ]/            { out = ($2 == "connected" && $1 != panel) ? $1 : ""; next }
-        out != ""          { print out; out = "" }
-      ')
-
-      if [ -z "$external" ]; then
-        notify-send --app-name=Display --icon=video-display \
-          -h string:x-dunst-stack-tag:display-panel \
-          "Laptop screen" "No external monitor — keeping the panel on"
-        exit 0
-      fi
-
-      if [ -e "$panel_off" ]; then
-        rm -f "$panel_off"
-        state="on"
-      else
-        touch "$panel_off"
-        state="off"
-      fi
-
-      ${lib.getExe script}
-
-      notify-send --app-name=Display --icon=video-display \
-        -h string:x-dunst-stack-tag:display-panel \
-        "Laptop screen" "Panel $state"
-    '';
-  };
 in
 {
   config = lib.mkIf dock.enable {
-    home.packages = [
-      script
-      toggle
-    ];
-
-    # Named for what you would type: "screen", "panel", "laptop".
-    xdg.desktopEntries.display-panel-toggle = {
-      name = "Toggle Laptop Screen";
-      genericName = "Laptop Screen";
-      comment = "Turn the built-in panel off or back on while an external monitor is connected";
-      icon = "video-display";
-      exec = lib.getExe toggle;
-      terminal = false;
-      categories = [
-        "Settings"
-        "HardwareSettings"
-      ];
-      settings.Keywords = "screen;panel;laptop;display;monitor;internal;off;on;toggle;movie;blank;";
-    };
+    home.packages = [ script ];
 
     # Applied once when the session comes up. After autorandr, so that a saved
     # profile is the starting point and this only has to correct it.

@@ -68,6 +68,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Rust builds with the dependencies as their own derivation, so changing
+    # packages/control-panel recompiles the panel and not GPUI's ~700 crates.
+    crane.url = "github:ipetkov/crane";
+
     # A fork of glow with a built-in rose-pine style, matching Ghostty, the
     # bar, vicinae and Neovim. The `md` alias is glow.
     glow-rose-pine = {
@@ -85,7 +89,21 @@
       flake = false;
     };
 
+    # Rex, Superlogical's terminal multiplexer: its own prebuilt flake, with
+    # the home-manager module used in home/dev/rex.nix. The channel URL locks
+    # to a per-release URL, so `nix flake update` moves it to the newest stable.
+    rex = {
+      url = "https://pkgs.superlogical.com/rex/nix/stable.tar.gz";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
+    # Neovim's source, ahead of nixpkgs. Pinned to the v0.13.0 release commit;
+    # overlays.nix builds nixpkgs' neovim-unwrapped from it. Drop this and the
+    # overlay once nixpkgs carries 0.13.
+    neovim-src = {
+      url = "github:neovim/neovim/16d7f0183c8213197910de9c444f7e918d30cf30";
+      flake = false;
+    };
   };
 
   outputs =

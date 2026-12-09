@@ -22,8 +22,24 @@ let
     lib.sort (a: b: indexOf a > indexOf b) (builtins.filter (n: indexOf n >= 0) wallpapers)
   );
 
-  chosen = if desktop.wallpaper == null then latest else desktop.wallpaper;
-  base = "${cfg.wallpapers}/${chosen}";
+  # The wallpaper until one is picked in the control panel.
+  default = if desktop.wallpaper == null then latest else desktop.wallpaper;
+
+  # The pick, made in the control panel (`wallpaper-apply --set`) and kept in
+  # the state dir, so it sticks across reboots and rebuilds without being a
+  # rebuild itself. Missing, or naming a file no longer in wallpapers/, means
+  # the default. Shell, sourced by both scripts below; sets $dir, $chosen and
+  # $base.
+  state = "${config.xdg.stateHome}/nixstart/wallpaper";
+  resolve = ''
+    dir=${lib.escapeShellArg "${cfg.wallpapers}"}
+    state=${lib.escapeShellArg state}
+    chosen=$(cat "$state" 2>/dev/null || true)
+    if [ -z "$chosen" ] || [ ! -f "$dir/$chosen" ]; then
+      chosen=${lib.escapeShellArg default}
+    fi
+    base="$dir/$chosen"
+  '';
 
   dynamic = "${config.home.homeDirectory}/.cache/wallpaper-dynamic.jpg";
 
@@ -40,10 +56,22 @@ let
       pkgs.xrandr
       pkgs.gawk
       pkgs.imagemagick
+      pkgs.jq
       pkgs.weather-wallpaper
     ];
     text = ''
-      base=${lib.escapeShellArg base}
+      ${resolve}
+
+      # Legibility depends on the image, so each wallpaper has its own colours
+      # in wallpapers/colors.json (filename -> text and shadow, as #RRGGBB,
+      # #RGB, "white" or "black"). One missing from it gets the weather
+      # textColor and shadowColor options. Parsed by
+      # packages/weather-wallpaper/robustness.patch.
+      text=$(jq -r --arg w "$chosen" '.[$w].text // empty' "$dir/colors.json" 2>/dev/null || true)
+      shadow=$(jq -r --arg w "$chosen" '.[$w].shadow // empty' "$dir/colors.json" 2>/dev/null || true)
+      export WALLPAPER_TEXT_COLOR="''${text:-${desktop.weather.textColor}}"
+      export WALLPAPER_SHADOW_COLOR="''${shadow:-${desktop.weather.shadowColor}}"
+
       canvas="$(mktemp --suffix=.jpg)"
       trap 'rm -f "$canvas"' EXIT
 
@@ -123,6 +151,49 @@ let
     '';
   };
 
+  # Sets the wallpaper: the chosen image at once, then the weather run on top
+  # of it when that is on. At login (i3.nix) and from the control panel.
+  #
+  #   wallpaper-apply              set the chosen wallpaper
+  #   wallpaper-apply --set NAME   choose NAME (a file in wallpapers/), set it
+  #   wallpaper-apply --current    print the chosen wallpaper's filename
+  #   wallpaper-apply --dir        print the wallpapers directory
+  apply = pkgs.writeShellApplication {
+    name = "wallpaper-apply";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.feh
+      pkgs.systemd
+    ];
+    text = ''
+      ${resolve}
+      case "''${1:-}" in
+        --set)
+          name="''${2:-}"
+          if [ -z "$name" ] || [ "$name" != "$(basename -- "$name")" ] || [ ! -f "$dir/$name" ]; then
+            echo "No wallpaper called ''${name:-(none)}" >&2
+            exit 1
+          fi
+          mkdir -p "$(dirname "$state")"
+          printf '%s\n' "$name" > "$state"
+          chosen=$name
+          base="$dir/$chosen"
+          ;;
+        --current) echo "$chosen"; exit 0 ;;
+        --dir) echo "$dir"; exit 0 ;;
+        "") ;;
+        *) echo "usage: wallpaper-apply [--set NAME | --current | --dir]" >&2; exit 2 ;;
+      esac
+
+      feh --no-fehbg --bg-fill "$base"
+      ${lib.optionalString desktop.weather.enable ''
+        # Draws the temperature on it a few seconds later.
+        systemctl --user start --no-block weather-wallpaper.service || true
+      ''}
+      echo "Wallpaper: $chosen"
+    '';
+  };
+
   # The layout is an input to the image, so a layout change redraws it.
   # Keyed on the layout rather than the event: the first drm event arrives
   # before dock.nix has applied the new layout and is ignored; applying it
@@ -158,12 +229,8 @@ let
   };
 in
 {
-  # What i3's feh line uses. Read by home/desktop/wm/i3.nix.
-  #
-  # Always the base image, even with the weather wallpaper on: it is a store
-  # path and always exists, while the dynamic one may not yet. The weather
-  # run calls feh itself and replaces it a few seconds later.
-  nixstart.home.desktop._resolvedWallpaper = base;
+  # What i3 runs at login. Read by home/desktop/wm/i3.nix.
+  nixstart.home.desktop._applyWallpaper = lib.getExe apply;
 
   systemd.user.services.weather-wallpaper = lib.mkIf desktop.weather.enable {
     Unit = {
@@ -176,14 +243,10 @@ in
       ExecStart = lib.getExe wallpaperFor;
       Environment = [
         # WALLPAPER_INPUT and WALLPAPER_MONITORS are set by the wrapper,
-        # from the canvas it lays out for the screens that are actually on.
+        # from the canvas it lays out for the screens that are actually on;
+        # the colours too, from wallpapers/colors.json.
         "WALLPAPER_OUTPUT=${dynamic}"
         "WALLPAPER_LOCATION=${desktop.weather.location}"
-
-        # Legibility depends on the base image, so the colours are set with
-        # the wallpaper. Parsed by packages/weather-wallpaper/robustness.patch.
-        "WALLPAPER_TEXT_COLOR=${desktop.weather.textColor}"
-        "WALLPAPER_SHADOW_COLOR=${desktop.weather.shadowColor}"
       ];
     };
   };
@@ -214,5 +277,8 @@ in
     Install.WantedBy = [ "timers.target" ];
   };
 
-  home.packages = lib.optional desktop.weather.enable pkgs.weather-wallpaper ++ [ pkgs.feh ];
+  home.packages = lib.optional desktop.weather.enable pkgs.weather-wallpaper ++ [
+    pkgs.feh
+    apply
+  ];
 }

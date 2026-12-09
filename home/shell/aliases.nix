@@ -58,12 +58,6 @@ in
     # rebuild is still a separate, deliberate `sync-nix`.
     bump-ghostty = "rev=$(git ls-remote https://github.com/ghostty-org/ghostty main | cut -f1) && sed -i \"s|github:ghostty-org/ghostty/[0-9a-f]*|github:ghostty-org/ghostty/$rev|\" ${config.home.homeDirectory}/nixstart/flake.nix && echo \"ghostty pinned to $rev — run sync-nix to build it\"";
 
-    # Powering the adapter off drops every Bluetooth connection, so the
-    # headsets come back fresh rather than reattaching to a half-dead session.
-    # The pause gives wireplumber's bluez monitor time to come up before the
-    # adapter returns, or the devices reconnect with no audio profile.
-    restart-audio = "bluetoothctl power off && systemctl --user restart pipewire pipewire-pulse wireplumber && sleep 2 && bluetoothctl power on";
-
     # ~/.zshrc is a store path, so edit the module that generates it.
     zsh = "nvim ${config.home.homeDirectory}/nixstart/home/shell/zsh.nix";
   };

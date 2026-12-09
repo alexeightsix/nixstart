@@ -82,14 +82,15 @@ in
         default = null;
         example = "wallpaper-3.png";
         description = ''
-          Filename under wallpapers/. null means the last one by name, so
-          adding a new wallpaper is all it takes to switch to it.
+          Filename under wallpapers/, used until one is picked in the control
+          panel. null means the last one by name, so adding a new wallpaper is
+          all it takes to switch to it.
         '';
       };
 
-      # Resolved by home/desktop/display/wallpaper.nix: the static image, or the
-      # dynamic one when the weather wallpaper is on. Internal.
-      _resolvedWallpaper = mkOption {
+      # Set by home/desktop/display/wallpaper.nix: the command i3 runs at login
+      # to put the chosen wallpaper up. Internal.
+      _applyWallpaper = mkOption {
         type = types.str;
         internal = true;
         default = "";

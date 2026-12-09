@@ -1,0 +1,8 @@
+[package]
+name = "control-panel"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# X11 only: the desktop is i3, so the Wayland backend would be dead weight.
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "x11"] }

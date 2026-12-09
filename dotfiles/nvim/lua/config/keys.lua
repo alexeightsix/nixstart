@@ -40,7 +40,7 @@ vim.keymap.set("n", "g]", function()
   if not target_diag and #diagnostics > 0 then
     vim.api.nvim_win_set_cursor(0, { diagnostics[1].lnum + 1, diagnostics[1].col })
   else
-    vim.diagnostic.jump({ float = false, wrap = false, count = 1 })
+    vim.diagnostic.jump({ wrap = false, count = 1 })
   end
 end)
 
@@ -294,7 +294,6 @@ vim.keymap.set("n", "<leader>nc", function()
   vim.cmd("e init.lua")
 end)
 
-vim.api.nvim_set_keymap("i", "<C-Right>", 'copilot#Accept("<CR>")', { silent = true, expr = true })
 
 vim.keymap.set("n", "Q", function()
   local line = vim.api.nvim_win_get_cursor(0)[1]

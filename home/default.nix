@@ -25,11 +25,8 @@
 
     ./desktop/power/battery.nix
     ./desktop/power/idle.nix
-    ./desktop/power/easy-boot.nix
 
-    ./desktop/audio/bluetooth-headphones.nix
-    ./desktop/audio/laptop-speakers.nix
-    ./desktop/audio/jbl-speaker.nix
+    ../packages/control-panel/home.nix
 
     ./desktop/apps/ghostty.nix
     ./desktop/apps/vicinae.nix
@@ -37,6 +34,7 @@
     ./desktop/apps/dunst.nix
     ./desktop/apps/gtk.nix
     ./desktop/apps/network.nix
+    ./desktop/apps/google-drive.nix
 
     ./dev/git.nix
     ./dev/neovim.nix
@@ -45,6 +43,7 @@
     ./dev/claude-plugins.nix
     ./dev/pi.nix
     ./dev/vscode.nix
+    ./dev/rex.nix
   ];
 
   # Both live in this repository, so the store path is this flake's source.

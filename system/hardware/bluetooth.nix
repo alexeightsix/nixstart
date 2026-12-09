@@ -5,8 +5,8 @@
 {
   hardware.bluetooth = {
     enable = true;
-    # Radio on from boot. `sp` still powers it down for the laptop speakers;
-    # that lasts until the next boot rather than sticking.
+    # Radio on from boot. The audio panel's laptop speakers still power it
+    # down; that lasts until the next boot rather than sticking.
     powerOnBoot = true;
   };
 

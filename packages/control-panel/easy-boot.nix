@@ -1,6 +1,7 @@
 # Easy boot: power on and land on the desktop, with no LUKS passphrase and no
-# greeter password. Toggled with `scripts/boot/easy-boot.sh on|off`, which flips
-# system/boot/easy-boot-flag.nix and does the parts that cannot live in Nix.
+# greeter password. Toggled by the control panel's easy boot switch
+# (_easy_boot in panel.zsh), which flips easy-boot-flag.nix and does the parts
+# that cannot live in Nix.
 #
 # The disk is not decrypted. Decrypting and re-encrypting the volume in place takes hours
 # each way, which is not something you can switch on and off. Instead, a random
@@ -28,12 +29,12 @@ in
     default = false;
     description = ''
       Unlock cryptroot from a key file in the initrd and auto-login the user.
-      Use scripts/boot/easy-boot.sh to flip it: that script also creates and
-      enrolls the key, and revokes it again when you turn this off.
+      Flipped by the control panel's easy boot switch, which also creates and
+      enrolls the key, and revokes it again when it is turned off.
     '';
   };
 
-  # Outside the initrd: root-only, and enrolled by scripts/boot/easy-boot.sh. It has
+  # Outside the initrd: root-only, and enrolled by the control panel. It has
   # to exist before the rebuild, because the bootloader install copies it into
   # each initrd it writes.
   options.nixstart.system.easyBoot.keyFile = lib.mkOption {

@@ -40,62 +40,6 @@ let
     };
   };
 
-  # The headset is old enough that it cannot carry music and the microphone
-  # at once: A2DP is stereo playback with no mic, HFP is the mic with
-  # telephone-grade audio. Which one is active decides whether a Meet call
-  # can hear you or whether music sounds like a call, so the bar shows it.
-  #
-  # Only the first bluez device is read: one headset is ever connected.
-  # `{text: ""}` with no device lets `hide_when_empty` drop the block, where
-  # empty output would fail to parse as JSON.
-  btProfile = pkgs.writeShellApplication {
-    name = "bt-profile";
-    runtimeInputs = [
-      pkgs.pipewire # pw-dump
-      pkgs.jq
-    ];
-    text = ''
-      pw-dump | jq -c '
-        [ .[] | select(.type == "PipeWire:Interface:Device" and .info.props["device.api"] == "bluez5")
-              | .info.params.Profile[0]? // empty ]
-        | if length == 0 then {text: ""}
-          else first
-            | ((.description | capture("codec (?<c>[^)]+)").c) // "") as $codec
-            | if (.name | startswith("a2dp")) then {state: "Good", text: "A2DP"}
-              elif (.name | startswith("headset")) then {state: "Warning", text: "HFP"}
-              else {state: "Idle", text: .name} end
-            | .text += (if $codec == "" then "" else " \($codec)" end)
-            | .icon = "headphones"
-          end'
-    '';
-  };
-
-  # Flips between the two: on HFP it goes to the best available A2DP
-  # profile, otherwise to HFP. "Best" is PipeWire's own priority, the same
-  # ranking it uses to pick a profile on connect, so this lands where a
-  # fresh connection would.
-  btProfileToggle = pkgs.writeShellApplication {
-    name = "bt-profile-toggle";
-    runtimeInputs = [
-      pkgs.pipewire # pw-dump
-      pkgs.wireplumber # wpctl
-      pkgs.jq
-    ];
-    text = ''
-      target="$(pw-dump | jq -r '
-        [ .[] | select(.type == "PipeWire:Interface:Device" and .info.props["device.api"] == "bluez5") ]
-        | first // empty
-        | .id as $id
-        | (if (.info.params.Profile[0].name | startswith("headset")) then "a2dp" else "headset" end) as $want
-        | [ .info.params.EnumProfile[] | select(.available != "no" and (.name | startswith($want))) ]
-        | max_by(.priority) // empty
-        | "\($id) \(.index)"')"
-      [ -n "$target" ] || exit 0
-      read -r id index <<<"$target"
-      wpctl set-profile "$id" "$index"
-    '';
-  };
-
   # Just the lock: bright while connected, dimmed when stopped, amber when it
   # wants a login. The exit node's name is the only text, and only while
   # traffic goes through one. A daemon that is not running at all reads as
@@ -232,6 +176,10 @@ let
     '';
   };
 
+  # The control panel as home.nix installs it (with its settings), not the
+  # bare package.
+  controlPanel = "${config.home.profileDirectory}/bin/control-panel";
+
   # Every block pads itself with exactly one space each side and nothing
   # else, so the gaps stay even.
   blocks = [
@@ -251,6 +199,36 @@ let
           button = "left";
           cmd = lib.getExe herdrFocus;
           update = true;
+        }
+      ];
+    }
+    # What is playing and at what volume, from the control panel's own state
+    # (`control-panel --bar`, packages/control-panel). Amber while muted.
+    # Clicking it opens the panel, as does the cog after it.
+    {
+      block = "custom";
+      command = "${controlPanel} --bar";
+      json = true;
+      interval = 3;
+      format = " $text ";
+      click = [
+        {
+          button = "left";
+          cmd = "${controlPanel} --open";
+          update = true;
+        }
+      ];
+    }
+    {
+      block = "custom";
+      command = "echo '{\"text\":\"󰒓\"}'"; # nf-md-cog
+      json = true;
+      interval = "once";
+      format = " $text ";
+      click = [
+        {
+          button = "left";
+          cmd = "${controlPanel} --open";
         }
       ];
     }
@@ -285,29 +263,6 @@ let
       block = "memory";
       format = " $icon $mem_total_used_percents.eng(w:2) ";
       format_alt = " $icon_swap $swap_used_percents.eng(w:2) ";
-    }
-    {
-      block = "custom";
-      command = lib.getExe btProfile;
-      json = true;
-      hide_when_empty = true;
-      interval = 5;
-      # The default format is `{$icon }$text`, with no padding, which runs
-      # the block into its neighbours; the others all pad with a space.
-      format = " $icon $text ";
-      # A2DP in the headset's own blue — its midnight navy lifted until it
-      # reads on the dark bar — so it is "the headset" at a glance. The only
-      # coloured text that is not a warning. HFP keeps the amber.
-      theme_overrides.good_fg = "#8ea6d9";
-      # `update` reruns the command right after the click, so the new
-      # profile shows at once instead of on the next 5s tick.
-      click = [
-        {
-          button = "left";
-          cmd = lib.getExe btProfileToggle;
-          update = true;
-        }
-      ];
     }
     {
       block = "net";

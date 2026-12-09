@@ -7,7 +7,7 @@
     ./nix/nix-ld.nix
 
     ./boot/loader.nix
-    ./boot/easy-boot.nix
+    ../packages/control-panel/easy-boot.nix
 
     ./core/locale.nix
     ./core/networking.nix
@@ -22,6 +22,7 @@
     ./desktop/apps.nix
 
     ./hardware/bluetooth.nix
+    ../packages/control-panel/nixos.nix
     ./hardware/keychron.nix
     ./hardware/xps13.nix
 
