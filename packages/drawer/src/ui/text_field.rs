@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use gpui::{App, HighlightStyle, SharedString, StyledText, Window, prelude::*, rgb};
+use gpui::{App, HighlightStyle, Rems, ScrollHandle, SharedString, StyledText, Window, div, prelude::*, rgb};
 
 use crate::theme::*;
 
@@ -24,12 +24,14 @@ pub struct TextField {
     /// The caret's color, and the selection's.
     color: u32,
     placeholder: SharedString,
+    /// A fixed height to scroll within, one item per line.
+    scroll: Option<(ScrollHandle, Rems)>,
 }
 
 impl TextField {
     pub fn new(text: String, caret_at: usize, caret: Caret) -> Self {
         let caret_at = floor_char_boundary(&text, caret_at);
-        Self { text, caret_at, selection: None, caret, color: IRIS, placeholder: SharedString::default() }
+        Self { text, caret_at, selection: None, caret, color: IRIS, placeholder: SharedString::default(), scroll: None }
     }
 
     pub fn color(mut self, color: u32) -> Self {
@@ -41,6 +43,13 @@ impl TextField {
         self.selection = selection.map(|r| {
             floor_char_boundary(&self.text, r.start)..floor_char_boundary(&self.text, r.end)
         });
+        self
+    }
+
+    /// Keeps to `height`, scrolling with `handle`: scroll to item N to
+    /// show line N.
+    pub fn scroll(mut self, handle: &ScrollHandle, height: Rems) -> Self {
+        self.scroll = Some((handle.clone(), height));
         self
     }
 
@@ -122,16 +131,56 @@ fn floor_char_boundary(text: &str, mut at: usize) -> usize {
     at
 }
 
+/// The laid-out text cut into lines, each with its own highlights.
+fn lines(text: &str, highlights: &[(Range<usize>, HighlightStyle)]) -> Vec<(String, Vec<(Range<usize>, HighlightStyle)>)> {
+    let mut start = 0;
+    text.split('\n')
+        .map(|line| {
+            let end = start + line.len();
+            let clipped = highlights
+                .iter()
+                .filter(|(r, _)| r.start < end && r.end > start)
+                .map(|(r, style)| (r.start.max(start) - start..r.end.min(end) - start, *style))
+                .collect();
+            start = end + 1;
+            (line.to_string(), clipped)
+        })
+        .collect()
+}
+
 impl RenderOnce for TextField {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(mut self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let scroll = self.scroll.take();
         let (text, highlights) = self.layout();
-        StyledText::new(text).with_highlights(highlights)
+        let Some((handle, height)) = scroll else {
+            return StyledText::new(text).with_highlights(highlights).into_any_element();
+        };
+        let lines = lines(&text, &highlights).into_iter().map(|(line, highlights)| {
+            // An empty line still takes a line's height.
+            let line = if line.is_empty() { " ".to_string() } else { line };
+            div().child(StyledText::new(line).with_highlights(highlights))
+        });
+        div()
+            .id("text-field")
+            .h(height)
+            .overflow_y_scroll()
+            .track_scroll(&handle)
+            .children(lines)
+            .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_keep_their_own_highlights() {
+        let style = HighlightStyle::default();
+        let split = lines("ab\ncd\n", &[(1..4, style)]);
+        let shape: Vec<_> = split.iter().map(|(l, h)| (l.as_str(), h.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>())).collect();
+        assert_eq!(shape, [("ab", vec![1..2]), ("cd", vec![0..1]), ("", vec![])]);
+    }
 
     fn spans(field: TextField) -> (String, Vec<Range<usize>>) {
         let (text, highlights) = field.layout();

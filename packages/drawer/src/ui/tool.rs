@@ -70,7 +70,8 @@ impl RenderOnce for ToolCard {
             .gap_2()
             .min_w_0()
             .child(div().flex_none().text_color(rgb(if self.failed { LOVE } else { FOAM })).child(self.glyph))
-            .child(div().flex_none().text_color(rgb(FOAM)).child(self.title.clone()))
+            // A long title (a search's query, a path) wraps rather than running off the card.
+            .child(div().min_w_0().text_color(rgb(FOAM)).child(self.title.clone()))
             .when(!waiting && self.input != self.title, |h| {
                 // min_w_0 lets the input shrink, and so truncate, inside the row.
                 h.child(div().flex_1().min_w_0().text_color(rgb(SUBTLE)).truncate().child(self.input.clone()))

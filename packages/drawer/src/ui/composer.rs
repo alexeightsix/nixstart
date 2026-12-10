@@ -89,7 +89,7 @@ impl RenderOnce for Composer {
                 })
                 .bg(white(0x0a))
                 .when(!self.files.is_empty(), |d| d.child(div().flex().flex_wrap().gap_1().children(self.files)))
-                .child(div().min_h(px(40.)).font_family(MONO).text_sm().child(self.field))
+                .child(div().font_family(MONO).text_sm().child(self.field))
                 .child(
                     div()
                         .flex()

@@ -42,6 +42,10 @@ const SETTLE: Duration = Duration::from_millis(150);
 const SAVE_AFTER: Duration = Duration::from_secs(1);
 /// Neovim's buffer for the title being renamed.
 const RENAME: &str = "rename";
+/// The Neovim buffer of the search field (Ctrl+F).
+const SEARCH: &str = "search";
+/// How tall the prompt is; longer text scrolls inside it.
+const PROMPT_HEIGHT: f32 = 6.;
 
 /// Where the drawer opens on `area`.
 pub fn opening_rect(area: Rect) -> Rect {
@@ -59,6 +63,14 @@ fn buffer(id: usize) -> String {
 
 fn chat_of_buffer(name: &str) -> Option<usize> {
     name.strip_prefix("chat-")?.parse().ok()
+}
+
+/// A search over the chat's messages: the query, the messages it matches
+/// (oldest first), and which match is on screen.
+struct Search {
+    prompt: Prompt,
+    matches: Vec<usize>,
+    current: usize,
 }
 
 #[derive(PartialEq)]
@@ -80,6 +92,13 @@ pub struct Drawer {
     scrolled_to: Option<usize>,
     /// The chat whose title is being edited, and the edit.
     renaming: Option<(usize, Prompt)>,
+    /// Ctrl+F: the search over the chat on screen.
+    search: Option<Search>,
+    /// Text selected with the mouse: a message of the chat on screen, and
+    /// where the drag started and has got to, as byte offsets.
+    selection: Option<(usize, usize, usize)>,
+    /// The prompt's scroll, kept on its caret's line.
+    prompt_scroll: ScrollHandle,
     nvim: Nvim,
     /// Chats with a Neovim buffer, made the first time each is shown.
     buffered: HashSet<usize>,
@@ -142,6 +161,9 @@ impl Drawer {
             tab_scroll: ScrollHandle::new(),
             scrolled_to: None,
             renaming: None,
+            search: None,
+            selection: None,
+            prompt_scroll: ScrollHandle::new(),
             nvim,
             buffered: HashSet::new(),
             inserting: true,
@@ -331,6 +353,8 @@ impl Drawer {
         self.active = id;
         self.view = View::Chat;
         self.renaming = None;
+        self.search = None;
+        self.selection = None;
         self.menu = None;
         self.show_buffer(id);
         self.ensure_session(id);
@@ -420,6 +444,52 @@ impl Drawer {
         }
         self.inserting = true;
         self.show_buffer(self.active);
+    }
+
+    /// Ctrl+F: a field over the chat; the newest message matching it shows.
+    fn start_search(&mut self, cx: &mut Context<Self>) {
+        self.view = View::Chat;
+        self.nvim.open(SEARCH, Some(""), true, true);
+        self.search = Some(Search { prompt: Prompt::default(), matches: Vec::new(), current: 0 });
+        cx.notify();
+    }
+
+    fn finish_search(&mut self, cx: &mut Context<Self>) {
+        if self.search.take().is_some() {
+            self.inserting = true;
+            self.show_buffer(self.active);
+            cx.notify();
+        }
+    }
+
+    /// Goes `by` matches along, newer for positive, wrapping round.
+    fn search_step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let Some(search) = &mut self.search else { return };
+        let n = search.matches.len() as isize;
+        if n > 0 {
+            search.current = (search.current as isize + by).rem_euclid(n) as usize;
+            self.show_match();
+        }
+        cx.notify();
+    }
+
+    fn update_search(&mut self, prompt: Prompt) {
+        let query = prompt.text.trim().to_lowercase();
+        let matches: Vec<usize> = if query.is_empty() {
+            Vec::new()
+        } else {
+            let chat = self.active_chat();
+            (0..chat.messages.len()).filter(|i| copy_text(&chat.messages[*i]).to_lowercase().contains(&query)).collect()
+        };
+        let current = matches.len().saturating_sub(1);
+        self.search = Some(Search { prompt, matches, current });
+        self.show_match();
+    }
+
+    fn show_match(&self) {
+        if let Some(index) = self.search.as_ref().and_then(|s| s.matches.get(s.current)) {
+            self.active_chat().scroll.scroll_to_item(*index);
+        }
     }
 
     fn toggle_history(&mut self, cx: &mut Context<Self>) {
@@ -597,15 +667,29 @@ impl Drawer {
         match event {
             Event::State { name, text, cursor, mode, selection } => {
                 self.inserting = mode.starts_with('i');
+                let state = Prompt { text, cursor, mode, selection };
+                if name == SEARCH {
+                    if self.search.is_some() {
+                        self.update_search(state);
+                    }
+                    return cx.notify();
+                }
+                let chat = chat_of_buffer(&name);
+                if chat == Some(self.active) {
+                    // Keeps the caret's line in view.
+                    let line = state.text.get(..state.cursor).unwrap_or(&state.text).matches('\n').count();
+                    self.prompt_scroll.scroll_to_item(line);
+                }
                 let prompt = if name == RENAME {
                     self.renaming.as_mut().map(|(_, p)| p)
                 } else {
-                    chat_of_buffer(&name).and_then(|id| self.chat_mut(id)).map(|c| &mut c.prompt)
+                    chat.and_then(|id| self.chat_mut(id)).map(|c| &mut c.prompt)
                 };
                 if let Some(prompt) = prompt {
-                    *prompt = Prompt { text, cursor, mode, selection };
+                    *prompt = state;
                 }
             }
+            Event::Cancel { name } if name == SEARCH => self.finish_search(cx),
             Event::Submit { name, text } if name == RENAME => self.finish_rename(Some(text)),
             Event::Cancel { name } if name == RENAME => self.finish_rename(None),
             Event::Submit { name, text } => {
@@ -622,6 +706,7 @@ impl Drawer {
                 (self.nvim, self._nvim_events) = start_nvim(cx);
                 self.buffered.clear();
                 self.renaming = None;
+                self.search = None;
                 self.show_buffer(self.active);
             }
         }
@@ -637,6 +722,13 @@ impl Drawer {
             let step = percent_of(self.area, STEP_PERCENT);
             match key.key.as_str() {
                 "q" => return self.hide(cx),
+                // Copies the text selected with the mouse; without one, it is Neovim's.
+                "c" if !m.shift && let Some(text) = self.selected_text() => {
+                    return cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+                "f" if self.renaming.is_none() => {
+                    return if self.search.is_some() { self.finish_search(cx) } else { self.start_search(cx) };
+                }
                 // Like a browser tab; a pinned one stays, as it has no close button.
                 "w" => {
                     if !self.active_chat().pinned {
@@ -657,6 +749,14 @@ impl Drawer {
                 {
                     return;
                 }
+                _ => {}
+            }
+        }
+        // The search field's Enter and Escape are the drawer's, not Neovim's.
+        if self.search.is_some() && !m.control && !m.alt {
+            match key.key.as_str() {
+                "enter" => return self.search_step(if m.shift { 1 } else { -1 }, cx),
+                "escape" => return self.finish_search(cx),
                 _ => {}
             }
         }
@@ -706,7 +806,18 @@ impl Drawer {
         let tabs = order.into_iter().map(|chat| {
             let id = chat.id;
             let current = self.view == View::Chat && id == self.active;
+            // The bar's marks (home/desktop/wm/statusbar.nix): waiting, working, unread.
+            let status = if chat.waiting() {
+                Some(("󰝥", LOVE, false))
+            } else if chat.busy {
+                Some(("󰝦", GOLD, true))
+            } else if chat.unread {
+                Some(("󰝥", FOAM, false))
+            } else {
+                None
+            };
             ui::Tab::new(("tab", id), self.title(chat), current)
+                .when_some(status, |tab, (glyph, color, working)| tab.status(glyph, color, working))
                 .pinned(chat.pinned)
                 .on_select(Self::on(cx, move |d, cx| d.open(id, cx)))
                 .on_rename(Self::on(cx, move |d, cx| d.start_rename(id, cx)))
@@ -760,7 +871,31 @@ impl Drawer {
     fn conversation(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let chat = self.active_chat();
         let id = chat.id;
+        let this = cx.weak_entity();
+        let selection = self.selection;
         let messages = chat.messages.iter().enumerate().map(|(i, m)| {
+            // Message text the mouse can select; a press starts a selection, a drag extends it.
+            let selectable = |text: &SharedString| {
+                let (press, drag) = (this.clone(), this.clone());
+                let on_press: ui::OnIndex = Rc::new(move |at, _, cx| {
+                    press.update(cx, |d, cx| {
+                        d.selection = Some((i, at, at));
+                        cx.notify();
+                    })
+                    .ok();
+                });
+                let on_drag: ui::OnIndex = Rc::new(move |at, _, cx| {
+                    drag.update(cx, |d, cx| {
+                        if let Some((index, anchor, _)) = d.selection.filter(|s| s.0 == i) {
+                            d.selection = Some((index, anchor, at));
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                });
+                let selected = selection.filter(|s| s.0 == i).map(|(_, a, h)| a.min(h)..a.max(h));
+                ui::SelectableText::new(("text", i), text.clone(), on_press, on_drag).selected(selected).into_any_element()
+            };
             let text = copy_text(m);
             let copy: ui::OnClick = Rc::new(move |_, cx: &mut App| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
@@ -777,7 +912,20 @@ impl Drawer {
                     .collect(),
                 _ => Vec::new(),
             };
-            ui::copyable(("message", i), message(i, m, choices), copy).into_any_element()
+            let found = self.search.as_ref().map_or(None, |s| {
+                s.matches.contains(&i).then_some(s.matches.get(s.current) == Some(&i))
+            });
+            // Tinted when it matches the search, more so when it is the one on screen.
+            // shortcut: the whole message is tinted, not the words that match.
+            div()
+                .mx(px(-8.))
+                .px(px(8.))
+                .py(px(4.))
+                .my(px(-4.))
+                .rounded_2xl()
+                .when_some(found, |d, current| d.bg(iris(if current { 0x30 } else { 0x12 })))
+                .child(ui::copyable(("message", i), message(i, m, choices, &selectable), copy))
+                .into_any_element()
         });
         let mut messages: Vec<AnyElement> = messages.collect();
         // Until the first words of the answer arrive, unless it is waiting on the user.
@@ -822,7 +970,9 @@ impl Drawer {
             attachment(("file", i), path, px(56.), remove)
         });
         ui::Composer::new(
-            text_field(&chat.prompt).placeholder("Ask anything…"),
+            text_field(&chat.prompt)
+                .placeholder("Ask anything…")
+                .scroll(&self.prompt_scroll, gpui::rems(PROMPT_HEIGHT)),
             !chat.prompt.text.trim().is_empty() || !chat.files.is_empty(),
         )
         .busy(chat.busy)
@@ -831,17 +981,6 @@ impl Drawer {
         .when(chat.settings.is_empty(), |c| c.tool(ui::chip("starting", "Claude", false)))
         .when_some(self.setting_chips(chat, cx), |composer, chips| {
             chips.into_iter().fold(composer, |composer, chip| composer.tool(chip))
-        })
-        .when(chat.meta.context_size > 0, |composer| {
-            let m = &chat.meta;
-            let fraction = m.context as f32 / m.context_size as f32;
-            let mut detail = format!("↑{} ↓{}", tokens(m.input), tokens(m.output));
-            if let Some(limits) = m.limits {
-                detail += &format!(" · 5h {:.0}% · 7d {:.0}%", limits.five_hour * 100., limits.seven_day * 100.);
-            }
-            composer
-                .tool(ui::meter(fraction, format!("{} / {}", tokens(m.context), tokens(m.context_size))))
-                .tool(div().text_xs().text_color(rgb(MUTED)).child(detail))
         })
         .on_send(Self::on(cx, |d, _| if d.active_chat().busy { d.stop() } else { d.nvim.submit() }))
     }
@@ -860,12 +999,131 @@ impl Drawer {
             };
             let open = self.menu.as_deref() == Some(id);
             let toggle = setting.id.clone();
+            let icon = match *id {
+                "model" => "󰧑",
+                "effort" => "󰓅",
+                _ => "󰕥",
+            };
             Some(
-                ui::chip(SharedString::from(format!("setting-{id}")), format!("{label} 󰅀"), open)
+                ui::chip(SharedString::from(format!("setting-{id}")), format!("{icon} {label}"), open)
+                    .when(!open, |c| c.bg(white(0x08)))
+                    .hover(|c| c.bg(white(0x12)).text_color(rgb(TEXT)))
                     .on_click(cx.listener(move |d, _, _, cx| d.toggle_menu(toggle.clone(), cx))),
             )
         });
         Some(chips.collect())
+    }
+
+    fn selected_text(&self) -> Option<String> {
+        let (index, anchor, head) = self.selection?;
+        let text = match self.active_chat().messages.get(index)? {
+            Message::Agent(text) | Message::User { text, .. } => text,
+            _ => return None,
+        };
+        let range = anchor.min(head)..anchor.max(head);
+        text.get(range).filter(|t| !t.is_empty()).map(String::from)
+    }
+
+    /// Ctrl+F's field, over the conversation.
+    fn search_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let search = self.search.as_ref()?;
+        let count = match (search.prompt.text.trim().is_empty(), search.matches.len()) {
+            (true, _) => String::new(),
+            (false, 0) => "No matches".into(),
+            (false, n) => format!("{} of {n}", search.current + 1),
+        };
+        let step = |id: &'static str, glyph: &'static str, by: isize| {
+            ui::icon_button(id, glyph).size(px(22.)).on_click(cx.listener(move |d, _, _, cx| d.search_step(by, cx)))
+        };
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .mx_3()
+                .mt_2()
+                .pl_3()
+                .pr_1()
+                .py_1()
+                .rounded_xl()
+                .bg(white(0x0a))
+                .border_1()
+                .border_color(iris(0x55))
+                .child(div().font_family(MONO).text_color(rgb(MUTED)).child("󰍉"))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_family(MONO)
+                        .text_sm()
+                        .child(text_field(&search.prompt).placeholder("Search this chat")),
+                )
+                .child(div().flex_none().text_xs().text_color(rgb(MUTED)).child(count))
+                .child(step("search-older", "󰅃", -1))
+                .child(step("search-newer", "󰅀", 1))
+                .child(ui::icon_button("search-close", "󰅖").size(px(22.)).on_click(cx.listener(|d, _, _, cx| d.finish_search(cx))))
+                .into_any_element(),
+        )
+    }
+
+    /// How full the context is, the tokens used, and the plan's limits, in
+    /// a quiet line under the composer.
+    fn usage_line(&self) -> Option<AnyElement> {
+        let m = &self.active_chat().meta;
+        if m.context_size == 0 {
+            return None;
+        }
+        let fraction = m.context as f32 / m.context_size as f32;
+        let dot = || div().text_color(white(0x24)).child("·");
+        let stat = |icon: &'static str, value: String| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .child(div().font_family(MONO).text_color(rgb(MUTED)).child(icon))
+                .child(div().text_color(rgb(SUBTLE)).child(value))
+        };
+        let context = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .child(ui::meter(fraction, format!("{:.0}%", fraction * 100.)))
+            .child(div().text_color(rgb(MUTED)).child(format!("of {}", tokens(m.context_size))));
+        let limits = m.limits.map(|l| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .child(ui::meter(l.five_hour as f32, format!("5h {:.0}%", l.five_hour * 100.)))
+                .child(ui::meter(l.seven_day as f32, format!("7d {:.0}%", l.seven_day * 100.)))
+        });
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_x_3()
+                .gap_y_1()
+                .px_5()
+                .pb_2()
+                .text_xs()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(context)
+                        .child(dot())
+                        .child(stat("󰁝", tokens(m.input)))
+                        .child(stat("󰁅", tokens(m.output))),
+                )
+                .children(limits)
+                .into_any_element(),
+        )
     }
 
     /// The open setting's choices, above the composer.
@@ -983,7 +1241,12 @@ fn mode_color(mode: &str) -> u32 {
     }
 }
 
-fn message(index: usize, message: &Message, choices: Vec<(String, bool, ui::OnClick)>) -> AnyElement {
+fn message(
+    index: usize,
+    message: &Message,
+    choices: Vec<(String, bool, ui::OnClick)>,
+    selectable: &dyn Fn(&SharedString) -> AnyElement,
+) -> AnyElement {
     match message {
         Message::User { text, files } => {
             let files = files
@@ -991,9 +1254,9 @@ fn message(index: usize, message: &Message, choices: Vec<(String, bool, ui::OnCl
                 .enumerate()
                 .map(|(i, f)| attachment(("sent", index * 1000 + i), f, px(120.), None))
                 .collect();
-            ui::user_bubble(text.clone(), files).into_any_element()
+            ui::user_bubble((!text.is_empty()).then(|| selectable(text)), files).into_any_element()
         }
-        Message::Agent(text) => ui::agent_text(text.clone()).into_any_element(),
+        Message::Agent(text) => ui::agent_text(selectable(text)).into_any_element(),
         Message::Tool { title, kind, input, output, status, diff, .. } => {
             let diff = diff.as_ref().map_or_else(Vec::new, |diff| {
                 chat::diff_lines(diff)
@@ -1070,9 +1333,11 @@ impl Render for Drawer {
                 .flex()
                 .flex_col()
                 .overflow_hidden()
+                .children(self.search_bar(cx))
                 .child(self.conversation(cx))
                 .children(self.settings_menu(cx))
-                .child(self.composer(cx)),
+                .child(self.composer(cx))
+                .children(self.usage_line()),
             View::History => div().flex_1().flex().flex_col().overflow_hidden().child(self.history(cx)),
         };
         let panel = div()

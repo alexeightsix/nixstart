@@ -5,8 +5,7 @@ use crate::theme::*;
 
 /// The person's message: a tinted bubble on the right, with any attached
 /// files above the text.
-pub fn user_bubble(text: impl Into<SharedString>, files: Vec<AnyElement>) -> impl IntoElement {
-    let text = text.into();
+pub fn user_bubble(text: Option<AnyElement>, files: Vec<AnyElement>) -> impl IntoElement {
     div().flex().justify_end().child(
         div()
             .max_w(relative(0.85))
@@ -15,7 +14,7 @@ pub fn user_bubble(text: impl Into<SharedString>, files: Vec<AnyElement>) -> imp
             .items_end()
             .gap_1p5()
             .when(!files.is_empty(), |d| d.child(div().flex().flex_wrap().justify_end().gap_1().children(files)))
-            .when(!text.is_empty(), |d| {
+            .when_some(text, |d, text| {
                 d.child(
                     div()
                         .px_3p5()
@@ -30,9 +29,20 @@ pub fn user_bubble(text: impl Into<SharedString>, files: Vec<AnyElement>) -> imp
     )
 }
 
-/// The agent's reply: plain text on the left, no bubble.
-pub fn agent_text(text: impl Into<SharedString>) -> impl IntoElement {
-    div().text_sm().line_height(relative(1.55)).child(text.into())
+/// The agent's reply: a quiet bubble on the left, set off from the glass
+/// behind it.
+pub fn agent_text(text: impl IntoElement) -> impl IntoElement {
+    div()
+        .px_4()
+        .py_3()
+        .rounded_2xl()
+        .bg(white(0x0d))
+        .border_1()
+        .border_color(white(0x0a))
+        .text_sm()
+        .text_color(rgb(TEXT))
+        .line_height(relative(1.55))
+        .child(text)
 }
 
 /// Something that went wrong, in the conversation's flow.

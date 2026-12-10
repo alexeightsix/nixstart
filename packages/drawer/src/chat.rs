@@ -172,6 +172,7 @@ impl Chat {
         }
         self.messages.push(Message::User { text: text.clone().into(), files: files.clone() });
         self.touch();
+        self.scroll.scroll_to_bottom();
         Some((text, files))
     }
 
@@ -218,6 +219,15 @@ impl Chat {
             }
         }
         self.touch();
+        self.follow();
+    }
+
+    /// Keeps the newest output in view, unless the user scrolled up to read.
+    fn follow(&mut self) {
+        let below = f32::from(self.scroll.max_offset().height) + f32::from(self.scroll.offset().y);
+        if below < 48. {
+            self.scroll.scroll_to_bottom();
+        }
     }
 
     /// No turn running: nothing is waiting on the user any more.
@@ -283,7 +293,6 @@ impl Chat {
 
     fn touch(&mut self) {
         self.updated = SystemTime::now();
-        self.scroll.scroll_to_bottom();
     }
 
     /// The agent's last words, for a notification.

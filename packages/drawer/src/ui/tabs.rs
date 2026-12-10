@@ -48,6 +48,8 @@ pub struct Tab {
     on_close: Option<OnClick>,
     on_pin: Option<OnClick>,
     drag: Option<(DraggedTab, OnDrop)>,
+    /// A mark before the title, and whether it pulses.
+    status: Option<(&'static str, u32, bool)>,
 }
 
 impl Tab {
@@ -60,6 +62,7 @@ impl Tab {
             on_select: None,
             on_rename: None,
             on_close: None,
+            status: None,
             on_pin: None,
             drag: None,
         }
@@ -69,6 +72,13 @@ impl Tab {
     /// another tab is dropped on this one.
     pub fn draggable(mut self, dragged: DraggedTab, on_drop: OnDrop) -> Self {
         self.drag = Some((dragged, on_drop));
+        self
+    }
+
+    /// What the chat is doing, as a mark in front of its title: `glyph`
+    /// in `color`, pulsing while `working`.
+    pub fn status(mut self, glyph: &'static str, color: u32, working: bool) -> Self {
+        self.status = Some((glyph, color, working));
         self
     }
 
@@ -148,6 +158,17 @@ impl RenderOnce for Tab {
                     .drag_over::<DraggedTab>(|s, _, _, _| s.bg(iris(0x33)))
                     .on_drop(move |dragged: &DraggedTab, window, cx| on_drop(dragged.key, window, cx))
             })
+            .children(self.status.map(|(glyph, color, working)| {
+                let mark = div().flex_none().font_family(MONO).text_color(rgb(color)).child(glyph);
+                if working {
+                    let pulse = gpui::Animation::new(std::time::Duration::from_secs(2))
+                        .repeat()
+                        .with_easing(gpui::pulsating_between(0.3, 1.));
+                    gpui::AnimationExt::with_animation(mark, "working", pulse, |m, delta| m.opacity(delta)).into_any_element()
+                } else {
+                    mark.into_any_element()
+                }
+            }))
             .child(div().truncate().child(self.label))
             .children(end)
     }
