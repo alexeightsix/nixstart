@@ -125,6 +125,23 @@ end
 -- Sends the current buffer, as Ctrl+Enter does.
 Drawer.submit = submit
 
+-- Vim's own commands, as the drawer means them: writing sends, quitting
+-- hides the drawer. An abbreviation only stands in for the whole command
+-- line, so `:w file` and `:%s/q/x/` are left alone.
+vim.api.nvim_create_user_command('DrawerSend', submit, {})
+vim.api.nvim_create_user_command('DrawerHide', function()
+  vim.rpcnotify(chan, 'hide')
+end, {})
+local function alias(from, to)
+  vim.cmd(('cnoreabbrev <expr> %s getcmdtype() ==# ":" && getcmdline() ==# "%s" ? "%s" : "%s"'):format(from, from, to, from))
+end
+for _, cmd in ipairs({ 'w', 'wq', 'x', 'wa', 'wqa', 'xa' }) do
+  alias(cmd, 'DrawerSend')
+end
+for _, cmd in ipairs({ 'q', 'qa', 'quit', 'qall' }) do
+  alias(cmd, 'DrawerHide')
+end
+
 function Drawer.drop(name)
   local buf = bufs[name]
   bufs[name] = nil

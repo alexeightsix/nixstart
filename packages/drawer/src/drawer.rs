@@ -112,14 +112,7 @@ impl Drawer {
         let moves = cx.observe_window_bounds(window, |this, _, _| {
             this.moved_at.get_or_insert_with(Instant::now);
         });
-        let (nvim, events) = Nvim::spawn().expect("drawer: cannot start nvim");
-        let nvim_events = cx.spawn(async move |this, cx| {
-            while let Ok(event) = events.recv().await {
-                if this.update(cx, |d, cx| d.on_nvim(event, cx)).is_err() {
-                    break;
-                }
-            }
-        });
+        let (nvim, nvim_events) = start_nvim(cx);
         let (agent_events, agent_rx) = smol::channel::unbounded();
         let agent_task = cx.spawn(async move |this, cx| {
             while let Ok((id, event)) = agent_rx.recv().await {
@@ -454,6 +447,16 @@ impl Drawer {
         }
     }
 
+    /// Answers the permission request on message `index` of chat `id`.
+    fn answer(&mut self, id: usize, index: usize, allow: bool, cx: &mut Context<Self>) {
+        let Some(approval) = self.chat_mut(id).and_then(|c| c.take_approval(index)) else { return };
+        let answered = self.sessions.get_mut(&id).map(|s| s.answer(&approval.request_id, &approval.input, allow));
+        if let Some(Err(e)) = answered {
+            self.fail(id, format!("Claude Code stopped: {e}"));
+        }
+        cx.notify();
+    }
+
     /// Stops the answer being written in the chat on screen.
     fn stop(&mut self) {
         if let Some(Err(e)) = self.sessions.get_mut(&self.active).map(|s| s.interrupt()) {
@@ -496,6 +499,14 @@ impl Drawer {
                 }
             }
             Event::Cancel { .. } => {}
+            Event::Hide => self.hide(cx),
+            Event::Exited => {
+                // A fresh Neovim, with each chat's draft put back as it is opened.
+                (self.nvim, self._nvim_events) = start_nvim(cx);
+                self.buffered.clear();
+                self.renaming = None;
+                self.show_buffer(self.active);
+            }
         }
         cx.notify();
     }
@@ -627,14 +638,21 @@ impl Drawer {
             .child(ui::segmented(presets))
     }
 
-    fn conversation(&self) -> impl IntoElement {
+    fn conversation(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let chat = self.active_chat();
+        let id = chat.id;
         let messages = chat.messages.iter().enumerate().map(|(i, m)| {
             let text = copy_text(m);
             let copy: ui::OnClick = Rc::new(move |_, cx: &mut App| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
             });
-            ui::copyable(("message", i), message(i, m), copy).into_any_element()
+            let approval = matches!(m, Message::Tool { approval: Some(_), .. }).then(|| {
+                (
+                    Self::on(cx, move |d, cx| d.answer(id, i, true, cx)),
+                    Self::on(cx, move |d, cx| d.answer(id, i, false, cx)),
+                )
+            });
+            ui::copyable(("message", i), message(i, m, approval), copy).into_any_element()
         });
         let mut messages: Vec<AnyElement> = messages.collect();
         // Until the first words of the answer arrive.
@@ -683,7 +701,7 @@ impl Drawer {
         )
         .busy(chat.busy)
         .files(files.collect())
-        .status(mode_label(&chat.prompt.mode))
+        .accent(mode_color(&chat.prompt.mode))
         .tool(ui::chip("model", chat.usage.as_ref().map_or("Claude".into(), |u| model_name(&u.model)), false))
         .when_some(chat.usage.as_ref(), |composer, u| {
             let fraction = if u.context_window == 0 { 0. } else { u.context as f32 / u.context_window as f32 };
@@ -700,10 +718,25 @@ impl Drawer {
     }
 }
 
+/// Starts the prompt's Neovim, with its events going to the drawer.
+fn start_nvim(cx: &mut Context<Drawer>) -> (Nvim, Task<()>) {
+    let (nvim, events) = Nvim::spawn().expect("drawer: cannot start nvim");
+    let task = cx.spawn(async move |this, cx| {
+        while let Ok(event) = events.recv().await {
+            if this.update(cx, |d, cx| d.on_nvim(event, cx)).is_err() {
+                break;
+            }
+        }
+    });
+    (nvim, task)
+}
+
 /// The prompt's text, caret and selection as a text field.
 fn text_field(prompt: &Prompt) -> ui::TextField {
     let caret = if prompt.inserting() { ui::Caret::Bar } else { ui::Caret::Block };
-    ui::TextField::new(prompt.text.clone(), prompt.cursor, caret).selection(prompt.selection.clone())
+    ui::TextField::new(prompt.text.clone(), prompt.cursor, caret)
+        .selection(prompt.selection.clone())
+        .color(mode_color(&prompt.mode))
 }
 
 /// "claude-opus-5-5" as "Opus 5.5".
@@ -735,20 +768,18 @@ fn trim(x: f64) -> String {
     }
 }
 
-/// Neovim's mode, as vim shows it.
-fn mode_label(mode: &str) -> &'static str {
+/// Neovim's mode as a color, for the caret and the composer's border:
+/// iris inserting, gold selecting, love replacing, foam otherwise (normal).
+fn mode_color(mode: &str) -> u32 {
     match mode.chars().next() {
-        None | Some('i') => "INSERT",
-        Some('v') => "VISUAL",
-        Some('V') => "V-LINE",
-        Some('\u{16}') => "V-BLOCK",
-        Some('R') => "REPLACE",
-        Some('c') => "COMMAND",
-        _ => "NORMAL",
+        None | Some('i') => IRIS,
+        Some('v' | 'V' | '\u{16}') => GOLD,
+        Some('R') => LOVE,
+        _ => FOAM,
     }
 }
 
-fn message(index: usize, message: &Message) -> AnyElement {
+fn message(index: usize, message: &Message, approval: Option<(ui::OnClick, ui::OnClick)>) -> AnyElement {
     match message {
         Message::User { text, files } => {
             let files = files
@@ -760,7 +791,7 @@ fn message(index: usize, message: &Message) -> AnyElement {
         }
         Message::Agent(text) => ui::agent_text(text.clone()).into_any_element(),
         Message::Tool { name, input, result, .. } => {
-            ui::tool_call(name.clone(), input.clone(), result.clone()).into_any_element()
+            ui::tool_call(name.clone(), input.clone(), result.clone(), approval).into_any_element()
         }
         Message::Error(text) => ui::error_text(text.clone()).into_any_element(),
     }
@@ -820,7 +851,7 @@ impl Render for Drawer {
                 .flex()
                 .flex_col()
                 .overflow_hidden()
-                .child(self.conversation())
+                .child(self.conversation(cx))
                 .child(self.composer(cx)),
             View::History => div().flex_1().flex().flex_col().overflow_hidden().child(self.history(cx)),
         };
@@ -881,9 +912,10 @@ mod tests {
     }
 
     #[test]
-    fn modes_read_as_vim_shows_them() {
-        assert_eq!(mode_label(""), "INSERT");
-        assert_eq!(mode_label("no"), "NORMAL");
-        assert_eq!(mode_label("\u{16}"), "V-BLOCK");
+    fn modes_have_colors() {
+        assert_eq!(mode_color(""), IRIS);
+        assert_eq!(mode_color("i"), IRIS);
+        assert_eq!(mode_color("no"), FOAM);
+        assert_eq!(mode_color("\u{16}"), GOLD);
     }
 }

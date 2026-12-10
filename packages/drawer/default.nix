@@ -21,6 +21,8 @@
   coreutils,
   neovim-unwrapped,
   xclip,
+  writeShellScript,
+  zenity,
 }:
 let
   src = lib.fileset.toSource {
@@ -49,6 +51,13 @@ let
     ];
   };
 
+  # Claude has no terminal to type a sudo password into, so it runs
+  # `sudo -A` (src/agent.rs tells it to) and sudo asks with this dialog,
+  # after the command was allowed in the drawer.
+  askpass = writeShellScript "drawer-askpass" ''
+    exec ${lib.getExe zenity} --password --title="sudo"
+  '';
+
   desktopItem = makeDesktopItem {
     name = "drawer";
     desktopName = "Drawer";
@@ -69,6 +78,7 @@ stdenvNoCC.mkDerivation {
     mkdir -p $out/bin $out/share
     cp -r ${desktopItem}/share/applications $out/share/
     makeWrapper ${binary}/bin/drawer $out/bin/drawer \
+      --set SUDO_ASKPASS ${askpass} \
       --prefix LD_LIBRARY_PATH : ${
         lib.makeLibraryPath [
           vulkan-loader

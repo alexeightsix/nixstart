@@ -56,11 +56,29 @@ pub fn thinking() -> impl IntoElement {
 }
 
 /// A tool the agent ran: its name, its input on one line, and a summary.
+/// With `approval` (allow, deny) it is waiting on the user: it shows the
+/// whole input and the two buttons.
 pub fn tool_call(
     name: impl Into<SharedString>,
     input: impl Into<SharedString>,
     result: impl Into<SharedString>,
+    approval: Option<(OnClick, OnClick)>,
 ) -> impl IntoElement {
+    let waiting = approval.is_some();
+    let button = |id: &'static str, label: &'static str, primary: bool, handler: OnClick| {
+        div()
+            .id(id)
+            .px_3()
+            .py_1()
+            .rounded_full()
+            .font_family(FONT)
+            .text_xs()
+            .cursor_pointer()
+            .when(primary, |b| b.bg(rgb(IRIS)).text_color(rgb(BASE)))
+            .when(!primary, |b| b.bg(white(0x14)).text_color(rgb(TEXT)).hover(|s| s.bg(white(0x1e))))
+            .on_click(move |_, window, cx| handler(window, cx))
+            .child(label)
+    };
     div()
         .flex()
         .flex_col()
@@ -69,6 +87,7 @@ pub fn tool_call(
         .py_2()
         .rounded_xl()
         .bg(white(0x08))
+        .when(waiting, |card| card.border_1().border_color(iris(0x66)))
         .font_family(MONO)
         .text_xs()
         .child(
@@ -78,12 +97,29 @@ pub fn tool_call(
                 .text_color(rgb(FOAM))
                 .child("󰆍")
                 .child(name.into())
-                .child(div().flex_1().text_color(rgb(SUBTLE)).truncate().child(input.into())),
+                .child(
+                    div()
+                        .flex_1()
+                        .text_color(rgb(SUBTLE))
+                        // Waiting on the user: all of it, so they know what they allow.
+                        .when(!waiting, |d| d.truncate())
+                        .child(input.into()),
+                ),
         )
-        .child({
-            let result = result.into();
-            let result = if result.is_empty() { "running…".into() } else { result };
-            div().text_color(rgb(MUTED)).truncate().child(format!("└ {result}"))
+        .child(match approval {
+            Some((allow, deny)) => div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .pt_1()
+                .child(div().flex_1().font_family(FONT).text_color(rgb(IRIS)).child("Allow this?"))
+                .child(button("deny", "Deny", false, deny))
+                .child(button("allow", "Allow", true, allow)),
+            None => {
+                let result = result.into();
+                let result = if result.is_empty() { "running…".into() } else { result };
+                div().text_color(rgb(MUTED)).truncate().child(format!("└ {result}"))
+            }
         })
 }
 

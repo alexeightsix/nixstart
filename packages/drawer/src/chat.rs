@@ -22,9 +22,18 @@ pub enum Message {
         name: SharedString,
         input: SharedString,
         result: SharedString,
+        /// The agent's request to run it, while it waits on the user.
+        #[serde(skip)]
+        approval: Option<Approval>,
     },
     /// Something went wrong: the agent could not start, or a turn failed.
     Error(SharedString),
+}
+
+/// A pending permission request: what `agent::Session::answer` needs.
+pub struct Approval {
+    pub request_id: String,
+    pub input: serde_json::Value,
 }
 
 /// The prompt as Neovim last reported it. Only the text is kept across
@@ -140,14 +149,26 @@ impl Chat {
                 name: name.into(),
                 input: input_summary.into(),
                 result: SharedString::default(),
+                approval: None,
             }),
-            ToolResult { id: done, summary, is_error } => {
-                let tool = self.messages.iter_mut().rev().find_map(|m| match m {
-                    Message::Tool { id, result, .. } if *id == done => Some(result),
-                    _ => None,
-                });
-                if let Some(result) = tool {
+            Permission { request_id, tool_use_id, tool, summary, input } => {
+                let approval = Some(Approval { request_id, input });
+                match self.tool_mut(&tool_use_id) {
+                    Some((_, pending)) => *pending = approval,
+                    // Asked before its tool call arrived: show it on a card of its own.
+                    None => self.messages.push(Message::Tool {
+                        id: tool_use_id,
+                        name: tool.into(),
+                        input: summary.into(),
+                        result: SharedString::default(),
+                        approval,
+                    }),
+                }
+            }
+            ToolResult { id, summary, is_error } => {
+                if let Some((result, approval)) = self.tool_mut(&id) {
                     *result = if is_error { format!("✗ {summary}") } else { summary }.into();
+                    *approval = None;
                 }
             }
             TurnDone { usage, .. } => {
@@ -166,6 +187,22 @@ impl Chat {
             }
         }
         self.touch();
+    }
+
+    /// The result and pending approval of the tool call `id`.
+    fn tool_mut(&mut self, id: &str) -> Option<(&mut SharedString, &mut Option<Approval>)> {
+        self.messages.iter_mut().rev().find_map(|m| match m {
+            Message::Tool { id: tool, result, approval, .. } if tool == id => Some((result, approval)),
+            _ => None,
+        })
+    }
+
+    /// Takes the pending approval of message `index`, to answer it.
+    pub fn take_approval(&mut self, index: usize) -> Option<Approval> {
+        match self.messages.get_mut(index) {
+            Some(Message::Tool { approval, .. }) => approval.take(),
+            _ => None,
+        }
     }
 
     fn touch(&mut self) {
@@ -248,5 +285,27 @@ mod tests {
             })
             .collect();
         assert_eq!(shapes, ["agent:Let me look.", "tool:3 files", "agent:Done."]);
+    }
+
+    #[test]
+    fn permission_requests_wait_on_their_tool_card() {
+        use agent::Event::*;
+        let mut chat = Chat::new(1);
+        chat.apply(ToolUse { id: "t1".into(), name: "Bash".into(), input_summary: "sudo -A ls".into() });
+        let ask = |id: &str| Permission {
+            request_id: format!("r-{id}"),
+            tool_use_id: id.into(),
+            tool: "Bash".into(),
+            summary: "x".into(),
+            input: serde_json::json!({}),
+        };
+        chat.apply(ask("t1"));
+        // A request for a tool call not seen yet gets a card of its own.
+        chat.apply(ask("t2"));
+        assert_eq!(chat.messages.len(), 2);
+        assert_eq!(chat.take_approval(0).map(|a| a.request_id).as_deref(), Some("r-t1"));
+        assert!(chat.take_approval(0).is_none());
+        chat.apply(ToolResult { id: "t2".into(), summary: "denied".into(), is_error: true });
+        assert!(chat.take_approval(1).is_none());
     }
 }

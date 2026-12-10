@@ -1,17 +1,18 @@
-use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, App, Window, div, prelude::*, px, rgb};
 
 use super::{OnClick, TextField};
 use crate::theme::*;
 
-/// The message box: attached files, a text field, tool buttons on the left,
-/// a status label and a send button on the right, lit while `ready`.
+/// The message box: attached files, a text field, tool buttons on the left
+/// and a send button on the right, lit while `ready`. Its border takes the
+/// `accent` color (the editor's mode, say).
 #[derive(IntoElement)]
 pub struct Composer {
     field: TextField,
     ready: bool,
     busy: bool,
     files: Vec<AnyElement>,
-    status: SharedString,
+    accent: Option<u32>,
     tools: Vec<AnyElement>,
     on_send: Option<OnClick>,
 }
@@ -23,7 +24,7 @@ impl Composer {
             ready,
             busy: false,
             files: Vec::new(),
-            status: SharedString::default(),
+            accent: None,
             tools: Vec::new(),
             on_send: None,
         }
@@ -41,8 +42,8 @@ impl Composer {
         self
     }
 
-    pub fn status(mut self, text: impl Into<SharedString>) -> Self {
-        self.status = text.into();
+    pub fn accent(mut self, color: u32) -> Self {
+        self.accent = Some(color);
         self
     }
 
@@ -82,7 +83,10 @@ impl RenderOnce for Composer {
                 .p_3()
                 .rounded_2xl()
                 .border_1()
-                .border_color(white(0x14))
+                .border_color(match self.accent {
+                    Some(color) => gpui::rgba(color << 8 | 0x99),
+                    None => white(0x14),
+                })
                 .bg(white(0x0a))
                 .when(!self.files.is_empty(), |d| d.child(div().flex().flex_wrap().gap_1().children(self.files)))
                 .child(div().min_h(px(40.)).font_family(MONO).text_sm().child(self.field))
@@ -93,7 +97,6 @@ impl RenderOnce for Composer {
                         .gap_1()
                         .children(self.tools)
                         .child(div().flex_1())
-                        .child(div().font_family(MONO).text_xs().text_color(rgb(MUTED)).mr_1().child(self.status))
                         .child(send),
                 ),
         )

@@ -23,6 +23,10 @@ pub enum Event {
     Submit { name: String, text: String },
     /// Escape in normal mode, in a title.
     Cancel { name: String },
+    /// `:q`: hide the drawer.
+    Hide,
+    /// Neovim quit (`:q!` gets past the `:q` alias): start another.
+    Exited,
 }
 
 pub struct Nvim {
@@ -45,10 +49,11 @@ impl Nvim {
             while let Ok(message) = Value::read(&mut reader) {
                 if let Some(event) = event(message) {
                     if tx.send_blocking(event).is_err() {
-                        break;
+                        return;
                     }
                 }
             }
+            tx.send_blocking(Event::Exited).ok();
         });
         let mut nvim = Self { stdin: BufWriter::new(child.stdin.take().expect("piped")) };
         nvim.notify("nvim_exec_lua", vec![LUA.into(), Value::Array(vec![])]);
@@ -118,6 +123,7 @@ fn event(message: Value) -> Option<Event> {
         }),
         "submit" => Some(Event::Submit { name: str_at(0)?, text: str_at(1)? }),
         "cancel" => Some(Event::Cancel { name: str_at(0)? }),
+        "hide" => Some(Event::Hide),
         "nvim_error_event" => {
             eprintln!("drawer: neovim: {:?}", params.get(1));
             None

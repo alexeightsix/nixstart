@@ -21,13 +21,20 @@ pub struct TextField {
     caret_at: usize,
     selection: Option<Range<usize>>,
     caret: Caret,
+    /// The caret's color, and the selection's.
+    color: u32,
     placeholder: SharedString,
 }
 
 impl TextField {
     pub fn new(text: String, caret_at: usize, caret: Caret) -> Self {
         let caret_at = floor_char_boundary(&text, caret_at);
-        Self { text, caret_at, selection: None, caret, placeholder: SharedString::default() }
+        Self { text, caret_at, selection: None, caret, color: IRIS, placeholder: SharedString::default() }
+    }
+
+    pub fn color(mut self, color: u32) -> Self {
+        self.color = color;
+        self
     }
 
     pub fn selection(mut self, selection: Option<Range<usize>>) -> Self {
@@ -81,15 +88,15 @@ impl TextField {
             }
         };
         let caret_style = match self.caret {
-            Caret::Bar => style(Some(IRIS), None),
+            Caret::Bar => style(Some(self.color), None),
             Caret::Block => HighlightStyle {
                 color: Some(rgb(BASE).into()),
-                background_color: Some(rgb(TEXT).into()),
+                background_color: Some(rgb(self.color).into()),
                 ..Default::default()
             },
         };
         if let Some(r) = selection {
-            let selected = style(None, Some(iris(0x55)));
+            let selected = style(None, Some(gpui::rgba(self.color << 8 | 0x55)));
             for part in [r.start..r.end.min(caret.start), r.start.max(caret.end)..r.end] {
                 if !part.is_empty() {
                     highlights.push((part, selected));

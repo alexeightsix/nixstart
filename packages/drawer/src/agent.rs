@@ -23,11 +23,10 @@ pub struct Options {
     pub cwd: PathBuf,
     /// Session id from an earlier `Event::SessionStarted`, to continue that chat.
     pub resume: Option<String>,
-    /// `dontAsk` by default: there is no approval UI yet, so anything not
-    /// pre-approved (edits, writes, non-read-only shell commands) is denied
-    /// instead of waiting on a prompt nobody can answer. Reads, searches and
-    /// read-only commands like `ls` still run. `auto` (classifier approves)
-    /// or `acceptEdits` are the next step up; `bypassPermissions` is unsafe.
+    /// `manual` by default: reads, searches and read-only commands run on
+    /// their own; anything else (edits, writes, other commands, sudo) asks,
+    /// as `Event::Permission`, which `Session::answer` answers.
+    /// `bypassPermissions` is unsafe: nothing would ever ask.
     pub permission_mode: String,
     /// `None` uses the CLI's configured model.
     pub model: Option<String>,
@@ -39,7 +38,7 @@ impl Default for Options {
             backend: Backend::Claude,
             cwd: std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into()),
             resume: None,
-            permission_mode: "dontAsk".into(),
+            permission_mode: "manual".into(),
             model: None,
         }
     }
@@ -57,6 +56,9 @@ pub enum Event {
     /// The CLI's `total_cost_usd` is left out: it is a list-price estimate,
     /// not billed on a subscription.
     TurnDone { is_error: bool, usage: Option<Usage> },
+    /// The agent asks to run a tool: answer with `Session::answer`, passing
+    /// `input` back unchanged.
+    Permission { request_id: String, tool_use_id: String, tool: String, summary: String, input: Value },
     Error(String),
     /// The process ended; carries its stderr if it wrote any.
     Exited { stderr: Option<String> },
@@ -91,6 +93,12 @@ impl Usage {
     }
 }
 
+/// What Claude is told about where it runs.
+const SYSTEM_PROMPT: &str = "You are running in a side drawer on the user's Linux desktop, not \
+in a terminal. Every command that changes something is shown to the user to allow or deny \
+first. There is no terminal for a sudo password: run elevated commands as `sudo -A ...`, \
+which asks the user for their password in a dialog.";
+
 pub struct Session {
     child: Child,
     stdin: ChildStdin,
@@ -104,7 +112,10 @@ impl Session {
         cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json"])
             // stream-json output requires --verbose; partial messages give text deltas.
             .args(["--verbose", "--include-partial-messages"])
-            .args(["--permission-mode", &opts.permission_mode]);
+            .args(["--permission-mode", &opts.permission_mode])
+            // Permission prompts come to us over stdout instead of being denied.
+            .args(["--permission-prompt-tool", "stdio", "--permission-prompts", "host"])
+            .args(["--append-system-prompt", SYSTEM_PROMPT]);
         if let Some(id) = &opts.resume {
             cmd.args(["--resume", id]);
         }
@@ -186,6 +197,19 @@ impl Session {
         self.write(json!({ "type": "control_request", "request_id": id, "request": { "subtype": "interrupt" } }))
     }
 
+    /// Answers an `Event::Permission`.
+    pub fn answer(&mut self, request_id: &str, input: &Value, allow: bool) -> io::Result<()> {
+        let response = if allow {
+            json!({ "behavior": "allow", "updatedInput": input })
+        } else {
+            json!({ "behavior": "deny", "message": "The user denied this." })
+        };
+        self.write(json!({
+            "type": "control_response",
+            "response": { "subtype": "success", "request_id": request_id, "response": response },
+        }))
+    }
+
     fn write(&mut self, msg: Value) -> io::Result<()> {
         writeln!(self.stdin, "{msg}")?;
         self.stdin.flush()
@@ -235,6 +259,16 @@ pub fn parse_line(line: &str) -> Vec<Event> {
                 is_error: b["is_error"].as_bool().unwrap_or(false),
             })
             .collect(),
+        Some("control_request") if v["request"]["subtype"] == "can_use_tool" => {
+            let request = &v["request"];
+            vec![Event::Permission {
+                request_id: str_of(&v["request_id"]),
+                tool_use_id: str_of(&request["tool_use_id"]),
+                tool: str_of(&request["tool_name"]),
+                summary: input_summary(&request["input"]),
+                input: request["input"].clone(),
+            }]
+        }
         Some("result") => {
             let is_error = v["is_error"].as_bool().unwrap_or(false);
             let mut events = Vec::new();
@@ -361,6 +395,18 @@ mod tests {
         }));
         assert!(events.iter().any(|e| matches!(e, Event::ToolResult { is_error: true, summary, .. } if summary.starts_with("Permission to use Write has been denied"))));
         assert!(text(&events).contains("red"));
+    }
+
+    #[test]
+    fn permission_requests_are_events() {
+        // As captured from claude 2.1.336 with --permission-prompt-tool stdio.
+        let line = r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"sudo -A ls /root","description":"List root"},"tool_use_id":"t1"}}"#;
+        let [Event::Permission { request_id, tool_use_id, tool, summary, input }] = &parse_line(line)[..] else {
+            panic!("not a permission request")
+        };
+        assert_eq!((request_id.as_str(), tool_use_id.as_str(), tool.as_str()), ("r1", "t1", "Bash"));
+        assert_eq!(summary, "sudo -A ls /root");
+        assert_eq!(input["command"], "sudo -A ls /root");
     }
 
     #[test]
