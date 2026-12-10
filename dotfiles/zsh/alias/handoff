@@ -17,18 +17,14 @@ _handoff_locate() {
   local id=$1
   print -l -- \
     $HOME/.pi/agent/sessions/*/*${id}*.jsonl(N) \
-    $HOME/.claude/projects/*/*${id}*.jsonl(N) \
-    $HOME/.claude-account2/projects/*/*${id}*.jsonl(N) \
-    $HOME/.codex/sessions/*/*/*/*${id}*.jsonl(N)
+    $HOME/.claude/projects/*/*${id}*.jsonl(N)
 }
 
 # Name the agent that owns a transcript path.
 _handoff_agent_of() {
   case $1 in
     $HOME/.pi/*) print -r -- pi ;;
-    $HOME/.claude-account2/*) print -r -- claude2 ;;
     $HOME/.claude/*) print -r -- claude ;;
-    $HOME/.codex/*) print -r -- codex ;;
     *) print -r -- unknown ;;
   esac
 }
@@ -42,22 +38,13 @@ _handoff_where() {
   print -r -- "Session stores:"
   print -r -- "  pi        ~/.pi/agent/sessions/${pi_project}/<timestamp>_<id>.jsonl"
   print -r -- "  claude    ~/.claude/projects/${project}/<id>.jsonl"
-  print -r -- "  claude2   ~/.claude-account2/projects/${project}/<id>.jsonl"
-  print -r -- "  codex     ~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<id>.jsonl"
-  print -r -- "  opencode  sqlite (~/.local/share/opencode/opencode.db) — list with 'opencode session'"
   print -r -- ""
   print -r -- "Recent sessions for ${PWD}:"
   zmodload -F zsh/stat b:zstat
   for file in $HOME/.pi/agent/sessions/${pi_project}/*.jsonl(Nom[1,5]) \
-              $HOME/.claude/projects/${project}/*.jsonl(Nom[1,5]) \
-              $HOME/.claude-account2/projects/${project}/*.jsonl(Nom[1,5]); do
+              $HOME/.claude/projects/${project}/*.jsonl(Nom[1,5]); do
     printf '  %-8s %s  %s\n' "$(_handoff_agent_of $file)" \
       "${${file:t:r}##*_}" "$(zstat -F '%Y-%m-%d %H:%M' +mtime $file)"
-  done
-  print -r -- ""
-  print -r -- "Newest codex sessions:"
-  for file in $HOME/.codex/sessions/*/*/*/*.jsonl(Nom[1,5]); do
-    printf '  %-8s %s\n' codex "${${file:t:r}##rollout-????-??-??T??-??-??-}"
   done
 }
 
@@ -104,9 +91,6 @@ _handoff_resume() {
   case $1 in
     pi) pi --session "$2" ;;
     claude) claude --resume "$2" ;;
-    claude2) claude2 --resume "$2" ;;
-    codex) codex resume "$2" ;;
-    opencode) opencode --session "$2" ;;
   esac
 }
 
@@ -114,7 +98,7 @@ handoff() {
   local -a agents choice
   local target source id transcript brief prompt reply
 
-  agents=(claude claude2 opencode codex pi)
+  agents=(claude pi)
 
   print -r -- "Which agent takes control?"
   local index=1
@@ -169,7 +153,7 @@ handoff() {
     return
   fi
 
-  brief=${TMPDIR:-/tmp}/handoff-${id}.md
+  brief=$(mktemp --tmpdir handoff-XXXXXX.md) || return
   {
     print -r -- "# Session handoff: ${source} → ${target}"
     print -r -- ""
@@ -193,9 +177,6 @@ handoff() {
 
   case $target in
     claude) claude "$prompt" ;;
-    claude2) claude2 "$prompt" ;;
-    codex) codex "$prompt" ;;
     pi) pi "$prompt" ;;
-    opencode) opencode --prompt "$prompt" ;;
   esac
 }

@@ -27,7 +27,6 @@ return {
         'rust',
         'tsx',
         'typescript',
-        'html',
       },
       auto_install = true,
       highlight = {

@@ -1,5 +1,4 @@
-# The login shell. $DOTFILES is exported because the alias files and
-# copyline read it.
+# The login shell. $DOTFILES is exported because the alias files read it.
 {
   config,
   lib,
@@ -60,10 +59,8 @@ in
 
     sessionVariables = {
       DOTFILES = "${cfg.checkout}/dotfiles";
-      EDITOR = "nvim";
       DISABLE_AUTO_UPDATE = "true";
       DISABLE_UPDATE_PROMPT = "true";
-      ZSH_TMUX_AUTOSTART = "false";
       SBX_WORKSPACE_ROOT = "${config.home.homeDirectory}/dev/spotlight-workspaces";
       FZF_DEFAULT_OPTS = lib.concatStringsSep " " [
         "--color=fg:#f8f8f2,bg:#282a36,hl:#bd93f9"
@@ -82,12 +79,6 @@ in
 
       # Before oh-my-zsh, which reads it; see lsColors above.
       (lib.mkOrder 500 "source ${lsColors}")
-
-      # `!copy` at the prompt -> last line of output on the clipboard. Sourced
-      # last: it wraps whatever accept-line widget the plugins left in place.
-      (lib.mkOrder 1500 ''
-        [ -r "$DOTFILES/zsh/copyline.plugin.zsh" ] && source "$DOTFILES/zsh/copyline.plugin.zsh"
-      '')
 
       # Yours, per machine. Never tracked, never overwritten — the one escape
       # hatch worth keeping.

@@ -36,12 +36,3 @@ vim.api.nvim_create_autocmd("BufEnter", {
     vim.api.nvim_echo({}, false, {})
   end,
 })
-
-function _G.statusline_func()
-  if vim.b.current_func then
-    return string.format(" %s:%d ", vim.b.current_func, vim.b.current_func_line or 0)
-  end
-  return ""
-end
-
-vim.o.statusline = "%f %{v:lua.statusline_func()} %m %r %= %y %l:%c"

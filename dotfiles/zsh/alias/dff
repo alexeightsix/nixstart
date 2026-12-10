@@ -1,7 +1,7 @@
-# Fuzzy-pick two branches, then diff them with the hunk viewer.
+# Fuzzy-pick two branches, then diff them.
 dff() {
   local first second
   first=$(git branch --format='%(refname:short)' | fzf --prompt='first branch> ') || return
   second=$(git branch --format='%(refname:short)' | fzf --prompt='second branch> ') || return
-  hunk diff "$first".."$second"
+  git diff "$first".."$second"
 }

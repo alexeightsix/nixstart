@@ -239,13 +239,7 @@ vim.keymap.set("n", "<leader>fw", function()
 end)
 
 vim.api.nvim_create_user_command("OilToggle", function()
-  local current_buf = vim.api.nvim_get_current_buf()
-  local current_filetype = vim.api.nvim_buf_get_option(current_buf, "filetype")
-  if current_filetype == "oil" then
-    require("oil").toggle_float()
-  else
-    require("oil").toggle_float()
-  end
+  require("oil").toggle_float()
 end, { nargs = 0 })
 
 if vim.g.vscode then
