@@ -1,7 +1,7 @@
 # The drawer: a GPUI panel on the right quarter of the screen ($mod+a).
 #
-# Its crates all come from control-panel's lock, so it takes control-panel's vendored
-# crates and compiled GPUI rather than building ~700 crates a second time.
+# Its lock is control-panel's plus markdown and syntax highlighting, so it
+# vendors and builds its own deps, with control-panel's patches to them.
 {
   lib,
   craneLib,
@@ -36,10 +36,12 @@ let
     ];
   };
 
-  binary = craneLib.buildPackage {
+  common = {
     inherit src;
-    inherit (control-panel) cargoVendorDir;
-    cargoArtifacts = control-panel.deps;
+    cargoVendorDir = craneLib.vendorCargoDeps {
+      inherit src;
+      inherit (control-panel) overrideVendorCargoPackage;
+    };
     pname = "drawer";
     version = "0.1.0";
     strictDeps = true;
@@ -52,6 +54,8 @@ let
       libxcb
     ];
   };
+  # Deps (GPUI and the rest) rebuild only when Cargo.lock moves.
+  binary = craneLib.buildPackage (common // { cargoArtifacts = craneLib.buildDepsOnly common; });
 
   # Claude has no terminal to type a sudo password into, so it runs
   # `sudo -A` (src/agent.rs tells it to) and sudo asks with this dialog.

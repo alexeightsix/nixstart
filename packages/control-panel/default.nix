@@ -80,25 +80,23 @@ let
   # 0.2.19x dropped that on Linux, where it was always ENODATA. Patched as it
   # is vendored. shortcut: drop this once gpui on crates.io stops depending on
   # xattr 0.2.
-  cargoVendorDir = craneLib.vendorCargoDeps {
-    inherit src;
-    overrideVendorCargoPackage =
-      p: drv:
-      if p.name == "xattr" && p.version == "0.2.3" then
-        drv.overrideAttrs (_: {
-          patches = [ ./xattr-enoattr.patch ];
-        })
-      # GPUI scrolls from X11's smooth-scroll valuators and skips the wheel
-      # button events sent alongside them; for a mouse behind keyd's virtual
-      # pointer the valuator path scrolled nothing. Patched to scroll on the
-      # wheel buttons instead, one step a notch.
-      else if p.name == "gpui" && p.version == "0.2.2" then
-        drv.overrideAttrs (_: {
-          patches = [ ./gpui-x11-wheel.patch ];
-        })
-      else
-        drv;
-  };
+  overrideVendorCargoPackage =
+    p: drv:
+    if p.name == "xattr" && p.version == "0.2.3" then
+      drv.overrideAttrs (_: {
+        patches = [ ./xattr-enoattr.patch ];
+      })
+    # GPUI scrolls from X11's smooth-scroll valuators and skips the wheel
+    # button events sent alongside them; for a mouse behind keyd's virtual
+    # pointer the valuator path scrolled nothing. Patched to scroll on the
+    # wheel buttons instead, one step a notch.
+    else if p.name == "gpui" && p.version == "0.2.2" then
+      drv.overrideAttrs (_: {
+        patches = [ ./gpui-x11-wheel.patch ];
+      })
+    else
+      drv;
+  cargoVendorDir = craneLib.vendorCargoDeps { inherit src overrideVendorCargoPackage; };
 
   common = {
     inherit src cargoVendorDir;
@@ -209,7 +207,7 @@ stdenvNoCC.mkDerivation {
       ${lib.optionalString (wallpapers != null) "--set PANEL_WALLPAPER_THUMBS ${thumbs}"}
   '';
 
-  passthru = { inherit binary deps cargoVendorDir; };
+  passthru = { inherit binary deps cargoVendorDir overrideVendorCargoPackage; };
 
   meta = {
     description = "Control panel: audio devices, laptop screen, NixOS rebuild and disk encryption";

@@ -3,10 +3,13 @@ name = "drawer"
 version = "0.1.0"
 edition = "2024"
 
-# The same dependency set as control-panel, so the GPUI build is shared
-# (packages/drawer/default.nix reuses its compiled deps).
+# control-panel's set, plus markdown (pulldown-cmark) and code highlighting
+# (syntect with bat's grammars from two-face, pure-Rust regexes).
 [dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "x11"] }
+pulldown-cmark = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smol = "2"
+syntect = { version = "5.3.0", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }

@@ -1,6 +1,6 @@
-use gpui::{AnyElement, ElementId, SharedString, div, prelude::*, px, relative, rgb, rgba, transparent_black};
+use gpui::{AnyElement, ElementId, SharedString, div, prelude::*, relative, rgb, rgba};
 
-use super::{OnClick, icon_button};
+use super::OnClick;
 use crate::theme::*;
 
 /// The person's message: a tinted bubble on the right, with any attached
@@ -65,18 +65,49 @@ pub fn thinking() -> impl IntoElement {
     div().text_sm().text_color(rgb(MUTED)).child("Thinking…")
 }
 
-/// `child` with a copy button over its top-right corner, shown on hover.
-pub fn copyable(id: impl Into<ElementId>, child: impl IntoElement, on_copy: OnClick) -> impl IntoElement {
+/// Opens a context menu at the pointer.
+pub type OnPoint = std::rc::Rc<dyn Fn(gpui::Point<gpui::Pixels>, &mut gpui::Window, &mut gpui::App)>;
+
+/// `child` with a round copy badge on its bottom-right corner, shown on
+/// hover and as a check for a moment after a copy; a right-click opens the
+/// message's menu.
+pub fn copyable(
+    id: impl Into<ElementId>,
+    child: impl IntoElement,
+    copied: bool,
+    on_copy: OnClick,
+    on_menu: OnPoint,
+) -> impl IntoElement {
     let id = id.into();
     let group = SharedString::from(format!("{id:?}"));
-    div().id(id).group(group.clone()).relative().child(child).child(
-        div().absolute().top(px(-12.)).right(px(-4.)).child(
-            icon_button("copy", "󰆏")
-                .size(px(22.))
-                .text_xs()
-                .text_color(transparent_black())
-                .group_hover(group, |s| s.bg(glass()).text_color(rgb(SUBTLE)))
-                .on_click(move |_, window, cx| on_copy(window, cx)),
-        ),
-    )
+    let badge = div()
+        .id("copy")
+        .size(gpui::px(26.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(rgb(OVERLAY))
+        .border_1()
+        .shadow_md()
+        .font_family(MONO)
+        .text_xs()
+        .cursor_pointer()
+        .when(copied, |b| b.border_color(rgb(FOAM)).text_color(rgb(FOAM)).child("󰄬"))
+        .when(!copied, |b| {
+            b.border_color(white(0x18))
+                .text_color(rgb(SUBTLE))
+                .opacity(0.)
+                .group_hover(group.clone(), |s| s.opacity(1.))
+                .hover(|s| s.text_color(rgb(TEXT)).border_color(white(0x30)))
+                .child("󰆏")
+        })
+        .on_click(move |_, window, cx| on_copy(window, cx));
+    div()
+        .id(id)
+        .group(group)
+        .relative()
+        .on_mouse_down(gpui::MouseButton::Right, move |e, window, cx| on_menu(e.position, window, cx))
+        .child(child)
+        .child(div().absolute().bottom(gpui::px(-12.)).right(gpui::px(-4.)).child(badge))
 }

@@ -18,6 +18,7 @@ mod clipboard;
 mod drawer;
 mod i3;
 mod instance;
+mod markdown;
 mod nvim;
 mod store;
 mod theme;

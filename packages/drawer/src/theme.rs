@@ -13,6 +13,8 @@ pub const FOAM: u32 = 0x9ccfd8;
 pub const IRIS: u32 = 0xc4a7e7;
 pub const GOLD: u32 = 0xf6c177;
 pub const LOVE: u32 = 0xeb6f92;
+pub const ROSE: u32 = 0xebbcba;
+pub const PINE: u32 = 0x31748f;
 
 /// The panel: Base, a little see-through.
 pub fn glass() -> Rgba {

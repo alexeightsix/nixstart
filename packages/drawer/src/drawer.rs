@@ -17,6 +17,7 @@ use gpui::{
 use crate::{
     agent,
     chat::{self, Chat, Message, Prompt},
+    markdown,
     clipboard,
     i3::{self, Rect},
     nvim::{self, Event, Nvim},
@@ -65,6 +66,23 @@ fn chat_of_buffer(name: &str) -> Option<usize> {
     name.strip_prefix("chat-")?.parse().ok()
 }
 
+/// Text selected with the mouse: in one block of one message, from where
+/// the drag started to where it got, as byte offsets into that block.
+#[derive(Clone)]
+struct Selection {
+    message: usize,
+    block: usize,
+    anchor: usize,
+    head: usize,
+    text: SharedString,
+}
+
+impl Selection {
+    fn range(&self) -> std::ops::Range<usize> {
+        self.anchor.min(self.head)..self.anchor.max(self.head)
+    }
+}
+
 /// A search over the chat's messages: the query, the messages it matches
 /// (oldest first), and which match is on screen.
 struct Search {
@@ -96,7 +114,13 @@ pub struct Drawer {
     search: Option<Search>,
     /// Text selected with the mouse: a message of the chat on screen, and
     /// where the drag started and has got to, as byte offsets.
-    selection: Option<(usize, usize, usize)>,
+    selection: Option<Selection>,
+    /// The message just copied, marked "Copied" for a moment.
+    copied: Option<usize>,
+    /// A message's right-click menu: where, and which message.
+    context: Option<(gpui::Point<gpui::Pixels>, usize)>,
+    /// Agent replies' markdown as last parsed, by the text's hash.
+    markdown: std::cell::RefCell<HashMap<u64, Rc<Vec<markdown::Block>>>>,
     /// The prompt's scroll, kept on its caret's line.
     prompt_scroll: ScrollHandle,
     nvim: Nvim,
@@ -163,6 +187,9 @@ impl Drawer {
             renaming: None,
             search: None,
             selection: None,
+            copied: None,
+            context: None,
+            markdown: Default::default(),
             prompt_scroll: ScrollHandle::new(),
             nvim,
             buffered: HashSet::new(),
@@ -718,6 +745,10 @@ impl Drawer {
     fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         let m = &key.modifiers;
+        if self.context.is_some() && key.key == "escape" {
+            self.context = None;
+            return cx.notify();
+        }
         if m.control && !m.alt && !m.platform {
             let step = percent_of(self.area, STEP_PERCENT);
             match key.key.as_str() {
@@ -856,6 +887,13 @@ impl Drawer {
                     .children(tabs),
             )
             .child(
+                ui::icon_button("search", "󰍉")
+                    .when(self.search.is_some(), |b| b.bg(white(0x16)).text_color(rgb(TEXT)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.search.is_some() { this.finish_search(cx) } else { this.start_search(cx) }
+                    })),
+            )
+            .child(
                 ui::icon_button("new-chat", "󰐕")
                     .on_click(cx.listener(|this, _, _, cx| this.new_chat(cx))),
             )
@@ -866,40 +904,62 @@ impl Drawer {
             )
             .child(ui::segmented(presets))
             .child(ui::icon_button("reload", "󰑓").on_click(cx.listener(|this, _, _, _| this.reload())))
+            .child(ui::icon_button("close-drawer", "󰅖").on_click(cx.listener(|this, _, _, cx| this.hide(cx))))
     }
 
     fn conversation(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let chat = self.active_chat();
         let id = chat.id;
         let this = cx.weak_entity();
-        let selection = self.selection;
+        let selection = self.selection.clone();
+        // Markdown parsed this time, kept for the next: the rest is dropped.
+        let parsed = std::cell::RefCell::new(HashMap::new());
         let messages = chat.messages.iter().enumerate().map(|(i, m)| {
-            // Message text the mouse can select; a press starts a selection, a drag extends it.
-            let selectable = |text: &SharedString| {
-                let (press, drag) = (this.clone(), this.clone());
+            // A block of text the mouse can select: a press starts a selection, a drag extends it.
+            let selectable = |block: usize, text: SharedString, styles, links| -> AnyElement {
+                let (press, drag, pressed) = (this.clone(), this.clone(), text.clone());
                 let on_press: ui::OnIndex = Rc::new(move |at, _, cx| {
-                    press.update(cx, |d, cx| {
-                        d.selection = Some((i, at, at));
-                        cx.notify();
-                    })
-                    .ok();
+                    press
+                        .update(cx, |d, cx| {
+                            let text = pressed.clone();
+                            d.selection = Some(Selection { message: i, block, anchor: at, head: at, text });
+                            d.context = None;
+                            cx.notify();
+                        })
+                        .ok();
                 });
                 let on_drag: ui::OnIndex = Rc::new(move |at, _, cx| {
                     drag.update(cx, |d, cx| {
-                        if let Some((index, anchor, _)) = d.selection.filter(|s| s.0 == i) {
-                            d.selection = Some((index, anchor, at));
+                        if let Some(s) = d.selection.as_mut().filter(|s| (s.message, s.block) == (i, block)) {
+                            s.head = at;
                             cx.notify();
                         }
                     })
                     .ok();
                 });
-                let selected = selection.filter(|s| s.0 == i).map(|(_, a, h)| a.min(h)..a.max(h));
-                ui::SelectableText::new(("text", i), text.clone(), on_press, on_drag).selected(selected).into_any_element()
+                let selected = selection.as_ref().filter(|s| (s.message, s.block) == (i, block)).map(Selection::range);
+                ui::SelectableText::new(("text", i * 1000 + block), text, on_press, on_drag)
+                    .styles(styles)
+                    .links(links)
+                    .selected(selected)
+                    .into_any_element()
             };
-            let text = copy_text(m);
-            let copy: ui::OnClick = Rc::new(move |_, cx: &mut App| {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
-            });
+            let plain = |text: &SharedString| selectable(0, text.clone(), Vec::new(), Vec::new());
+            let rich = |text: &SharedString| {
+                let key = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    text.hash(&mut h);
+                    h.finish()
+                };
+                let cached = self.markdown.borrow().get(&key).cloned();
+                let blocks = cached.unwrap_or_else(|| Rc::new(markdown::parse(text)));
+                parsed.borrow_mut().insert(key, blocks.clone());
+                let copy_code = |code: String| -> ui::OnClick {
+                    Rc::new(move |_, cx: &mut App| cx.write_to_clipboard(ClipboardItem::new_string(code.clone())))
+                };
+                ui::markdown(&blocks, &selectable, &copy_code).into_any_element()
+            };
             let choices = match m {
                 Message::Tool { approval: Some(approval), .. } => approval
                     .choices
@@ -915,6 +975,16 @@ impl Drawer {
             let found = self.search.as_ref().map_or(None, |s| {
                 s.matches.contains(&i).then_some(s.matches.get(s.current) == Some(&i))
             });
+            let menu = this.clone();
+            let on_menu: ui::OnPoint = Rc::new(move |at, _, cx| {
+                menu.update(cx, |d, cx| {
+                    d.context = Some((at, i));
+                    cx.notify();
+                })
+                .ok();
+            });
+            let body = message(i, m, choices, &rich, &plain);
+            let copy = Self::on(cx, move |d, cx| d.copy_message(i, cx));
             // Tinted when it matches the search, more so when it is the one on screen.
             // shortcut: the whole message is tinted, not the words that match.
             div()
@@ -924,20 +994,30 @@ impl Drawer {
                 .my(px(-4.))
                 .rounded_2xl()
                 .when_some(found, |d, current| d.bg(iris(if current { 0x30 } else { 0x12 })))
-                .child(ui::copyable(("message", i), message(i, m, choices, &selectable), copy))
+                .child(ui::copyable(("message", i), body, self.copied == Some(i), copy, on_menu))
                 .into_any_element()
         });
         let mut messages: Vec<AnyElement> = messages.collect();
+        *self.markdown.borrow_mut() = parsed.into_inner();
         // Until the first words of the answer arrive, unless it is waiting on the user.
         if chat.busy && !chat.waiting() && !matches!(chat.messages.last(), Some(Message::Agent(_))) {
             messages.push(ui::thinking().into_any_element());
         }
-        ui::scroll_list(
-            ("messages", chat.id),
-            &chat.scroll,
-            messages,
-            ui::empty_state("Ask anything").into_any_element(),
-        )
+        // The list with its scrollbar over it; a scroll redraws the bar.
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+            .child(ui::scroll_list(
+                ("messages", chat.id),
+                &chat.scroll,
+                messages,
+                ui::empty_state("Ask anything").into_any_element(),
+            ))
+            .children(ui::scrollbar(&chat.scroll))
     }
 
     fn history(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1015,13 +1095,70 @@ impl Drawer {
     }
 
     fn selected_text(&self) -> Option<String> {
-        let (index, anchor, head) = self.selection?;
-        let text = match self.active_chat().messages.get(index)? {
-            Message::Agent(text) | Message::User { text, .. } => text,
-            _ => return None,
+        let s = self.selection.as_ref()?;
+        s.text.get(s.range()).filter(|t| !t.is_empty()).map(String::from)
+    }
+
+    fn copy_selection(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.selected_text() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        self.context = None;
+        cx.notify();
+    }
+
+    /// Copies a whole message, and says so under it for a moment.
+    fn copy_message(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(m) = self.active_chat().messages.get(index) else { return };
+        cx.write_to_clipboard(ClipboardItem::new_string(copy_text(m)));
+        self.copied = Some(index);
+        self.context = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(1500)).await;
+            this.update(cx, |d, cx| {
+                if d.copied == Some(index) {
+                    d.copied = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// A message's right-click menu, over a backdrop that closes it.
+    fn context_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (position, index) = self.context?;
+        let mut items: Vec<(SharedString, &'static str, ui::OnClick)> = Vec::new();
+        if self.selected_text().is_some() {
+            items.push(("Copy".into(), "Ctrl+C", Self::on(cx, |d, cx| d.copy_selection(cx))));
+        }
+        items.push(("Copy message".into(), "", Self::on(cx, move |d, cx| d.copy_message(index, cx))));
+        items.push((
+            "Search in chat".into(),
+            "Ctrl+F",
+            Self::on(cx, |d, cx| {
+                d.context = None;
+                d.start_search(cx);
+            }),
+        ));
+        let close = |d: &mut Self, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
+            d.context = None;
+            cx.notify();
         };
-        let range = anchor.min(head)..anchor.max(head);
-        text.get(range).filter(|t| !t.is_empty()).map(String::from)
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(close))
+                .on_mouse_down(gpui::MouseButton::Right, cx.listener(close))
+                .child(gpui::deferred(gpui::anchored().position(position).child(ui::context_menu(items))))
+                .into_any_element(),
+        )
     }
 
     /// Ctrl+F's field, over the conversation.
@@ -1241,11 +1378,14 @@ fn mode_color(mode: &str) -> u32 {
     }
 }
 
+/// A message as drawn: the agent's as markdown (`rich`), the user's as
+/// typed (`plain`).
 fn message(
     index: usize,
     message: &Message,
     choices: Vec<(String, bool, ui::OnClick)>,
-    selectable: &dyn Fn(&SharedString) -> AnyElement,
+    rich: &dyn Fn(&SharedString) -> AnyElement,
+    plain: &dyn Fn(&SharedString) -> AnyElement,
 ) -> AnyElement {
     match message {
         Message::User { text, files } => {
@@ -1254,9 +1394,9 @@ fn message(
                 .enumerate()
                 .map(|(i, f)| attachment(("sent", index * 1000 + i), f, px(120.), None))
                 .collect();
-            ui::user_bubble((!text.is_empty()).then(|| selectable(text)), files).into_any_element()
+            ui::user_bubble((!text.is_empty()).then(|| plain(text)), files).into_any_element()
         }
-        Message::Agent(text) => ui::agent_text(selectable(text)).into_any_element(),
+        Message::Agent(text) => ui::agent_text(rich(text)).into_any_element(),
         Message::Tool { title, kind, input, output, status, diff, .. } => {
             let diff = diff.as_ref().map_or_else(Vec::new, |diff| {
                 chat::diff_lines(diff)
@@ -1370,6 +1510,7 @@ impl Render for Drawer {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key(event, cx)))
             .child(ui::slide_in_from_right(("slide-in", self.shown), panel))
+            .children(self.context_menu(cx))
     }
 }
 
