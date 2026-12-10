@@ -320,6 +320,10 @@ impl Drawer {
 
     /// Closes a tab. The chat stays in history.
     fn close(&mut self, id: usize, cx: &mut Context<Self>) {
+        // The last tab stays: closing it would only open a fresh one in its place.
+        if self.chats.iter().filter(|c| c.open).count() <= 1 {
+            return;
+        }
         // Its session ends; the next message resumes it.
         self.sessions.remove(&id);
         if let Some(chat) = self.chat_mut(id) {
@@ -667,6 +671,7 @@ impl Drawer {
             }
             self.scrolled_to = Some(self.active);
         }
+        let lone = order.len() == 1;
         let tabs = order.into_iter().map(|chat| {
             let id = chat.id;
             let current = self.view == View::Chat && id == self.active;
@@ -674,7 +679,7 @@ impl Drawer {
                 .pinned(chat.pinned)
                 .on_select(Self::on(cx, move |d, cx| d.open(id, cx)))
                 .on_rename(Self::on(cx, move |d, cx| d.start_rename(id, cx)))
-                .on_close(Self::on(cx, move |d, cx| d.close(id, cx)))
+                .when(!lone, |tab| tab.on_close(Self::on(cx, move |d, cx| d.close(id, cx))))
                 .on_pin(Self::on(cx, move |d, cx| d.toggle_pin(id, cx)))
                 .draggable(ui::DraggedTab { key: id, title: chat.title.clone() }, {
                     let this = cx.weak_entity();
