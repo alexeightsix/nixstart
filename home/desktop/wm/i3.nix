@@ -156,6 +156,10 @@ in
     # Obsidian, always open on $mod+6 — the assign below puts it there.
     exec --no-startup-id ${lib.getExe pkgs.obsidian}
 
+    # Zoom, always open on $mod+7 — the assign below puts it and its meeting
+    # windows there (class "zoom"). From system/desktop/apps.nix.
+    exec --no-startup-id zoom
+
     # Chrome on $mod+3, and a terminal on $mod+1. The terminal gets a class of
     # its own so only this one is pinned: assigning com.mitchellh.ghostty
     # would send every $mod+Return to workspace 1 as well.
@@ -255,7 +259,7 @@ in
     bindsym $mod+Shift+a exec --no-startup-id ${lib.getExe pkgs.drawer} --push
     bindsym $mod+n exec --no-startup-id ${lib.getExe pkgs.drawer} --new
 
-    assign [class="[zZ]oom.*"] 7
+    assign [class="^zoom$"] number 7
     assign [class="^[Tt]elegram.*"] 7
     assign [class="^[tT]eams.*"] 7
     assign [class="^[sS]lack.*"] 7
