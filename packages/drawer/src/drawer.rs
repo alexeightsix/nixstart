@@ -655,8 +655,9 @@ impl Drawer {
             ui::copyable(("message", i), message(i, m, approval), copy).into_any_element()
         });
         let mut messages: Vec<AnyElement> = messages.collect();
-        // Until the first words of the answer arrive.
-        if chat.busy && !matches!(chat.messages.last(), Some(Message::Agent(_))) {
+        // Until the first words of the answer arrive, unless it is waiting on the user.
+        let waiting = chat.messages.iter().any(|m| matches!(m, Message::Tool { approval: Some(_), .. }));
+        if chat.busy && !waiting && !matches!(chat.messages.last(), Some(Message::Agent(_))) {
             messages.push(ui::thinking().into_any_element());
         }
         ui::scroll_list(

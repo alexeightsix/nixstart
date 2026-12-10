@@ -90,22 +90,22 @@ pub fn tool_call(
         .when(waiting, |card| card.border_1().border_color(iris(0x66)))
         .font_family(MONO)
         .text_xs()
-        .child(
-            div()
-                .flex()
-                .gap_2()
-                .text_color(rgb(FOAM))
-                .child("󰆍")
-                .child(name.into())
-                .child(
-                    div()
-                        .flex_1()
-                        .text_color(rgb(SUBTLE))
-                        // Waiting on the user: all of it, so they know what they allow.
-                        .when(!waiting, |d| d.truncate())
-                        .child(input.into()),
-                ),
-        )
+        .child({
+            let input = input.into();
+            let header = div().flex().gap_2().text_color(rgb(FOAM)).child("󰆍").child(name.into());
+            if waiting {
+                // All of it, wrapped on lines of its own, so the user sees what they allow.
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(header)
+                    .child(div().w_full().text_color(rgb(TEXT)).child(input))
+            } else {
+                // min_w_0 lets the input shrink, and so truncate, inside the row.
+                div().child(header.child(div().flex_1().min_w_0().text_color(rgb(SUBTLE)).truncate().child(input)))
+            }
+        })
         .child(match approval {
             Some((allow, deny)) => div()
                 .flex()
