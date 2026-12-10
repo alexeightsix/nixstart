@@ -28,9 +28,9 @@ use crate::{
 /// The width it opens at and the widths it can be dragged between, as
 /// percentages of the workspace.
 const MIN_PERCENT: i32 = 25;
-const MAX_PERCENT: i32 = 50;
+const MAX_PERCENT: i32 = 75;
 /// The quick-size buttons.
-const PRESETS: [i32; 3] = [25, 33, 50];
+const PRESETS: [i32; 4] = [25, 33, 50, 75];
 /// What Ctrl+Left and Ctrl+Right change the width by.
 const STEP_PERCENT: i32 = 5;
 /// The rem size, in px, and what Ctrl+= and Ctrl+- move between.
@@ -294,6 +294,35 @@ impl Drawer {
         self.open(id, cx);
     }
 
+    /// Starts the drawer afresh, as a new build or after a hang: saves, then
+    /// becomes a new drawer in the same process. Its Neovim and Claude
+    /// processes lose their pipes and exit; chats resume their sessions.
+    fn reload(&mut self) {
+        use std::os::unix::process::CommandExt;
+        self.save();
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        // The wrapper's environment (PATH, SUDO_ASKPASS) is still this one.
+        let error = std::process::Command::new("/proc/self/exe").args(args).exec();
+        eprintln!("drawer: cannot reload: {error}");
+    }
+
+    /// A copy of a chat to go another way from, with its own copy of the
+    /// session: the original carries on untouched.
+    fn fork(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(chat) = self.chat(id) else { return };
+        // Chat holds UI handles and so is not Clone; its saved form copies it.
+        let Ok(mut copy) = serde_json::to_value(chat).and_then(serde_json::from_value::<Chat>) else { return };
+        let fork_id = self.next_id;
+        self.next_id += 1;
+        copy.id = fork_id;
+        copy.rename(format!("{} (fork)", copy.title));
+        copy.pinned = false;
+        copy.fork_of = copy.session.take();
+        copy.updated = SystemTime::now();
+        self.chats.push(copy);
+        self.open(fork_id, cx);
+    }
+
     /// Shows a chat, giving it a tab again if it had none.
     fn open(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(chat) = self.chat_mut(id) else { return };
@@ -429,8 +458,10 @@ impl Drawer {
         if self.sessions.contains_key(&id) {
             return;
         }
-        let resume = self.chat(id).and_then(|c| c.session.clone());
-        match agent::Session::start(&agent::Options { resume, ..Default::default() }) {
+        let Some(chat) = self.chat_mut(id) else { return };
+        let fork = chat.fork_of.take();
+        let options = agent::Options { fork: fork.is_some(), resume: fork.or(chat.session.clone()), ..Default::default() };
+        match agent::Session::start(&options) {
             Ok((session, events)) => {
                 let tx = self.agent_events.clone();
                 std::thread::spawn(move || {
@@ -723,6 +754,7 @@ impl Drawer {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_history(cx))),
             )
             .child(ui::segmented(presets))
+            .child(ui::icon_button("reload", "󰑓").on_click(cx.listener(|this, _, _, _| this.reload())))
     }
 
     fn conversation(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -770,6 +802,7 @@ impl Drawer {
                 .current(id == self.active)
                 .on_open(Self::on(cx, move |d, cx| d.open(id, cx)))
                 .action("pin", "󰐃", chat.pinned, Self::on(cx, move |d, cx| d.toggle_pin(id, cx)))
+                .action("fork", "󰘬", false, Self::on(cx, move |d, cx| d.fork(id, cx)))
                 .action("rename", "󰏫", false, Self::on(cx, move |d, cx| d.start_rename(id, cx)))
                 .action("delete", "󰆴", false, Self::on(cx, move |d, cx| d.delete(id, cx)))
                 .into_any_element()

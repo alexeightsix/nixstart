@@ -1,4 +1,4 @@
-use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*, rgb, transparent_black};
+use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*, rgb};
 
 use super::{OnClick, icon_button};
 use crate::theme::*;
@@ -50,10 +50,8 @@ impl RenderOnce for HistoryRow {
         let actions = self.actions.into_iter().map(|(id, glyph, lit, handler)| {
             icon_button(id, glyph)
                 .when(lit, |b| b.text_color(rgb(IRIS)))
-                // Shown on hover, like Finder's sidebar, unless lit.
-                .when(!lit, |b| {
-                    b.text_color(transparent_black()).group_hover(group.clone(), |s| s.text_color(rgb(SUBTLE)))
-                })
+                // Always there, dim until the row is hovered.
+                .when(!lit, |b| b.text_color(rgb(MUTED)).group_hover(group.clone(), |s| s.text_color(rgb(SUBTLE))))
                 .on_click(move |_, window, cx| {
                     // Not also an open of the row under it.
                     cx.stop_propagation();

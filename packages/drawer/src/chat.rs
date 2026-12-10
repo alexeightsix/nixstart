@@ -114,6 +114,9 @@ pub struct Chat {
     /// The agent is answering.
     #[serde(skip)]
     pub busy: bool,
+    /// The session this chat was forked from, until its own one starts.
+    #[serde(skip)]
+    pub fork_of: Option<String>,
     /// A turn ended while the chat was not on screen.
     #[serde(skip)]
     pub unread: bool,
@@ -138,6 +141,7 @@ impl Chat {
             settings: Vec::new(),
             busy: false,
             unread: false,
+            fork_of: None,
             scroll: ScrollHandle::new(),
         }
     }

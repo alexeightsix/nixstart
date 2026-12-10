@@ -93,11 +93,11 @@ impl RenderOnce for Composer {
                 .child(
                     div()
                         .flex()
-                        .items_center()
+                        .items_end()
                         .gap_1()
-                        .children(self.tools)
-                        .child(div().flex_1())
-                        .child(send),
+                        // A narrow drawer wraps the tools onto more lines rather than overflowing.
+                        .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap_1().children(self.tools))
+                        .child(div().flex_none().child(send)),
                 ),
         )
     }

@@ -30,11 +30,13 @@ pub struct Options {
     pub cwd: PathBuf,
     /// A session id from an earlier `Event::SessionStarted`, to continue it.
     pub resume: Option<String>,
+    /// Continue a copy of `resume` instead, leaving it as it was.
+    pub fork: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { cwd: std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from), resume: None }
+        Self { cwd: std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from), resume: None, fork: false }
     }
 }
 
@@ -190,7 +192,7 @@ impl Session {
             text
         });
         let init = out.lock().unwrap().request("initialize", json!({ "protocolVersion": 1, "clientCapabilities": {} }))?;
-        let reader = Reader { out: out.clone(), tx: tx.clone(), cwd: opts.cwd.clone(), resume: opts.resume.clone(), init, opening: None };
+        let reader = Reader { out: out.clone(), tx: tx.clone(), cwd: opts.cwd.clone(), resume: opts.resume.clone(), fork: opts.fork, init, opening: None };
         thread::spawn(move || {
             reader.run(stdout);
             let stderr = stderr.join().unwrap_or_default().trim().to_string();
@@ -254,6 +256,7 @@ struct Reader {
     tx: Sender<Event>,
     cwd: PathBuf,
     resume: Option<String>,
+    fork: bool,
     init: u64,
     /// The `session/new` or `session/resume` request, and whether it resumes.
     opening: Option<(u64, bool)>,
@@ -282,7 +285,7 @@ impl Reader {
         let method = match &resume {
             Some(id) => {
                 params["sessionId"] = id.clone().into();
-                "session/resume"
+                if self.fork { "session/fork" } else { "session/resume" }
             }
             None => "session/new",
         };
@@ -319,7 +322,7 @@ impl Reader {
             if !message["error"].is_null() && resuming {
                 // The session is gone (deleted, or from another machine): start afresh.
                 self.open(None)?;
-                return Ok(vec![Event::Error("Could not resume the earlier session; this is a new one.".into())]);
+                return Ok(vec![Event::Error("Could not continue the earlier session; this is a new one.".into())]);
             }
             let result = &message["result"];
             let Some(session) = result["sessionId"].as_str().map(String::from) else {
