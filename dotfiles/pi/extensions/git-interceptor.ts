@@ -7,7 +7,7 @@
  *    (no-op) and GIT_MERGE_AUTOEDIT to `no` so git never spawns an interactive
  *    editor (nvim, vim, etc.) that would hang the bash process.
  *
- * 2. Hook bypass prevention — Blocks any command containing `--no-verify` so
+ * 2. Hook bypass prevention — Blocks `--no-verify`, `commit -n` and `core.hooksPath` so
  *    the agent cannot circumvent git hooks (pre-commit, commit-msg, etc.).
  *
  * 3. Project shipping policy — When the workspace (or an ancestor) contains
@@ -25,7 +25,8 @@ import { directGitShipSubcommand } from "../lib/git-interceptor.ts";
 const GIT_ENV_PREFIX =
 	"export GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true GIT_MERGE_AUTOEDIT=no\n";
 
-const NO_VERIFY_RE = /--no-verify\b/;
+// `--no-verify`, `commit -n` (and bundles like `-nm`) and pointing hooksPath elsewhere all skip hooks.
+const NO_VERIFY_RE = /--no-verify\b|\bcommit\b.*\s-[a-zA-Z]*n|core\.hooksPath/;
 const NO_VERIFY_BLOCK_REASON =
 	"BLOCKED: --no-verify is not allowed. Git hooks exist for a reason. " +
 	"Do not attempt to bypass them. Instead: fix the underlying issue that " +

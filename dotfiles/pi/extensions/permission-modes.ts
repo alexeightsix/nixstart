@@ -188,7 +188,7 @@ export default function (pi: ExtensionAPI) {
 		} else if (event.toolName === "bash") {
 			const command = String((event.input as { command?: string }).command ?? "");
 			if (bashIsReadOnly(command)) return undefined;
-			target = ctx.cwd;
+			// No target: a path grant says nothing about what a shell command touches.
 			what = `bash: ${command}`;
 		} else {
 			return undefined;
@@ -222,7 +222,7 @@ export default function (pi: ExtensionAPI) {
 
 		const choice = await ctx.ui.select(`Allow?\n\n  ${what}`, [
 			"Allow once",
-			`Allow everything under ${displayPath(folder)}`,
+			...(target ? [`Allow everything under ${displayPath(folder)}`] : []),
 			"Allow all this session",
 			"Deny",
 		]);
