@@ -23,7 +23,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import { httpResponding, portBound, waitForHttp } from "../lib/local-server.ts";
 
 const PORT = 3565;
-const CONFIG_DIR = path.join(process.env.HOME ?? "", "kickstart/dotfiles/pi");
+const CONFIG_DIR = path.join(process.env.HOME ?? "", "nixstart/dotfiles/pi");
 const DOCS_DIR = path.join(CONFIG_DIR, "docs");
 
 function browser(): string | undefined {

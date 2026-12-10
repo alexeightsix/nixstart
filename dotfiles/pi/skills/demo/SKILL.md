@@ -95,7 +95,7 @@ Before demoing, look for a skill that already covers this case — `demo-<medium
 | Knowledge | Location |
 | --- | --- |
 | Specific to one project | that project's `.pi/skills/demo-<thing>/SKILL.md` |
-| General to a medium or tool | `~/kickstart/dotfiles/pi/skills/demo-<medium>/SKILL.md`, then run its `link.sh` |
+| General to a medium or tool | `~/nixstart/dotfiles/pi/skills/demo-<medium>/SKILL.md`, then run its `link.sh` |
 
 Keep it to what you actually did: the commands, the prerequisites, the trap you hit. A demo recipe is worth having because it is concrete.
 

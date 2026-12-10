@@ -79,12 +79,18 @@ export interface Visibility {
 /**
  * Whether the pane this pi runs in is on the user's screen right now.
  *
- * Returns visible when detection is impossible (not in tmux, no X, tools
- * missing) — silence is the safer default for a notifier.
+ * Outside tmux only X focus is checked. Returns visible when detection is
+ * impossible (no X, tools missing) — silence is the safer default for a notifier.
  */
 export function paneVisible(): Visibility {
 	const pane = process.env.TMUX_PANE;
-	if (!process.env.TMUX || !pane) return { visible: true };
+	if (!process.env.TMUX || !pane) {
+		const activePid = focusedWindowPid();
+		if (activePid === undefined) return { visible: true };
+		return hasAncestor(processParents(), activePid, [process.pid])
+			? { visible: true }
+			: { visible: false, reason: "unfocused" };
+	}
 
 	const info = run("tmux", [
 		"display-message",

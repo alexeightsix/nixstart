@@ -31,10 +31,6 @@ in
       inputs.coding-agents.packages.${pkgs.stdenv.hostPlatform.system}.pi
     ];
 
-    # dotfiles/pi/pi-launcher is deliberately NOT linked to ~/.local/bin/pi:
-    # it re-execs pi under a bundled node, and the packaged pi is an ELF
-    # wrapper, so node would try to parse it as JavaScript.
-
     home.activation.linkPi = (
       lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         if [ -x ${piRepo}/link.sh ]; then

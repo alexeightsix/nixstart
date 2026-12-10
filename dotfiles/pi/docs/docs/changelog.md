@@ -11,6 +11,15 @@ Every edit to this documentation gets an entry here. The docs are the source of 
 
 **Format:** newest first, dated. Each dated block opens with the reason for the change, then one bullet per page saying what the behaviour now is — not what was typed.
 
+## 2026-12-10 — the config moved from kickstart to nixstart
+
+**Why:** the docs still described the Fedora `kickstart` setup (dnf, stage scripts, `pi-launcher`, `burn`), none of which exists on the NixOS machine; `/docs` served the old repository's site.
+
+- **install** — Pi comes from Nix and `link.sh` runs on activation; backups go to `~/.pi/agent/.backups/`; language servers and updates come from the nixstart rebuild.
+- **intro** — the configuration lives in `~/nixstart/dotfiles/pi`.
+- **statusline** — no `burn` usage block; the tool is not installed.
+- **notifications** — outside tmux, a toast is skipped only when the focused X window is pi's own terminal.
+
 ## 2026-08-18 — SuperGrok should be a scoped model
 
 **Why:** billed `api.x.ai` keys need team credits the account does not have; SuperGrok is already the subscription the user can use, and `pi-grok` is how Pi rides that quota. The OpenCode and OpenRouter models with the context-window bars should leave the `Ctrl+P` cycle; Codex stays.

@@ -28,7 +28,7 @@ cd docs && npm start
 ./link.sh
 ```
 
-Idempotent. Backs up anything it did not put there as `*.backup-<stamp>`. Run it again after adding a file. `stage-03.sh` in kickstart calls it during a fresh setup.
+Idempotent. Moves anything it did not put there to `~/.pi/agent/.backups/`. Run it again after adding a file. Home Manager activation runs it (`home/dev/pi.nix`).
 
 The global one-line status bar includes recent skill use and keeps the minimal `LSP ✓` loaded indicator at its far-right edge; see [`docs/docs/statusline.md`](docs/docs/statusline.md).
 

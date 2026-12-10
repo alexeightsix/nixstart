@@ -28,7 +28,6 @@ Git branch, working directory, elapsed time, and the generic `LSP ✓` loaded ma
 
 | Segment | Meaning |
 | --- | --- |
-| `OC 100%  CX* 76%  CC 21%  CC2 21%` | Account usage across every healthy provider in the cached `burn --json` snapshot, ordered from most to least used. `*` marks the Burn provider related to the active Pi model (`openai-codex` → `CX`, `opencode-go` → `OC`); providers without a Burn counterpart have no marker. Stable CLI aliases keep the row compact: Claude is `CC`, Claude 2 is `CC2`, OpenCode is `OC`, and Codex is `CX`. Each provider shows its most-used active limit; dollar spend is omitted. Providers without an active numeric limit, and missing or malformed snapshots, are quietly omitted. The snapshot is read at startup and once per minute without triggering a paid refresh. |
 | `↑ 412k ↓ 18k` | Tokens spent in this Pi session: input including cache reads and writes, then output. Every usage icon is separated from its value for legibility. |
 | `↺ 71%` | Share of input served from cache. Green over 50%. A collapse after a model switch is expected because caches are provider-specific. |
 | `$ 1.87` | Session cost, two decimals. |
@@ -48,4 +47,4 @@ Toggles the whole line away and back. Nothing stops being tracked while it is hi
 
 ## Changing it
 
-Everything is computed in one `render(width)` function. Token totals come from `ctx.sessionManager.getBranch()`, context from `ctx.getContextUsage()`, all-provider account usage from the cached output of `burn --json`, connected MCP names from `pi-mcp-adapter/status/v1`, and extension statuses from the `FooterDataProvider`. `ctx.ui.setFooter(undefined)` restores Pi's built-in footer.
+Everything is computed in one `render(width)` function. Token totals come from `ctx.sessionManager.getBranch()`, context from `ctx.getContextUsage()`, connected MCP names from `pi-mcp-adapter/status/v1`, and extension statuses from the `FooterDataProvider`. `ctx.ui.setFooter(undefined)` restores Pi's built-in footer.

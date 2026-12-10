@@ -6,7 +6,7 @@ title: This is the source of truth
 
 # Pi, as configured here
 
-This site documents the [Pi](https://github.com/badlogic/pi-mono) instance defined in `~/kickstart/dotfiles/pi`. Pi is the editor; this directory is its configuration; this site describes what that configuration does.
+This site documents the [Pi](https://github.com/badlogic/pi-mono) instance defined in `~/nixstart/dotfiles/pi`. Pi is the editor; this directory is its configuration; this site describes what that configuration does.
 
 **The documentation is the source of truth, not the code.** When a page here and the config disagree, the config is the thing that is wrong.
 

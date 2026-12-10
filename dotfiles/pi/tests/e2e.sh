@@ -52,12 +52,6 @@ else
 	bad "global prompt is coding-first without a startup questionnaire"
 fi
 
-if out=$(python3 "$repo_root/tests/pi-launcher.test.py" "$repo_root/pi-launcher" 2>&1); then
-	ok "bare interactive pi starts a new session directly"
-else
-	bad "bare interactive pi starts a new session directly" "$out"
-fi
-
 # link.sh must be idempotent, prune removed tracked resources, and never touch
 # anything outside the target dir.
 tmp_agent=$(mktemp -d)

@@ -1,18 +1,27 @@
 #!/usr/bin/env bash
 # Link the tracked Pi configuration into the default (global) Pi agent directory.
 # Idempotent: anything already pointing at this repository is left alone, anything
-# else is preserved as a timestamped .backup-* before the symlink is created.
+# else is moved to .backups/ before the symlink is created.
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 agent_dir="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 timestamp=$(date +%Y%m%d-%H%M%S)
 
+# Backups go outside extensions/ and skills/: pi loads anything there that
+# looks like an extension or a skill, backups included.
+backup_aside() {
+	local backup="$agent_dir/.backups/$1.$timestamp"
+	mkdir -p "$(dirname "$backup")"
+	mv -- "$agent_dir/$1" "$backup"
+	echo "  backup   $1 -> .backups/$1.$timestamp"
+}
+
 link() {
 	local relative=$1
 	local source="$repo_root/$relative"
 	local target="$agent_dir/$relative"
-	local expected current backup
+	local expected current
 
 	if [ ! -e "$source" ]; then
 		echo "link.sh: missing $source" >&2
@@ -28,13 +37,9 @@ link() {
 			echo "  ok       $relative"
 			return 0
 		fi
-		backup="${target}.backup-${timestamp}"
-		mv -- "$target" "$backup"
-		echo "  backup   $relative -> $(basename "$backup")"
+		backup_aside "$relative"
 	elif [ -e "$target" ]; then
-		backup="${target}.backup-${timestamp}"
-		mv -- "$target" "$backup"
-		echo "  backup   $relative -> $(basename "$backup")"
+		backup_aside "$relative"
 	fi
 
 	ln -s "$source" "$target"

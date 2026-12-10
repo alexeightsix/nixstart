@@ -15,13 +15,11 @@
 // @ts-ignore -- Pi supplies these runtime modules to global extensions.
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 // @ts-ignore -- Node is available to global extensions at runtime.
-import { execFile } from "node:child_process";
 // @ts-ignore -- Pi supplies these runtime modules to global extensions.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 // @ts-ignore -- Pi supplies these runtime modules to global extensions.
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
-import { burnAliasForPiProvider, burnStatusesFromJson, formatBurnStatus, type BurnStatus } from "../lib/burn-status.ts";
 import { formatUsageIcon, leftExtensionStatuses, STATUS_ICONS } from "../lib/statusline-layout.ts";
 import { connectedMcpSummary } from "../lib/session-copy.ts";
 import {
@@ -127,7 +125,6 @@ export default function (pi: ExtensionAPI) {
 	let turnStart: number | null = null;
 	let recentSkills: string[] = [];
 	let connectedMcpNames: string[] = [];
-	let burnStatuses: BurnStatus[] = [];
 	/** /zen hides the line entirely. */
 	let hidden = false;
 	let requestRender: (() => void) | undefined;
@@ -201,16 +198,6 @@ export default function (pi: ExtensionAPI) {
 			(tui: StatuslineTui, theme: StatuslineTheme, footerData: StatuslineFooterData) => {
 			const unsubscribe = footerData.onBranchChange(() => tui.requestRender());
 			requestRender = () => tui.requestRender();
-			let disposed = false;
-			const refreshBurnStatus = () => {
-				execFile("burn", ["--json"], { maxBuffer: 5 * 1024 * 1024 }, (error, stdout) => {
-					if (disposed) return;
-					burnStatuses = error ? [] : burnStatusesFromJson(stdout);
-					tui.requestRender();
-				});
-			};
-			refreshBurnStatus();
-			const burnTicker = setInterval(refreshBurnStatus, 60_000);
 			// Keep the elapsed timer moving while the agent is working. Idle
 			// sessions do not re-render, so this costs nothing between turns.
 			// Fast enough for the spinner to read as motion; only runs mid-turn,
@@ -221,10 +208,8 @@ export default function (pi: ExtensionAPI) {
 
 			return {
 				dispose() {
-					disposed = true;
 					unsubscribe();
 					clearInterval(ticker);
-					clearInterval(burnTicker);
 				},
 				invalidate() {},
 				render(width: number): string[] {
@@ -285,11 +270,6 @@ export default function (pi: ExtensionAPI) {
 
 					// Usage is one stable block pinned to the right edge.
 					const right: string[] = [];
-					const activeBurnAlias = burnAliasForPiProvider(model?.provider);
-					for (const status of burnStatuses) {
-						const color = status.severity === "blocked" ? "error" : status.severity === "warning" ? "warning" : "success";
-						right.push(theme.fg(color, formatBurnStatus(status, activeBurnAlias)));
-					}
 					right.push(theme.fg("dim", `${formatUsageIcon("↑", fmtTokens(input))} ${formatUsageIcon("↓", fmtTokens(output))}`));
 					if (input > 0) {
 						const hit = Math.round((cacheRead / input) * 100);

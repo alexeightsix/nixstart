@@ -62,7 +62,7 @@ const config: Config = {
     },
     footer: {
       style: 'dark',
-      copyright: 'Source of truth for ~/kickstart/dotfiles/pi.',
+      copyright: 'Source of truth for ~/nixstart/dotfiles/pi.',
     },
     prism: {
       theme: prismThemes.github,

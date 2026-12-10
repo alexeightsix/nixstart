@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 // @ts-ignore -- These built-ins are available in the Node runtime used by the test command.
 import { describe, it } from "node:test";
 
-import { burnAliasForPiProvider, burnStatusesFromJson, formatBurnStatus } from "../lib/burn-status.ts";
 import { formatUsageIcon, leftExtensionStatuses, STATUS_ICONS } from "../lib/statusline-layout.ts";
 import {
 	addRecentSkill,
@@ -78,43 +77,6 @@ describe("statusline compact labels", () => {
 			["5.6-sol", "5.6-terra", "5.5", "k3", "v4-flash", "nemotron", "oss-20b"],
 		);
 		assert.equal(compactModelName("unknown/model"), "unknown/model");
-	});
-});
-
-describe("statusline burn usage", () => {
-	const snapshot = JSON.stringify({ agents: [
-		{ name: "Claude", status: "ok", limits: [
-			{ active: true, usedPercent: 21, severity: "normal" },
-		] },
-		{ name: "Claude 2", status: "ok", limits: [
-			{ active: true, usedPercent: 20, severity: "normal" },
-		] },
-		{ name: "Codex", status: "ok", spend: { amountUsd: null }, limits: [
-			{ active: true, usedPercent: 76, severity: "normal" },
-			{ active: true, usedPercent: 12, severity: "normal" },
-		] },
-		{ name: "OpenCode", status: "ok", spend: { amountUsd: 31.535 }, limits: [
-			{ active: true, usedPercent: 100, severity: "blocked" },
-		] },
-	] });
-
-	it("aliases providers and orders their most-used active limits by usage", () => {
-		const statuses = burnStatusesFromJson(snapshot);
-		assert.deepEqual(statuses.map((status) => formatBurnStatus(status)), ["OC 100%", "CX 76%", "CC 21%", "CC2 20%"]);
-		assert.equal(statuses[0]?.severity, "blocked");
-	});
-
-	it("marks only the Burn provider related to the active Pi model", () => {
-		const statuses = burnStatusesFromJson(snapshot);
-		const codex = burnAliasForPiProvider("openai-codex");
-		assert.deepEqual(statuses.map((status) => formatBurnStatus(status, codex)), ["OC 100%", "CX* 76%", "CC 21%", "CC2 20%"]);
-		assert.equal(burnAliasForPiProvider("opencode-go"), "OC");
-		assert.equal(burnAliasForPiProvider("openrouter"), undefined);
-	});
-
-	it("quietly omits malformed and unhealthy snapshots", () => {
-		assert.deepEqual(burnStatusesFromJson("not json"), []);
-		assert.deepEqual(burnStatusesFromJson('{"agents":[{"name":"Codex","status":"error"}]}'), []);
 	});
 });
 

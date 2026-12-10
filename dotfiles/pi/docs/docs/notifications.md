@@ -41,7 +41,7 @@ A question you asked for a second ago must not toast at you. Because the gate is
 
 ## When detection is impossible
 
-Not in tmux, no X server, `xprop` missing, no attached client — the answer is *visible*, so nothing fires. A missed toast is a smaller problem than a storm of false ones.
+Not in tmux: only the X focus check runs, against pi's own process chain. No X server, `xprop` missing, no attached client — the answer is *visible*, so nothing fires. A missed toast is a smaller problem than a storm of false ones.
 
 The exception is a detached session with no client attached at all: nobody can see that by definition, so it counts as hidden.
 

@@ -10,7 +10,7 @@ Before finishing, run the narrowest relevant diagnostics and tests, then report 
 
 Documentation is the source of truth for this editor's configuration, not the code.
 
-The Docusaurus site at `~/kickstart/dotfiles/pi/docs` documents how this Pi instance is set up and how to use it. When a request touches that setup:
+The Docusaurus site at `~/nixstart/dotfiles/pi/docs` documents how this Pi instance is set up and how to use it. When a request touches that setup:
 
 1. A request comes in.
 2. Check the documentation. It is authoritative — if the code disagrees with it, the code is the thing that is wrong.
