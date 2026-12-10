@@ -1,10 +1,12 @@
-//! A conversation: its messages and the prompt being written. No agent behind
-//! it yet; what is sent is only added to the list.
+//! A conversation: its messages, the prompt being written, and the Claude
+//! Code session answering it (agent.rs), whose events become messages here.
 
 use std::{ops::Range, path::PathBuf, time::SystemTime};
 
 use gpui::{ScrollHandle, SharedString};
 use serde::{Deserialize, Serialize};
+
+use crate::agent;
 
 /// Titles taken from the first message are cut to this many chars.
 const TITLE_CHARS: usize = 32;
@@ -13,8 +15,16 @@ const TITLE_CHARS: usize = 32;
 pub enum Message {
     User { text: SharedString, files: Vec<PathBuf> },
     Agent(SharedString),
-    /// A tool the agent ran.
-    Tool { name: SharedString, input: SharedString, result: SharedString },
+    /// A tool the agent ran; `result` stays empty until it finishes.
+    Tool {
+        #[serde(default)]
+        id: String,
+        name: SharedString,
+        input: SharedString,
+        result: SharedString,
+    },
+    /// Something went wrong: the agent could not start, or a turn failed.
+    Error(SharedString),
 }
 
 /// The prompt as Neovim last reported it. Only the text is kept across
@@ -55,6 +65,16 @@ pub struct Chat {
     pub updated: SystemTime,
     /// Renamed, or titled from its first message; either way, kept.
     named: bool,
+    /// The Claude Code session, to resume after a restart.
+    #[serde(default)]
+    pub session: Option<String>,
+    /// The model, the context as of the last turn, and the tokens used by
+    /// every turn so far.
+    #[serde(default)]
+    pub usage: Option<agent::Usage>,
+    /// The agent is answering.
+    #[serde(skip)]
+    pub busy: bool,
     #[serde(skip)]
     pub scroll: ScrollHandle,
 }
@@ -71,6 +91,9 @@ impl Chat {
             pinned: false,
             updated: SystemTime::now(),
             named: false,
+            session: None,
+            usage: None,
+            busy: false,
             scroll: ScrollHandle::new(),
         }
     }
@@ -80,14 +103,15 @@ impl Chat {
         self.named = true;
     }
 
-    /// Sends the text with the files waiting in `files`. False if there was
-    /// nothing to send.
-    pub fn send(&mut self, text: String) -> bool {
+    /// Adds the text, with the files waiting in `files`, as the person's
+    /// message, and returns both for the agent. None if there was nothing
+    /// to send.
+    pub fn send(&mut self, text: String) -> Option<(String, Vec<PathBuf>)> {
         let text = text.trim().to_string();
-        let files = std::mem::take(&mut self.files);
-        if text.is_empty() && files.is_empty() {
-            return false;
+        if text.is_empty() && self.files.is_empty() {
+            return None;
         }
+        let files = std::mem::take(&mut self.files);
         if !self.named {
             let first = if text.is_empty() { file_name(&files[0]) } else { text.clone() };
             let line = first.lines().next().unwrap_or("");
@@ -97,10 +121,56 @@ impl Chat {
             }
             self.rename(title);
         }
-        self.messages.push(Message::User { text: text.into(), files });
+        self.messages.push(Message::User { text: text.clone().into(), files: files.clone() });
+        self.touch();
+        Some((text, files))
+    }
+
+    /// Adds what the agent did to the conversation.
+    pub fn apply(&mut self, event: agent::Event) {
+        use agent::Event::*;
+        match event {
+            SessionStarted { id } => self.session = Some(id),
+            TextDelta(delta) => match self.messages.last_mut() {
+                Some(Message::Agent(text)) => *text = format!("{text}{delta}").into(),
+                _ => self.messages.push(Message::Agent(delta.into())),
+            },
+            ToolUse { id, name, input_summary } => self.messages.push(Message::Tool {
+                id,
+                name: name.into(),
+                input: input_summary.into(),
+                result: SharedString::default(),
+            }),
+            ToolResult { id: done, summary, is_error } => {
+                let tool = self.messages.iter_mut().rev().find_map(|m| match m {
+                    Message::Tool { id, result, .. } if *id == done => Some(result),
+                    _ => None,
+                });
+                if let Some(result) = tool {
+                    *result = if is_error { format!("✗ {summary}") } else { summary }.into();
+                }
+            }
+            TurnDone { usage, .. } => {
+                self.busy = false;
+                if let Some(turn) = usage {
+                    let (input, output) = self.usage.as_ref().map_or((0, 0), |u| (u.input, u.output));
+                    self.usage = Some(agent::Usage { input: input + turn.input, output: output + turn.output, ..turn });
+                }
+            }
+            Error(error) => self.messages.push(Message::Error(error.into())),
+            Exited { stderr } => {
+                self.busy = false;
+                if let Some(stderr) = stderr.filter(|e| !e.trim().is_empty()) {
+                    self.messages.push(Message::Error(stderr.trim().to_string().into()));
+                }
+            }
+        }
+        self.touch();
+    }
+
+    fn touch(&mut self) {
         self.updated = SystemTime::now();
         self.scroll.scroll_to_bottom();
-        true
     }
 
     pub fn user_messages(&self) -> usize {
@@ -119,8 +189,8 @@ mod tests {
     #[test]
     fn first_message_titles_the_chat() {
         let mut chat = Chat::new(1);
-        assert!(!chat.send("  ".into()));
-        assert!(chat.send("Why is the fan loud\nsecond line".into()));
+        assert!(chat.send("  ".into()).is_none());
+        assert!(chat.send("Why is the fan loud\nsecond line".into()).is_some());
         assert_eq!(chat.title, "Why is the fan loud");
         chat.send("later".into());
         assert_eq!(chat.title, "Why is the fan loud");
@@ -130,8 +200,41 @@ mod tests {
     fn files_alone_can_be_sent() {
         let mut chat = Chat::new(1);
         chat.files.push("/tmp/shot.png".into());
-        assert!(chat.send(String::new()));
+        let (_, files) = chat.send(String::new()).unwrap();
+        assert_eq!(files, vec![PathBuf::from("/tmp/shot.png")]);
         assert_eq!(chat.title, "shot.png");
         assert!(chat.files.is_empty());
+    }
+
+    #[test]
+    fn agent_events_become_messages() {
+        use agent::Event::*;
+        let mut chat = Chat::new(1);
+        chat.busy = true;
+        for event in [
+            SessionStarted { id: "s1".into() },
+            TextDelta("Let me ".into()),
+            TextDelta("look.".into()),
+            ToolUse { id: "t1".into(), name: "Bash".into(), input_summary: "ls".into() },
+            ToolResult { id: "t1".into(), summary: "3 files".into(), is_error: false },
+            TextDelta("Done.".into()),
+            TurnDone { is_error: false, usage: Some(agent::Usage { output: 5, ..Default::default() }) },
+            TurnDone { is_error: false, usage: Some(agent::Usage { output: 7, ..Default::default() }) },
+        ] {
+            chat.apply(event);
+        }
+        assert_eq!(chat.session.as_deref(), Some("s1"));
+        assert!(!chat.busy);
+        assert_eq!(chat.usage.as_ref().map(|u| u.output), Some(12));
+        let shapes: Vec<String> = chat
+            .messages
+            .iter()
+            .map(|m| match m {
+                Message::Agent(t) => format!("agent:{t}"),
+                Message::Tool { result, .. } => format!("tool:{result}"),
+                _ => "other".into(),
+            })
+            .collect();
+        assert_eq!(shapes, ["agent:Let me look.", "tool:3 files", "agent:Done."]);
     }
 }

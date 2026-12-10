@@ -1,6 +1,7 @@
 //! The drawer: an agent chat in a strip along the right edge of the screen.
-//! UI only for now; nothing is sent to an agent. The prompt is a real
-//! Neovim (nvim.rs); chats are kept across restarts (store.rs).
+//! Each chat is a Claude Code session on the subscription login (agent.rs),
+//! the prompt is a real Neovim (nvim.rs), and chats are kept across
+//! restarts (store.rs).
 //!
 //!   drawer           show, or hide the shown one ($mod+a)
 //!   drawer --new     show, or start another chat in the shown one ($mod+n)
@@ -10,6 +11,7 @@
 //! keeps its chats. i3 floats it on every workspace (home/desktop/wm/i3.nix);
 //! i3.rs places it.
 
+mod agent;
 mod chat;
 mod clipboard;
 mod drawer;

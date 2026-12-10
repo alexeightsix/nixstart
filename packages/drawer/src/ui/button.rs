@@ -73,3 +73,24 @@ pub fn file_chip(
             )
         })
 }
+
+/// How full something is: a short bar, iris, then gold past 70% and love
+/// past 90%, with `label` beside it.
+pub fn meter(fraction: f32, label: impl Into<SharedString>) -> Div {
+    let fraction = fraction.clamp(0., 1.);
+    let color = if fraction > 0.9 { LOVE } else if fraction > 0.7 { GOLD } else { IRIS };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .child(
+            div()
+                .w(px(36.))
+                .h(px(4.))
+                .rounded_full()
+                .bg(white(0x18))
+                .child(div().h_full().w(px(36. * fraction)).rounded_full().bg(rgb(color))),
+        )
+        .child(div().text_xs().text_color(rgb(MUTED)).child(label.into()))
+}

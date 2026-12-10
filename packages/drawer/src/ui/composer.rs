@@ -9,6 +9,7 @@ use crate::theme::*;
 pub struct Composer {
     field: TextField,
     ready: bool,
+    busy: bool,
     files: Vec<AnyElement>,
     status: SharedString,
     tools: Vec<AnyElement>,
@@ -20,11 +21,19 @@ impl Composer {
         Self {
             field,
             ready,
+            busy: false,
             files: Vec::new(),
             status: SharedString::default(),
             tools: Vec::new(),
             on_send: None,
         }
+    }
+
+    /// The agent is answering: the send button becomes a stop button and
+    /// `on_send` is the stop.
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
+        self
     }
 
     pub fn files(mut self, files: Vec<AnyElement>) -> Self {
@@ -50,6 +59,7 @@ impl Composer {
 
 impl RenderOnce for Composer {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let lit = self.ready || self.busy;
         let send = div()
             .id("send")
             .size(px(26.))
@@ -58,11 +68,11 @@ impl RenderOnce for Composer {
             .items_center()
             .justify_center()
             .font_family(MONO)
-            .bg(if self.ready { rgb(IRIS).into() } else { white(0x12) })
-            .text_color(rgb(if self.ready { BASE } else { MUTED }))
-            .when(self.ready, |s| s.cursor_pointer())
+            .bg(if lit { rgb(IRIS).into() } else { white(0x12) })
+            .text_color(rgb(if lit { BASE } else { MUTED }))
+            .when(lit, |s| s.cursor_pointer())
             .when_some(self.on_send, |s, on_send| s.on_click(move |_, window, cx| on_send(window, cx)))
-            .child("󰁝");
+            .child(if self.busy { "󰓛" } else { "󰁝" });
 
         div().px_3().pb_3().pt_1().child(
             div()

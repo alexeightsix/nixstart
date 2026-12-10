@@ -53,12 +53,42 @@ pub enum Event {
     TextDelta(String),
     ToolUse { id: String, name: String, input_summary: String },
     ToolResult { id: String, summary: String, is_error: bool },
-    /// The turn ended (finished, failed or interrupted). `cost_usd` is the
-    /// list-price estimate the CLI reports; on a subscription it is not billed.
-    TurnDone { is_error: bool, cost_usd: Option<f64> },
+    /// The turn ended (finished, failed or interrupted), with what it used.
+    /// The CLI's `total_cost_usd` is left out: it is a list-price estimate,
+    /// not billed on a subscription.
+    TurnDone { is_error: bool, usage: Option<Usage> },
     Error(String),
     /// The process ended; carries its stderr if it wrote any.
     Exited { stderr: Option<String> },
+}
+
+/// What a turn used, from the `result` line.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Usage {
+    pub model: String,
+    /// Tokens in the context after the turn's last call, and its limit.
+    pub context: u64,
+    pub context_window: u64,
+    /// Tokens read (cached or not) and written over the turn.
+    pub input: u64,
+    pub output: u64,
+}
+
+impl Usage {
+    fn from_result(v: &Value) -> Option<Usage> {
+        let n = |v: &Value, key: &str| v[key].as_u64().unwrap_or(0);
+        let total = &v["usage"];
+        let input = |u: &Value| n(u, "input_tokens") + n(u, "cache_read_input_tokens") + n(u, "cache_creation_input_tokens");
+        let last = total["iterations"].as_array().and_then(|i| i.last()).unwrap_or(total);
+        let (model, limits) = v["modelUsage"].as_object()?.iter().next()?;
+        Some(Usage {
+            model: model.clone(),
+            context: input(last) + n(last, "output_tokens"),
+            context_window: n(limits, "contextWindow"),
+            input: input(total),
+            output: n(total, "output_tokens"),
+        })
+    }
 }
 
 pub struct Session {
@@ -213,7 +243,7 @@ pub fn parse_line(line: &str) -> Vec<Event> {
             if let (true, Some(msg)) = (is_error, v["result"].as_str()) {
                 events.push(Event::Error(msg.to_string()));
             }
-            events.push(Event::TurnDone { is_error, cost_usd: v["total_cost_usd"].as_f64() });
+            events.push(Event::TurnDone { is_error, usage: Usage::from_result(&v) });
             events
         }
         _ => vec![],
@@ -294,7 +324,11 @@ mod tests {
         let events = parse(include_str!("agent_fixtures/say_hi.jsonl"));
         assert_eq!(events[0], Event::SessionStarted { id: "b64e26dc-a8a4-4fa4-ae74-9836fe08a61a".into() });
         assert_eq!(text(&events), "Hi! What can I help you with today?");
-        assert!(matches!(events.last(), Some(Event::TurnDone { is_error: false, cost_usd: Some(_) })));
+        let Some(Event::TurnDone { is_error: false, usage: Some(usage) }) = events.last() else { panic!("no usage") };
+        assert_eq!(usage.model, "claude-haiku-5-5");
+        assert_eq!(usage.context_window, 1_000_000);
+        assert_eq!((usage.input, usage.output), (2 + 21552 + 11839, 14));
+        assert!(usage.context > 30_000);
         assert!(!events.iter().any(|e| matches!(e, Event::ToolUse { .. } | Event::Error(_))));
     }
 
@@ -334,7 +368,7 @@ mod tests {
         let line = r#"{"type":"result","subtype":"success","is_error":true,"result":"Claude usage limit reached","total_cost_usd":0}"#;
         assert_eq!(
             parse_line(line),
-            vec![Event::Error("Claude usage limit reached".into()), Event::TurnDone { is_error: true, cost_usd: Some(0.0) }]
+            vec![Event::Error("Claude usage limit reached".into()), Event::TurnDone { is_error: true, usage: None }]
         );
     }
 

@@ -3,7 +3,8 @@
 //! components, which only take plain values.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
+    path::PathBuf,
     rc::Rc,
     time::{Duration, Instant, SystemTime},
 };
@@ -14,6 +15,7 @@ use gpui::{
 };
 
 use crate::{
+    agent,
     chat::{self, Chat, Message, Prompt},
     clipboard,
     i3::{self, Rect},
@@ -96,8 +98,13 @@ pub struct Drawer {
     /// When something first changed since the last save.
     changed_at: Option<Instant>,
     saved: String,
+    /// Each chat's Claude Code process, started on its first message.
+    sessions: HashMap<usize, agent::Session>,
+    /// Where those processes' events go, tagged with their chat.
+    agent_events: smol::channel::Sender<(usize, agent::Event)>,
     _moves: Subscription,
     _nvim_events: Task<()>,
+    _agent_events: Task<()>,
 }
 
 impl Drawer {
@@ -109,6 +116,14 @@ impl Drawer {
         let nvim_events = cx.spawn(async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 if this.update(cx, |d, cx| d.on_nvim(event, cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        let (agent_events, agent_rx) = smol::channel::unbounded();
+        let agent_task = cx.spawn(async move |this, cx| {
+            while let Ok((id, event)) = agent_rx.recv().await {
+                if this.update(cx, |d, cx| d.on_agent(id, event, cx)).is_err() {
                     break;
                 }
             }
@@ -144,8 +159,11 @@ impl Drawer {
             moved_at: Some(Instant::now()),
             changed_at: None,
             saved: String::new(),
+            sessions: HashMap::new(),
+            agent_events,
             _moves: moves,
             _nvim_events: nvim_events,
+            _agent_events: agent_task,
         };
         drawer.show_buffer(active);
         drawer
@@ -295,8 +313,11 @@ impl Drawer {
 
     /// Closes a tab. The chat stays in history.
     fn close(&mut self, id: usize, cx: &mut Context<Self>) {
+        // Its session ends; the next message resumes it.
+        self.sessions.remove(&id);
         if let Some(chat) = self.chat_mut(id) {
             chat.open = false;
+            chat.busy = false;
         }
         self.after_removing(id, cx);
     }
@@ -304,6 +325,7 @@ impl Drawer {
     /// Deletes a chat outright.
     fn delete(&mut self, id: usize, cx: &mut Context<Self>) {
         self.chats.retain(|c| c.id != id);
+        self.sessions.remove(&id);
         self.buffered.remove(&id);
         self.nvim.drop_buffer(&buffer(id));
         self.after_removing(id, cx);
@@ -388,6 +410,67 @@ impl Drawer {
         }
     }
 
+    // --- the agent ---------------------------------------------------------
+
+    /// Sends a message to the chat's Claude Code session, starting it (or
+    /// resuming the saved one) first.
+    fn ask(&mut self, id: usize, text: String, files: Vec<PathBuf>) {
+        if !self.sessions.contains_key(&id) {
+            let resume = self.chat(id).and_then(|c| c.session.clone());
+            match agent::Session::start(&agent::Options { resume, ..Default::default() }) {
+                Ok((session, events)) => {
+                    let tx = self.agent_events.clone();
+                    std::thread::spawn(move || {
+                        for event in events {
+                            if tx.send_blocking((id, event)).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    self.sessions.insert(id, session);
+                }
+                Err(e) => return self.fail(id, format!("Cannot start Claude Code: {e}")),
+            }
+        }
+        let sent = self.sessions.get_mut(&id).map(|s| s.send(&text, &files));
+        match sent {
+            Some(Ok(())) => {
+                if let Some(chat) = self.chat_mut(id) {
+                    chat.busy = true;
+                }
+            }
+            Some(Err(e)) => {
+                self.sessions.remove(&id);
+                self.fail(id, format!("Claude Code stopped: {e}"));
+            }
+            None => {}
+        }
+    }
+
+    fn fail(&mut self, id: usize, error: String) {
+        if let Some(chat) = self.chat_mut(id) {
+            chat.apply(agent::Event::Error(error));
+            chat.busy = false;
+        }
+    }
+
+    /// Stops the answer being written in the chat on screen.
+    fn stop(&mut self) {
+        if let Some(Err(e)) = self.sessions.get_mut(&self.active).map(|s| s.interrupt()) {
+            eprintln!("drawer: cannot interrupt: {e}");
+        }
+    }
+
+    fn on_agent(&mut self, id: usize, event: agent::Event, cx: &mut Context<Self>) {
+        if matches!(event, agent::Event::Exited { .. }) {
+            self.sessions.remove(&id);
+        }
+        if let Some(chat) = self.chat_mut(id) {
+            chat.apply(event);
+        }
+        cx.notify();
+    }
+
     // --- neovim ------------------------------------------------------------
 
     fn on_nvim(&mut self, event: Event, cx: &mut Context<Self>) {
@@ -406,8 +489,10 @@ impl Drawer {
             Event::Submit { name, text } if name == RENAME => self.finish_rename(Some(text)),
             Event::Cancel { name } if name == RENAME => self.finish_rename(None),
             Event::Submit { name, text } => {
-                if let Some(chat) = chat_of_buffer(&name).and_then(|id| self.chat_mut(id)) {
-                    chat.send(text);
+                let id = chat_of_buffer(&name);
+                let sent = id.and_then(|id| self.chat_mut(id)).and_then(|chat| chat.send(text));
+                if let (Some(id), Some((text, files))) = (id, sent) {
+                    self.ask(id, text, files);
                 }
             }
             Event::Cancel { .. } => {}
@@ -544,10 +629,15 @@ impl Drawer {
             });
             ui::copyable(("message", i), message(i, m), copy).into_any_element()
         });
+        let mut messages: Vec<AnyElement> = messages.collect();
+        // Until the first words of the answer arrive.
+        if chat.busy && !matches!(chat.messages.last(), Some(Message::Agent(_))) {
+            messages.push(ui::thinking().into_any_element());
+        }
         ui::scroll_list(
             ("messages", chat.id),
             &chat.scroll,
-            messages.collect(),
+            messages,
             ui::empty_state("Ask anything").into_any_element(),
         )
     }
@@ -584,10 +674,22 @@ impl Drawer {
             text_field(&chat.prompt).placeholder("Ask anything…"),
             !chat.prompt.text.trim().is_empty() || !chat.files.is_empty(),
         )
+        .busy(chat.busy)
         .files(files.collect())
         .status(mode_label(&chat.prompt.mode))
-        .tool(ui::chip("model", "Opus 5.5", false))
-        .on_send(Self::on(cx, |d, _| d.nvim.submit()))
+        .tool(ui::chip("model", chat.usage.as_ref().map_or("Claude".into(), |u| model_name(&u.model)), false))
+        .when_some(chat.usage.as_ref(), |composer, u| {
+            let fraction = if u.context_window == 0 { 0. } else { u.context as f32 / u.context_window as f32 };
+            composer
+                .tool(ui::meter(fraction, format!("{} / {}", tokens(u.context), tokens(u.context_window))))
+                .tool(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(format!("↑{} ↓{}", tokens(u.input), tokens(u.output))),
+                )
+        })
+        .on_send(Self::on(cx, |d, _| if d.active_chat().busy { d.stop() } else { d.nvim.submit() }))
     }
 }
 
@@ -595,6 +697,35 @@ impl Drawer {
 fn text_field(prompt: &Prompt) -> ui::TextField {
     let caret = if prompt.inserting() { ui::Caret::Bar } else { ui::Caret::Block };
     ui::TextField::new(prompt.text.clone(), prompt.cursor, caret).selection(prompt.selection.clone())
+}
+
+/// "claude-opus-5-5" as "Opus 5.5".
+fn model_name(model: &str) -> String {
+    let parts: Vec<&str> = model.trim_start_matches("claude-").split('-').collect();
+    let (version, name): (Vec<&str>, Vec<&str>) = parts.iter().partition(|p| p.chars().all(|c| c.is_ascii_digit()));
+    let mut name = name.join(" ");
+    if let Some(first) = name.get(..1) {
+        name = first.to_uppercase() + &name[1..];
+    }
+    if version.is_empty() { name } else { format!("{name} {}", version.join(".")) }
+}
+
+/// A token count, short: 950, 12.3k, 1M.
+fn tokens(n: u64) -> String {
+    match n {
+        n if n >= 1_000_000 => format!("{}M", trim(n as f64 / 1e6)),
+        n if n >= 1_000 => format!("{}k", trim(n as f64 / 1e3)),
+        n => n.to_string(),
+    }
+}
+
+/// One decimal, dropped when it is zero or the number is large.
+fn trim(x: f64) -> String {
+    if x >= 100. || (x.fract() * 10.).round() == 0. || (x.fract() * 10.).round() == 10. {
+        format!("{}", x.round())
+    } else {
+        format!("{x:.1}")
+    }
 }
 
 /// Neovim's mode, as vim shows it.
@@ -623,9 +754,10 @@ fn message(index: usize, message: &Message) -> AnyElement {
             ui::user_bubble(text.clone(), files).into_any_element()
         }
         Message::Agent(text) => ui::agent_text(text.clone()).into_any_element(),
-        Message::Tool { name, input, result } => {
+        Message::Tool { name, input, result, .. } => {
             ui::tool_call(name.clone(), input.clone(), result.clone()).into_any_element()
         }
+        Message::Error(text) => ui::error_text(text.clone()).into_any_element(),
     }
 }
 
@@ -638,6 +770,7 @@ fn copy_text(message: &Message) -> String {
         }
         Message::Agent(text) => text.to_string(),
         Message::Tool { input, result, .. } => format!("{input}\n{result}"),
+        Message::Error(text) => text.to_string(),
     }
 }
 
@@ -715,6 +848,16 @@ mod tests {
         assert_eq!(ago(SystemTime::now()), "just now");
         let two_hours = SystemTime::now() - Duration::from_secs(7300);
         assert_eq!(ago(two_hours), "2h ago");
+    }
+
+    #[test]
+    fn models_and_tokens_read_short() {
+        assert_eq!(model_name("claude-opus-5-5"), "Opus 5.5");
+        assert_eq!(model_name("claude-haiku-5-5"), "Haiku 5.5");
+        assert_eq!(tokens(950), "950");
+        assert_eq!(tokens(33_700), "33.7k");
+        assert_eq!(tokens(1_000_000), "1M");
+        assert_eq!(tokens(200_000), "200k");
     }
 
     #[test]

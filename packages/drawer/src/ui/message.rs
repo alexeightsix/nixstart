@@ -1,4 +1,4 @@
-use gpui::{AnyElement, ElementId, SharedString, div, prelude::*, px, relative, rgb, transparent_black};
+use gpui::{AnyElement, ElementId, SharedString, div, prelude::*, px, relative, rgb, rgba, transparent_black};
 
 use super::{OnClick, icon_button};
 use crate::theme::*;
@@ -35,6 +35,26 @@ pub fn agent_text(text: impl Into<SharedString>) -> impl IntoElement {
     div().text_sm().line_height(relative(1.55)).child(text.into())
 }
 
+/// Something that went wrong, in the conversation's flow.
+pub fn error_text(text: impl Into<SharedString>) -> impl IntoElement {
+    div()
+        .flex()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded_xl()
+        .bg(rgba(LOVE << 8 | 0x1a))
+        .text_sm()
+        .text_color(rgb(LOVE))
+        .child(div().font_family(MONO).child("󰀦"))
+        .child(div().flex_1().child(text.into()))
+}
+
+/// Shown while the agent works and nothing has come back yet.
+pub fn thinking() -> impl IntoElement {
+    div().text_sm().text_color(rgb(MUTED)).child("Thinking…")
+}
+
 /// A tool the agent ran: its name, its input on one line, and a summary.
 pub fn tool_call(
     name: impl Into<SharedString>,
@@ -60,7 +80,11 @@ pub fn tool_call(
                 .child(name.into())
                 .child(div().flex_1().text_color(rgb(SUBTLE)).truncate().child(input.into())),
         )
-        .child(div().text_color(rgb(MUTED)).child(format!("└ {}", result.into())))
+        .child({
+            let result = result.into();
+            let result = if result.is_empty() { "running…".into() } else { result };
+            div().text_color(rgb(MUTED)).truncate().child(format!("└ {result}"))
+        })
 }
 
 /// `child` with a copy button over its top-right corner, shown on hover.

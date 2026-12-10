@@ -11,11 +11,11 @@ mod slide;
 mod tabs;
 mod text_field;
 
-pub use button::{chip, file_chip, icon_button, segmented};
+pub use button::{chip, file_chip, icon_button, meter, segmented};
 pub use composer::Composer;
 pub use history::HistoryRow;
 pub use list::{empty_state, scroll_list};
-pub use message::{agent_text, copyable, tool_call, user_bubble};
+pub use message::{agent_text, copyable, error_text, thinking, tool_call, user_bubble};
 pub use resize_handle::{ResizeHandle, Resizing};
 pub use slide::slide_in_from_right;
 pub use tabs::{DraggedTab, OnDrop, Tab};
