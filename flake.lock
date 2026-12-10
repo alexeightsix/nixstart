@@ -455,7 +455,6 @@
         "rex": "rex",
         "rose-pine-gtk-theme": "rose-pine-gtk-theme",
         "sops-nix": "sops-nix",
-        "weather-wallpaper": "weather-wallpaper",
         "witr": "witr"
       }
     },
@@ -560,22 +559,6 @@
       "original": {
         "owner": "pyproject-nix",
         "repo": "uv2nix",
-        "type": "github"
-      }
-    },
-    "weather-wallpaper": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1786810189,
-        "narHash": "sha256-YTjNNS1Z78cLvuqwPyc9m2mdRTAo1lE3/k5AfDd8MyM=",
-        "owner": "upbeatdevelopment",
-        "repo": "wealther-wallpaper",
-        "rev": "8dd37388528e39d58aa9301fd83134e462565731",
-        "type": "github"
-      },
-      "original": {
-        "owner": "upbeatdevelopment",
-        "repo": "wealther-wallpaper",
         "type": "github"
       }
     },

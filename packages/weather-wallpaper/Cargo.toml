@@ -1,0 +1,14 @@
+[package]
+name = "weather-wallpaper"
+version = "0.2.0"
+edition = "2024"
+
+[[bin]]
+name = "wallpaper"
+path = "src/main.rs"
+
+[dependencies]
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+serde = { version = "1", features = ["derive"] }
+ureq = { version = "3", features = ["json"] }

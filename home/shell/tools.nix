@@ -25,7 +25,6 @@ in
     enable = true;
     enableZshIntegration = false;
   };
-  programs.zsh.initContent = lib.mkOrder 1000 "source ${zoxideInit}";
 
   programs.fzf = {
     enable = true;
@@ -37,4 +36,17 @@ in
 
   programs.bat.enable = true;
   programs.eza.enable = true;
+
+  # eza lists file names read from its input whenever that is not a terminal,
+  # and waits for them. Claude Code runs a command that has a heredoc with an
+  # open socket as input, so a bare `ls` after the heredoc hung until the
+  # tool timed out. Only `--stdin` reads input now.
+  programs.zsh.initContent = lib.mkMerge [
+    (lib.mkOrder 1000 "source ${zoxideInit}")
+    ''
+      eza() {
+        if [[ -t 0 || " $* " == *" --stdin "* ]]; then command eza "$@"; else command eza "$@" </dev/null; fi
+      }
+    ''
+  ];
 }

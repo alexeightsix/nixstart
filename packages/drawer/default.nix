@@ -25,6 +25,7 @@
   zenity,
   claude-agent-acp,
   libnotify,
+  pipewire,
 }:
 let
   src = lib.fileset.toSource {
@@ -106,6 +107,8 @@ stdenvNoCC.mkDerivation {
           # The agent: Claude Code over the Agent Client Protocol (src/agent.rs).
           claude-agent-acp
           libnotify # notify-send, when a chat wants the user while hidden
+          pipewire # pw-play, for sound files in a chat
+          zenity # the folder picker
         ]
       }
   '';

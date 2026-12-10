@@ -11,13 +11,21 @@ use crate::agent;
 
 /// Titles taken from the first message are cut to this many chars.
 const TITLE_CHARS: usize = 32;
-/// Diffs show at most this many changed lines.
-const DIFF_LINES: usize = 40;
 
 #[derive(Serialize, Deserialize)]
 pub enum Message {
-    User { text: SharedString, files: Vec<PathBuf> },
+    User {
+        text: SharedString,
+        files: Vec<PathBuf>,
+        /// Where the session rewinds to drop this message and what followed.
+        #[serde(default)]
+        cursor: Option<String>,
+    },
     Agent(SharedString),
+    /// The agent's thinking before or between its words.
+    Thought(SharedString),
+    /// The agent's to-do list as it last stood in this turn.
+    Plan(Vec<agent::PlanEntry>),
     /// A tool the agent ran. Older saves named `title` and `output` `name`
     /// and `result`.
     Tool {
@@ -37,6 +45,9 @@ pub enum Message {
         status: String,
         #[serde(default)]
         diff: Option<agent::Diff>,
+        /// The subagent's tool call this one ran under.
+        #[serde(default)]
+        parent: Option<String>,
         /// The agent asking to run it, while it waits on the user.
         #[serde(skip)]
         approval: Option<Approval>,
@@ -102,12 +113,21 @@ pub struct Chat {
     pub pinned: bool,
     pub updated: SystemTime,
     /// Renamed by the user: the agent's own titles no longer apply.
-    named: bool,
+    pub named: bool,
     /// The Claude Code session, to resume after a restart.
     #[serde(default)]
     pub session: Option<String>,
     #[serde(default)]
     pub meta: Meta,
+    /// The folder the agent works in; None for the home folder.
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
+    /// The slash commands and skills the session takes.
+    #[serde(skip)]
+    pub commands: Vec<agent::SlashCommand>,
+    /// A session started elsewhere, to load with its history replayed.
+    #[serde(skip)]
+    pub load: bool,
     /// The session's settings (model, effort, mode), once it has started.
     #[serde(skip)]
     pub settings: Vec<agent::Setting>,
@@ -138,6 +158,9 @@ impl Chat {
             named: false,
             session: None,
             meta: Meta::default(),
+            cwd: None,
+            commands: Vec::new(),
+            load: false,
             settings: Vec::new(),
             busy: false,
             unread: false,
@@ -170,7 +193,7 @@ impl Chat {
             }
             self.title = title.into();
         }
-        self.messages.push(Message::User { text: text.clone().into(), files: files.clone() });
+        self.messages.push(Message::User { text: text.clone().into(), files: files.clone(), cursor: None });
         self.touch();
         self.scroll.scroll_to_bottom();
         Some((text, files))
@@ -180,7 +203,10 @@ impl Chat {
     pub fn apply(&mut self, event: agent::Event) {
         use agent::Event::*;
         match event {
-            SessionStarted { id } => self.session = Some(id),
+            SessionStarted { id } => {
+                self.session = Some(id);
+                self.load = false;
+            }
             Settings(settings) => self.settings = settings,
             Title(title) if !self.named => self.title = title.into(),
             Title(_) => {}
@@ -188,6 +214,39 @@ impl Chat {
                 Some(Message::Agent(text)) => *text = format!("{text}{delta}").into(),
                 _ => self.messages.push(Message::Agent(delta.into())),
             },
+            ThoughtDelta(delta) => match self.messages.last_mut() {
+                Some(Message::Thought(text)) => *text = format!("{text}{delta}").into(),
+                _ => self.messages.push(Message::Thought(delta.into())),
+            },
+            Plan(entries) => {
+                // One plan card per turn, kept up to date.
+                let turn = self.messages.iter().rposition(|m| matches!(m, Message::User { .. })).map_or(0, |i| i + 1);
+                match self.messages[turn..].iter_mut().rev().find(|m| matches!(m, Message::Plan(_))) {
+                    Some(Message::Plan(plan)) => *plan = entries,
+                    _ => self.messages.push(Message::Plan(entries)),
+                }
+            }
+            Commands(commands) => self.commands = commands,
+            UserText { text, id } => {
+                // A replayed message: its id gives the cursor before it.
+                let cursor = id.map(|id| format!("before:{id}"));
+                match self.messages.last_mut() {
+                    Some(Message::User { text: t, cursor: c, .. }) if cursor.is_some() && *c == cursor => {
+                        *t = format!("{t}{text}").into()
+                    }
+                    _ => self.messages.push(Message::User { text: text.into(), files: Vec::new(), cursor }),
+                }
+            }
+            Cursor(cursor) => {
+                // Announced once the user's latest message is stored; a replay's are known already.
+                let unmarked = self.messages.iter_mut().rev().find_map(|m| match m {
+                    Message::User { cursor: c @ None, .. } => Some(c),
+                    _ => None,
+                });
+                if let Some(slot) = unmarked {
+                    *slot = Some(cursor);
+                }
+            }
             Tool(call) => {
                 self.merge_tool(call);
             }
@@ -252,6 +311,7 @@ impl Chat {
                 output: SharedString::default(),
                 status: String::new(),
                 diff: None,
+                parent: None,
                 approval: None,
             });
             self.messages.len() - 1
@@ -276,6 +336,9 @@ impl Chat {
                 *d = call.diff;
             }
         }
+        if let (Some(parent), Message::Tool { parent: p, .. }) = (call.parent, &mut self.messages[index]) {
+            *p = Some(parent);
+        }
         index
     }
 
@@ -285,6 +348,19 @@ impl Chat {
             Some(Message::Tool { approval, .. }) => approval.take(),
             _ => None,
         }
+    }
+
+    /// Drops message `index` and everything after it, for a retry or an
+    /// edit; the session's cursor before it, if it has one.
+    pub fn cut(&mut self, index: usize) -> Option<String> {
+        let cursor = match self.messages.get(index) {
+            Some(Message::User { cursor, .. }) => cursor.clone(),
+            _ => None,
+        };
+        self.messages.truncate(index);
+        self.busy = false;
+        self.touch();
+        cursor
     }
 
     pub fn waiting(&self) -> bool {
@@ -333,7 +409,6 @@ pub fn diff_lines(diff: &agent::Diff) -> Vec<DiffLine> {
     if suffix > 0 {
         lines.push(DiffLine::Same(old[old.len() - suffix].into()));
     }
-    lines.truncate(DIFF_LINES);
     lines
 }
 
@@ -341,6 +416,12 @@ pub fn diff_lines(diff: &agent::Diff) -> Vec<DiffLine> {
 pub fn is_image(path: &std::path::Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp")
+}
+
+/// Sounds get a play button.
+pub fn is_audio(path: &std::path::Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    matches!(ext.as_str(), "wav" | "mp3" | "ogg" | "flac" | "m4a" | "opus")
 }
 
 pub fn file_name(path: &std::path::Path) -> String {
@@ -367,6 +448,35 @@ mod tests {
         chat.rename("Mine".into());
         chat.apply(Title("Other".into()));
         assert_eq!(chat.title, "Mine");
+    }
+
+    #[test]
+    fn cursors_replays_plans_and_cuts() {
+        let mut chat = Chat::new(1);
+        chat.send("one".into());
+        chat.apply(Cursor("before:u1".into()));
+        chat.apply(ThoughtDelta("hm".into()));
+        chat.apply(ThoughtDelta("m".into()));
+        let plan = |status: &str| agent::PlanEntry { content: "Read".into(), status: status.into() };
+        chat.apply(Plan(vec![plan("pending")]));
+        chat.apply(Plan(vec![plan("completed")]));
+        // A replayed message comes in pieces, each with its id.
+        chat.apply(UserText { text: "tw".into(), id: Some("u2".into()) });
+        chat.apply(UserText { text: "o".into(), id: Some("u2".into()) });
+        let users: Vec<_> = chat
+            .messages
+            .iter()
+            .filter_map(|m| match m {
+                Message::User { text, cursor, .. } => Some((text.to_string(), cursor.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(users, [("one".into(), Some("before:u1".into())), ("two".into(), Some("before:u2".into()))]);
+        assert!(matches!(&chat.messages[1], Message::Thought(t) if t == "hmm"));
+        assert!(matches!(&chat.messages[2], Message::Plan(p) if p[0].status == "completed"));
+        assert_eq!(chat.messages.len(), 4);
+        assert_eq!(chat.cut(3), Some("before:u2".into()));
+        assert_eq!(chat.messages.len(), 3);
     }
 
     #[test]

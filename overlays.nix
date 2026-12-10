@@ -2,7 +2,7 @@
 inputs: final: prev: {
   dracula-zsh-theme = final.callPackage ./packages/dracula-zsh-theme { };
   weather-wallpaper = final.callPackage ./packages/weather-wallpaper {
-    src = inputs.weather-wallpaper;
+    craneLib = inputs.crane.mkLib final;
   };
   glow-rose-pine = final.callPackage ./packages/glow-rose-pine {
     src = inputs.glow-rose-pine;

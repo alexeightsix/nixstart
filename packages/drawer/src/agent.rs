@@ -32,11 +32,14 @@ pub struct Options {
     pub resume: Option<String>,
     /// Continue a copy of `resume` instead, leaving it as it was.
     pub fork: bool,
+    /// Load `resume` with its whole history replayed as events, as for a
+    /// session started elsewhere (a terminal) and shown here first.
+    pub load: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { cwd: std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from), resume: None, fork: false }
+        Self { cwd: std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from), resume: None, fork: false, load: false }
     }
 }
 
@@ -48,6 +51,16 @@ pub enum Event {
     /// The agent's own title for the conversation.
     Title(String),
     TextDelta(String),
+    /// The agent's thinking, as it comes.
+    ThoughtDelta(String),
+    /// The agent's to-do list, whole, each time it changes.
+    Plan(Vec<PlanEntry>),
+    /// The slash commands and skills the agent takes.
+    Commands(Vec<SlashCommand>),
+    /// A message of the user's, from a loaded session's history, with its id.
+    UserText { text: String, id: Option<String> },
+    /// A point the session can be rewound to: before the user's latest message.
+    Cursor(String),
     /// A tool call, new or updated: merge by id, `None` fields unchanged.
     Tool(ToolCall),
     /// The agent asks before running a tool. Answer with `Session::answer`.
@@ -73,6 +86,31 @@ pub struct ToolCall {
     pub input: Option<String>,
     pub output: Option<String>,
     pub diff: Option<Diff>,
+    /// The subagent's tool call (Task) this one ran under, if any.
+    pub parent: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PlanEntry {
+    pub content: String,
+    /// "pending", "in_progress", "completed".
+    pub status: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlashCommand {
+    pub name: String,
+    pub description: String,
+}
+
+/// A session Claude Code has stored, from `list_sessions`.
+#[derive(Clone, Debug)]
+pub struct StoredSession {
+    pub id: String,
+    pub cwd: PathBuf,
+    pub title: String,
+    /// ISO 8601.
+    pub updated: String,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -119,8 +157,11 @@ struct Writer {
     next_id: u64,
     session: Option<String>,
     queued: Vec<(String, Value, bool)>,
-    /// Ids of `session/prompt` requests, whose answers end a turn.
+    /// Ids of `session/prompt` requests not yet answered. A prompt sent
+    /// during a turn joins it, so the turn ends with the last answer.
     prompts: HashSet<u64>,
+    /// Tokens of the prompts answered so far in this turn.
+    turn: (u64, u64),
 }
 
 impl Writer {
@@ -182,6 +223,7 @@ impl Session {
             session: None,
             queued: Vec::new(),
             prompts: HashSet::new(),
+            turn: (0, 0),
         }));
         let (tx, rx) = mpsc::channel();
 
@@ -191,8 +233,17 @@ impl Session {
             stderr.read_to_string(&mut text).ok();
             text
         });
-        let init = out.lock().unwrap().request("initialize", json!({ "protocolVersion": 1, "clientCapabilities": {} }))?;
-        let reader = Reader { out: out.clone(), tx: tx.clone(), cwd: opts.cwd.clone(), resume: opts.resume.clone(), fork: opts.fork, init, opening: None };
+        let init = out.lock().unwrap().request("initialize", json!({ "protocolVersion": 1, "clientCapabilities": CAPABILITIES() }))?;
+        let reader = Reader {
+            out: out.clone(),
+            tx: tx.clone(),
+            cwd: opts.cwd.clone(),
+            resume: opts.resume.clone(),
+            fork: opts.fork,
+            load: opts.load,
+            init,
+            opening: None,
+        };
         thread::spawn(move || {
             reader.run(stdout);
             let stderr = stderr.join().unwrap_or_default().trim().to_string();
@@ -210,8 +261,10 @@ impl Session {
         for path in files {
             let path = std::path::absolute(path)?;
             prompt.push(match image_type(&path) {
-                // shortcut: images are not resized; one over ~5 MB fails the turn.
-                Some(mime) => json!({ "type": "image", "mimeType": mime, "data": base64(&std::fs::read(&path)?) }),
+                Some(mime) => {
+                    let (mime, bytes) = fit_image(&path, mime)?;
+                    json!({ "type": "image", "mimeType": mime, "data": base64(&bytes) })
+                }
                 None => json!({
                     "type": "resource_link",
                     "uri": format!("file://{}", path.display()),
@@ -244,6 +297,71 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Drops the user message that `cursor` lies before, and all after it,
+    /// from the session's context.
+    pub fn rewind(&mut self, cursor: &str) -> io::Result<()> {
+        self.out.lock().unwrap().session_call("_session/rewind", json!({ "cursorId": cursor }), false)
+    }
+}
+
+/// What the drawer tells the adapter it can take: cursors before each user
+/// message, and `_session/rewind` to them (a JetBrains AIR extension that
+/// claude-agent-acp implements).
+#[allow(non_snake_case)]
+fn CAPABILITIES() -> Value {
+    json!({
+        "session": { "cursors": {} },
+        "_meta": { "jetbrains": { "air": { "version": 1, "capabilities": ["sessionRewind"] } } },
+    })
+}
+
+/// The sessions Claude Code has stored, newest first, from a short-lived
+/// adapter. Blocks: call it off the UI thread.
+pub fn list_sessions() -> io::Result<Vec<StoredSession>> {
+    let mut child = Command::new("claude-agent-acp")
+        .env_remove("ANTHROPIC_API_KEY")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut stdin = child.stdin.take().expect("piped");
+    let mut lines = BufReader::new(child.stdout.take().expect("piped")).lines();
+    let mut call = |id: u64, method: &str, params: Value| -> io::Result<Value> {
+        writeln!(stdin, "{}", json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
+        stdin.flush()?;
+        for line in lines.by_ref() {
+            let message: Value = serde_json::from_str(&line?).unwrap_or_default();
+            if message["id"] == id {
+                return Ok(message);
+            }
+        }
+        Err(io::Error::other("the adapter stopped"))
+    };
+    call(1, "initialize", json!({ "protocolVersion": 1, "clientCapabilities": {} }))?;
+    let mut sessions = Vec::new();
+    let mut cursor = Value::Null;
+    for page in 0..20 {
+        let params = if cursor.is_null() { json!({}) } else { json!({ "cursor": cursor }) };
+        let result = call(2 + page, "session/list", params)?["result"].take();
+        for s in result["sessions"].as_array().map_or(&[][..], |s| s) {
+            sessions.push(StoredSession {
+                id: str_of(&s["sessionId"]),
+                cwd: PathBuf::from(str_of(&s["cwd"])),
+                title: str_of(&s["title"]),
+                updated: str_of(&s["updatedAt"]),
+            });
+        }
+        cursor = result["nextCursor"].clone();
+        if cursor.is_null() {
+            break;
+        }
+    }
+    child.kill().ok();
+    child.wait().ok();
+    Ok(sessions)
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
         self.child.kill().ok();
@@ -257,6 +375,7 @@ struct Reader {
     cwd: PathBuf,
     resume: Option<String>,
     fork: bool,
+    load: bool,
     init: u64,
     /// The `session/new` or `session/resume` request, and whether it resumes.
     opening: Option<(u64, bool)>,
@@ -280,12 +399,23 @@ impl Reader {
         let mut params = json!({
             "cwd": self.cwd,
             "mcpServers": [],
-            "_meta": { "systemPrompt": { "append": SYSTEM_PROMPT } },
+            // Claude Code loads the MCP servers of the user's settings, plugins and
+            // claude.ai account itself; Chrome's needs its flag, as on the command line.
+            "_meta": {
+                "systemPrompt": { "append": SYSTEM_PROMPT },
+                "claudeCode": { "options": { "extraArgs": { "chrome": null } } },
+            },
         });
         let method = match &resume {
             Some(id) => {
                 params["sessionId"] = id.clone().into();
-                if self.fork { "session/fork" } else { "session/resume" }
+                if self.fork {
+                    "session/fork"
+                } else if self.load {
+                    "session/load"
+                } else {
+                    "session/resume"
+                }
             }
             None => "session/new",
         };
@@ -331,13 +461,20 @@ impl Reader {
             self.out.lock().unwrap().start_session(session.clone())?;
             return Ok(vec![Event::SessionStarted { id: session }, Event::Settings(settings(result))]);
         }
-        let prompt = self.out.lock().unwrap().prompts.remove(&id);
+        let mut out = self.out.lock().unwrap();
+        let prompt = out.prompts.remove(&id);
         let mut events = Vec::new();
         if !message["error"].is_null() {
             events.push(Event::Error(error_text(&message["error"])));
         }
         if prompt {
-            events.push(turn_done(&message));
+            let Event::TurnDone { stop_reason, input, output } = turn_done(&message) else { unreachable!() };
+            out.turn = (out.turn.0 + input, out.turn.1 + output);
+            // Prompts sent during the turn joined it: it ends with the last one's answer.
+            if out.prompts.is_empty() {
+                let (input, output) = std::mem::take(&mut out.turn);
+                events.push(Event::TurnDone { stop_reason, input, output });
+            }
         } else if message["result"]["configOptions"].is_array() {
             events.push(Event::Settings(settings(&message["result"])));
         }
@@ -380,7 +517,30 @@ fn str_of(v: &Value) -> String {
 /// A session/update notification's event.
 fn update(u: &Value) -> Option<Event> {
     match u["sessionUpdate"].as_str()? {
+        // A subagent's own words stay inside it: its result comes back as its tool's output.
+        "agent_message_chunk" | "agent_thought_chunk" if !u["_meta"]["claudeCode"]["parentToolUseId"].is_null() => None,
         "agent_message_chunk" => u["content"]["text"].as_str().map(|t| Event::TextDelta(t.into())),
+        "agent_thought_chunk" => u["content"]["text"].as_str().map(|t| Event::ThoughtDelta(t.into())),
+        "user_message_chunk" => u["content"]["text"]
+            .as_str()
+            .map(|t| Event::UserText { text: t.into(), id: u["messageId"].as_str().map(String::from) }),
+        "cursor_update" => u["cursorId"].as_str().map(|c| Event::Cursor(c.into())),
+        "plan" => Some(Event::Plan(
+            u["entries"]
+                .as_array()
+                .map_or(&[][..], |e| e)
+                .iter()
+                .map(|e| PlanEntry { content: str_of(&e["content"]), status: str_of(&e["status"]) })
+                .collect(),
+        )),
+        "available_commands_update" => Some(Event::Commands(
+            u["availableCommands"]
+                .as_array()
+                .map_or(&[][..], |c| c)
+                .iter()
+                .map(|c| SlashCommand { name: str_of(&c["name"]), description: str_of(&c["description"]) })
+                .collect(),
+        )),
         "tool_call" | "tool_call_update" => Some(Event::Tool(tool_call(u))),
         "usage_update" => {
             let window = |name: &str| u["_meta"]["_claude/rateLimit"]["unifiedWindows"][name]["utilization"].as_f64();
@@ -408,7 +568,7 @@ fn tool_call(u: &Value) -> ToolCall {
     // A command's output, else whatever text the tool gave back.
     let response = &u["_meta"]["claudeCode"]["toolResponse"];
     let output = match (text(&response["stdout"]), text(&response["stderr"])) {
-        (None, None) => content.iter().filter_map(|c| text(&c["content"]["text"])).last(),
+        (None, None) => content.iter().filter_map(|c| text(&c["content"]["text"])).last().or_else(|| text(&u["rawOutput"])),
         (out, err) => Some([out, err].into_iter().flatten().collect::<Vec<_>>().join("\n")),
     };
     // A completed command with nothing to say.
@@ -421,6 +581,7 @@ fn tool_call(u: &Value) -> ToolCall {
         input: u["rawInput"].as_object().filter(|o| !o.is_empty()).map(|_| input_summary(&u["rawInput"])),
         output,
         diff,
+        parent: text(&u["_meta"]["claudeCode"]["parentToolUseId"]),
     }
 }
 
@@ -453,6 +614,27 @@ fn input_summary(input: &Value) -> String {
     let text = keys.iter().find_map(|k| input[k].as_str()).map_or_else(|| input.to_string(), String::from);
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() > 400 { line.chars().take(400).chain(['…']).collect() } else { line }
+}
+
+/// Claude reads images up to this many pixels on the long edge; larger ones
+/// are scaled down by the API anyway, and over ~5 MB they fail the turn.
+const IMAGE_EDGE: u32 = 1568;
+
+/// The image as sent: as it is when small enough, else scaled down to
+/// IMAGE_EDGE and saved as PNG (or JPEG for a photo).
+fn fit_image(path: &Path, mime: &'static str) -> io::Result<(&'static str, Vec<u8>)> {
+    let bytes = std::fs::read(path)?;
+    let Ok(image) = image::load_from_memory(&bytes) else { return Ok((mime, bytes)) };
+    if image.width().max(image.height()) <= IMAGE_EDGE && bytes.len() < 3_500_000 {
+        return Ok((mime, bytes));
+    }
+    let image = image.resize(IMAGE_EDGE, IMAGE_EDGE, image::imageops::FilterType::Lanczos3);
+    let (format, mime) =
+        if mime == "image/jpeg" { (image::ImageFormat::Jpeg, "image/jpeg") } else { (image::ImageFormat::Png, "image/png") };
+    let mut out = std::io::Cursor::new(Vec::new());
+    let image = if format == image::ImageFormat::Jpeg { image::DynamicImage::ImageRgb8(image.to_rgb8()) } else { image };
+    image.write_to(&mut out, format).map_err(io::Error::other)?;
+    Ok((mime, out.into_inner()))
 }
 
 fn image_type(path: &Path) -> Option<&'static str> {
@@ -544,6 +726,37 @@ mod tests {
         assert_eq!(s[1].options[0], ("default".into(), "Manual".into()));
         let done = parse(r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":2,"outputTokens":10,"cachedReadTokens":11839,"cachedWriteTokens":15723}}}"#);
         assert_eq!(turn_done(&done), Event::TurnDone { stop_reason: "end_turn".into(), input: 27564, output: 10 });
+    }
+
+    #[test]
+    fn thoughts_plans_commands_and_subagents() {
+        let thought = parse(r#"{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"hm"}}"#);
+        assert_eq!(update(&thought), Some(Event::ThoughtDelta("hm".into())));
+        let inner = parse(r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"x"},"_meta":{"claudeCode":{"parentToolUseId":"t9"}}}"#);
+        assert_eq!(update(&inner), None);
+        let plan = parse(r#"{"sessionUpdate":"plan","entries":[{"content":"Read","priority":"high","status":"completed"},{"content":"Write","status":"pending"}]}"#);
+        let Some(Event::Plan(entries)) = update(&plan) else { panic!() };
+        assert_eq!(entries.iter().map(|e| e.status.as_str()).collect::<Vec<_>>(), ["completed", "pending"]);
+        let commands = parse(r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review","input":null}]}"#);
+        let Some(Event::Commands(c)) = update(&commands) else { panic!() };
+        assert_eq!((c[0].name.as_str(), c[0].description.as_str()), ("review", "Review"));
+        let cursor = parse(r#"{"sessionUpdate":"cursor_update","cursorId":"before:u1","capabilities":{"rewind":{}}}"#);
+        assert_eq!(update(&cursor), Some(Event::Cursor("before:u1".into())));
+        let sub = parse(r#"{"sessionUpdate":"tool_call","toolCallId":"t2","rawOutput":"out","_meta":{"claudeCode":{"parentToolUseId":"t9"}}}"#);
+        let Some(Event::Tool(call)) = update(&sub) else { panic!() };
+        assert_eq!((call.parent.as_deref(), call.output.as_deref()), (Some("t9"), Some("out")));
+    }
+
+    #[test]
+    fn big_images_are_scaled_down() {
+        let dir = std::env::temp_dir().join(format!("drawer-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("big.png");
+        image::RgbImage::new(4000, 1000).save(&path).unwrap();
+        let (mime, bytes) = fit_image(&path, "image/png").unwrap();
+        let fitted = image::load_from_memory(&bytes).unwrap();
+        assert_eq!((mime, fitted.width(), fitted.height()), ("image/png", 1568, 392));
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

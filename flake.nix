@@ -19,13 +19,6 @@
     # Trees that must stay editable at runtime go through
     # `nixstart.home.checkout`.
 
-    # The weather wallpaper generator — the base image with the current
-    # temperature drawn on it.
-    weather-wallpaper = {
-      url = "github:upbeatdevelopment/wealther-wallpaper";
-      flake = false;
-    };
-
     # Pi: not in nixpkgs, and its npm tarball has no lockfile; this flake
     # builds it from source. Only its pi package is used, not the overlay.
     # No nixpkgs follows: its npmDepsHash is tied to its own nixpkgs.

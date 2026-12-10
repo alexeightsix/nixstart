@@ -111,3 +111,119 @@ pub fn copyable(
         .child(child)
         .child(div().absolute().bottom(gpui::px(-12.)).right(gpui::px(-4.)).child(badge))
 }
+
+/// The agent's thinking: one dim line, the whole of it when expanded.
+pub fn thought(text: SharedString, expanded: bool, on_toggle: OnClick) -> impl IntoElement {
+    let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string();
+    div()
+        .id("thought")
+        .flex()
+        .flex_col()
+        .gap_1()
+        .px_3()
+        .py_2()
+        .rounded_xl()
+        .border_1()
+        .border_color(white(0x0a))
+        .text_sm()
+        .text_color(rgb(MUTED))
+        .cursor_pointer()
+        .on_click(move |_, window, cx| on_toggle(window, cx))
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .min_w_0()
+                .child(div().flex_none().font_family(MONO).child(if expanded { "󰅀" } else { "󰅂" }))
+                .child(div().flex_none().font_weight(gpui::FontWeight::MEDIUM).child("Thinking"))
+                .when(!expanded, |d| d.child(div().min_w_0().truncate().italic().child(first))),
+        )
+        .when(expanded, |d| d.child(div().italic().line_height(relative(1.5)).child(text)))
+}
+
+/// The agent's to-do list, each entry ticked, running or waiting.
+pub fn plan(entries: &[crate::agent::PlanEntry]) -> impl IntoElement {
+    let done = entries.iter().filter(|e| e.status == "completed").count();
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .px_3()
+        .py_2()
+        .rounded_xl()
+        .bg(white(0x08))
+        .text_sm()
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child("Plan")
+                .child(format!("{done} of {}", entries.len())),
+        )
+        .children(entries.iter().map(|e| {
+            let (glyph, color) = match e.status.as_str() {
+                "completed" => ("󰄵", FOAM),
+                "in_progress" => ("󰝦", GOLD),
+                _ => ("󰄱", MUTED),
+            };
+            div()
+                .flex()
+                .gap_2()
+                .child(div().flex_none().font_family(MONO).text_color(rgb(color)).child(glyph))
+                .child(
+                    div()
+                        .text_color(rgb(if e.status == "completed" { MUTED } else { TEXT }))
+                        .when(e.status == "completed", |d| d.line_through())
+                        .child(e.content.clone()),
+                )
+        }))
+}
+
+/// A sound file: a play (or stop) button and its name.
+pub fn audio_chip(id: impl Into<ElementId>, name: String, playing: bool, on_play: OnClick, on_remove: Option<OnClick>) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .pl_1()
+        .pr_3()
+        .py_1()
+        .rounded_full()
+        .bg(white(0x10))
+        .text_xs()
+        .child(
+            div()
+                .id("play")
+                .size(gpui::px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(if playing { rgb(GOLD) } else { rgb(IRIS) })
+                .text_color(rgb(BASE))
+                .font_family(MONO)
+                .cursor_pointer()
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    on_play(window, cx)
+                })
+                .child(if playing { "󰓛" } else { "󰐊" }),
+        )
+        .child(div().max_w(gpui::px(180.)).truncate().child(name))
+        .when_some(on_remove, |d, remove| {
+            d.child(
+                div()
+                    .id("remove")
+                    .font_family(MONO)
+                    .text_color(rgb(MUTED))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(rgb(TEXT)))
+                    .on_click(move |_, window, cx| remove(window, cx))
+                    .child("󰅖"),
+            )
+        })
+}

@@ -60,6 +60,8 @@ impl Composer {
 
 impl RenderOnce for Composer {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        // While the agent works, a written prompt is sent (it joins the turn); an empty one stops it.
+        let stops = self.busy && !self.ready;
         let lit = self.ready || self.busy;
         let send = div()
             .id("send")
@@ -73,7 +75,7 @@ impl RenderOnce for Composer {
             .text_color(rgb(if lit { BASE } else { MUTED }))
             .when(lit, |s| s.cursor_pointer())
             .when_some(self.on_send, |s, on_send| s.on_click(move |_, window, cx| on_send(window, cx)))
-            .child(if self.busy { "󰓛" } else { "󰁝" });
+            .child(if stops { "󰓛" } else { "󰁝" });
 
         div().px_3().pb_3().pt_1().child(
             div()

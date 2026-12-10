@@ -66,7 +66,7 @@ let
       # in wallpapers/colors.json (filename -> text and shadow, as #RRGGBB,
       # #RGB, "white" or "black"). One missing from it gets the weather
       # textColor and shadowColor options. Parsed by
-      # packages/weather-wallpaper/robustness.patch.
+      # packages/weather-wallpaper/src/main.rs.
       text=$(jq -r --arg w "$chosen" '.[$w].text // empty' "$dir/colors.json" 2>/dev/null || true)
       shadow=$(jq -r --arg w "$chosen" '.[$w].shadow // empty' "$dir/colors.json" 2>/dev/null || true)
       export WALLPAPER_TEXT_COLOR="''${text:-${desktop.weather.textColor}}"
@@ -107,10 +107,8 @@ let
                  exit
                }') || screen=""
 
-      # magick unconditionally, even in the fallback. It used to be that the
-      # generator decoded JPEG only, so a .png in wallpapers/ failed at the
-      # decode unless it came through here first; robustness.patch moved that
-      # to image.Decode and the format no longer matters. What keeps this
+      # magick unconditionally, even in the fallback. The generator decodes
+      # .png as well as .jpg, so the format does not matter. What keeps this
       # unconditional is the canvas itself — WALLPAPER_INPUT is a path, so
       # there has to be a file to point at either way, and going through
       # magick on both paths keeps the two branches differing only in layout.

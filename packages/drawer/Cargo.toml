@@ -7,6 +7,7 @@ edition = "2024"
 # (syntect with bat's grammars from two-face, pure-Rust regexes).
 [dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "x11"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

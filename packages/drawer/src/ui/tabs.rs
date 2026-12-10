@@ -132,7 +132,7 @@ impl RenderOnce for Tab {
             .flex_none()
             .max_w(px(160.))
             .items_center()
-            .gap_1()
+            .gap_2()
             // The height of a tab with its 18px button, with or without one.
             .h(px(26.))
             .pl_3()

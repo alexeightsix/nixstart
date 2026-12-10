@@ -21,7 +21,7 @@ pub use history::HistoryRow;
 pub use list::{empty_state, scroll_list, scrollbar};
 pub use markdown::markdown;
 pub use menu::{context_menu, menu};
-pub use message::{OnPoint, agent_text, copyable, error_text, thinking, user_bubble};
+pub use message::{OnPoint, agent_text, audio_chip, copyable, error_text, plan, thinking, thought, user_bubble};
 pub use resize_handle::{ResizeHandle, Resizing};
 pub use selectable::{OnIndex, SelectableText};
 pub use slide::slide_in_from_right;
