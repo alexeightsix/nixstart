@@ -97,6 +97,23 @@ let
     "#b48d58"
     "#8a6c48"
   ];
+  # Prints {waiting, unread, working} counts, from the JSON file given, as
+  # the block's marks; an optional prefix goes in front. Shared by herdr's
+  # block and the drawer's.
+  showMarks = pkgs.writeShellScript "show-marks" ''
+    steps=(${lib.escapeShellArgs pulse})
+    ring="''${steps[$(( $(${pkgs.coreutils}/bin/date +%s%N) / 500000000 % ''${#steps[@]} ))]}"
+    ${lib.getExe pkgs.jq} -c --arg ring "$ring" --arg prefix "''${2:-}" '
+      def tint($c): "<span foreground=\"\($c)\">\(.)</span>";
+      (.waiting // 0) as $waiting | (.unread // 0) as $unread | (.working // 0) as $working
+      | [ (if $waiting > 0 then ("󰝥" | tint("#eb6f92")) + " \($waiting) waiting" else empty end),
+          (if $unread > 0 then ("󰝥" | tint("#9ccfd8")) + " \($unread) done" else empty end),
+          (if $working > 0 then ("󰝦" | tint($ring)) + " \($working) working" else empty end) ]
+      | if length == 0 then {text: ""}
+        else {text: ($prefix + join("  "))}
+        end' "$1"
+  '';
+
   herdrStatus = pkgs.writeShellApplication {
     name = "herdr-status";
     runtimeInputs = [
@@ -125,17 +142,23 @@ let
         fi
         mv "$cache.tmp" "$cache"
       fi
-      steps=(${lib.escapeShellArgs pulse})
-      ring="''${steps[$(( $(date +%s%N) / 500000000 % ''${#steps[@]} ))]}"
-      jq -c --arg ring "$ring" '
-        def tint($c): "<span foreground=\"\($c)\">\(.)</span>";
-        (.waiting // 0) as $waiting | (.unread // 0) as $unread | (.working // 0) as $working
-        | [ (if $waiting > 0 then ("󰝥" | tint("#eb6f92")) + " \($waiting) waiting" else empty end),
-            (if $unread > 0 then ("󰝥" | tint("#9ccfd8")) + " \($unread) done" else empty end),
-            (if $working > 0 then ("󰝦" | tint($ring)) + " \($working) working" else empty end) ]
-        | if length == 0 then {text: ""}
-          else {text: join("  ")}
-          end' "$cache"
+      ${showMarks} "$cache"
+    '';
+  };
+
+  # The drawer's chats (packages/drawer), the same way: it writes its own
+  # counts whenever they change, so there is nothing to ask or cache. A
+  # robot in front tells it from herdr's. No drawer running, no block.
+  drawerStatus = pkgs.writeShellApplication {
+    name = "drawer-status";
+    runtimeInputs = [ pkgs.procps ];
+    text = ''
+      status="''${XDG_RUNTIME_DIR:-/tmp}/drawer-status.json"
+      if pgrep -x drawer >/dev/null && [ -s "$status" ]; then
+        ${showMarks} "$status" '<span foreground="${muted}">󰚩</span> '
+      else
+        echo '{"text":""}'
+      fi
     '';
   };
 
@@ -198,6 +221,23 @@ let
         {
           button = "left";
           cmd = lib.getExe herdrFocus;
+          update = true;
+        }
+      ];
+    }
+    # The drawer's chats; a click shows the one that wants you.
+    {
+      block = "custom";
+      command = lib.getExe drawerStatus;
+      json = true;
+      hide_when_empty = true;
+      interval = 0.5;
+      format = " $text.pango-str() ";
+      theme_overrides.idle_bg = "#26233a";
+      click = [
+        {
+          button = "left";
+          cmd = "${lib.getExe pkgs.drawer} --attend";
           update = true;
         }
       ];

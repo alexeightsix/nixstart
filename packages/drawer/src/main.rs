@@ -6,6 +6,7 @@
 //!   drawer           show, or hide the shown one ($mod+a)
 //!   drawer --new     show, or start another chat in the shown one ($mod+n)
 //!   drawer --push    as `drawer`, with tiled windows pushed aside ($mod+Shift+a)
+//!   drawer --attend  show the chat waiting on you, else one with an unread answer
 //!
 //! The first start keeps running; hiding it (those keys, Ctrl+Q, i3's kill)
 //! keeps its chats. i3 floats it on every workspace (home/desktop/wm/i3.nix);
@@ -38,7 +39,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| args.iter().any(|a| a == name);
     let push = flag("--push");
-    let request = if flag("--new") { Request::NewChat } else { Request::Toggle { push } };
+    let request = if flag("--new") {
+        Request::NewChat
+    } else if flag("--attend") {
+        Request::Attend
+    } else {
+        Request::Toggle { push }
+    };
 
     if instance::send(request) {
         return;
@@ -91,11 +98,13 @@ fn main() {
                         Request::NewChat => {
                             window.update(cx, |d, _, cx| d.new_chat_or_show(cx)).ok()
                         }
+                        Request::Attend => window.update(cx, |d, _, cx| d.attend(cx)).ok(),
                     };
                 }
                 let checked = window.update(cx, |d, _, cx| {
                     d.keep_in_place(cx);
                     d.save_when_settled();
+                    d.write_status();
                 });
                 if checked.is_err() {
                     break;

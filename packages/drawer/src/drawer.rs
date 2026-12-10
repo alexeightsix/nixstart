@@ -10,7 +10,7 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, DragMoveEvent, FocusHandle, KeyDownEvent, ScrollHandle, Subscription,
+    AnyElement, App, ClipboardItem, Context, DragMoveEvent, SharedString, FocusHandle, KeyDownEvent, ScrollHandle, Subscription,
     Task, Window, div, prelude::*, px, rgb,
 };
 
@@ -98,8 +98,12 @@ pub struct Drawer {
     /// When something first changed since the last save.
     changed_at: Option<Instant>,
     saved: String,
-    /// Each chat's Claude Code process, started on its first message.
+    /// The bar's counts as last written (`write_status`).
+    status: String,
+    /// Each chat's Claude Code process, started when the chat is first shown.
     sessions: HashMap<usize, agent::Session>,
+    /// The setting whose menu is open above the composer.
+    menu: Option<String>,
     /// Where those processes' events go, tagged with their chat.
     agent_events: smol::channel::Sender<(usize, agent::Event)>,
     _moves: Subscription,
@@ -152,13 +156,16 @@ impl Drawer {
             moved_at: Some(Instant::now()),
             changed_at: None,
             saved: String::new(),
+            status: String::new(),
             sessions: HashMap::new(),
+            menu: None,
             agent_events,
             _moves: moves,
             _nvim_events: nvim_events,
             _agent_events: agent_task,
         };
         drawer.show_buffer(active);
+        drawer.ensure_session(active);
         drawer
     }
 
@@ -195,6 +202,10 @@ impl Drawer {
         i3::place(self.rect(), push);
         self.visible = true;
         self.shown += 1;
+        let active = self.active;
+        if let Some(chat) = self.chat_mut(active) {
+            chat.unread = false;
+        }
         cx.notify();
     }
 
@@ -287,10 +298,13 @@ impl Drawer {
     fn open(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(chat) = self.chat_mut(id) else { return };
         chat.open = true;
+        chat.unread = false;
         self.active = id;
         self.view = View::Chat;
         self.renaming = None;
+        self.menu = None;
         self.show_buffer(id);
+        self.ensure_session(id);
         cx.notify();
     }
 
@@ -405,26 +419,32 @@ impl Drawer {
 
     // --- the agent ---------------------------------------------------------
 
-    /// Sends a message to the chat's Claude Code session, starting it (or
-    /// resuming the saved one) first.
-    fn ask(&mut self, id: usize, text: String, files: Vec<PathBuf>) {
-        if !self.sessions.contains_key(&id) {
-            let resume = self.chat(id).and_then(|c| c.session.clone());
-            match agent::Session::start(&agent::Options { resume, ..Default::default() }) {
-                Ok((session, events)) => {
-                    let tx = self.agent_events.clone();
-                    std::thread::spawn(move || {
-                        for event in events {
-                            if tx.send_blocking((id, event)).is_err() {
-                                break;
-                            }
-                        }
-                    });
-                    self.sessions.insert(id, session);
-                }
-                Err(e) => return self.fail(id, format!("Cannot start Claude Code: {e}")),
-            }
+    /// Starts the chat's Claude Code session (resuming its saved one) if
+    /// it has none running.
+    fn ensure_session(&mut self, id: usize) {
+        if self.sessions.contains_key(&id) {
+            return;
         }
+        let resume = self.chat(id).and_then(|c| c.session.clone());
+        match agent::Session::start(&agent::Options { resume, ..Default::default() }) {
+            Ok((session, events)) => {
+                let tx = self.agent_events.clone();
+                std::thread::spawn(move || {
+                    for event in events {
+                        if tx.send_blocking((id, event)).is_err() {
+                            break;
+                        }
+                    }
+                });
+                self.sessions.insert(id, session);
+            }
+            Err(e) => self.fail(id, format!("Cannot start Claude Code: {e}")),
+        }
+    }
+
+    /// Sends a message to the chat's Claude Code session.
+    fn ask(&mut self, id: usize, text: String, files: Vec<PathBuf>) {
+        self.ensure_session(id);
         let sent = self.sessions.get_mut(&id).map(|s| s.send(&text, &files));
         match sent {
             Some(Ok(())) => {
@@ -447,10 +467,11 @@ impl Drawer {
         }
     }
 
-    /// Answers the permission request on message `index` of chat `id`.
-    fn answer(&mut self, id: usize, index: usize, allow: bool, cx: &mut Context<Self>) {
+    /// Answers the permission request on message `index` of chat `id` with
+    /// one of its choices.
+    fn answer(&mut self, id: usize, index: usize, choice: String, cx: &mut Context<Self>) {
         let Some(approval) = self.chat_mut(id).and_then(|c| c.take_approval(index)) else { return };
-        let answered = self.sessions.get_mut(&id).map(|s| s.answer(&approval.request_id, &approval.input, allow));
+        let answered = self.sessions.get_mut(&id).map(|s| s.answer(&approval.request, Some(&choice)));
         if let Some(Err(e)) = answered {
             self.fail(id, format!("Claude Code stopped: {e}"));
         }
@@ -459,19 +480,80 @@ impl Drawer {
 
     /// Stops the answer being written in the chat on screen.
     fn stop(&mut self) {
-        if let Some(Err(e)) = self.sessions.get_mut(&self.active).map(|s| s.interrupt()) {
-            eprintln!("drawer: cannot interrupt: {e}");
+        if let Some(Err(e)) = self.sessions.get_mut(&self.active).map(|s| s.cancel()) {
+            eprintln!("drawer: cannot cancel: {e}");
         }
+    }
+
+    fn toggle_menu(&mut self, setting: String, cx: &mut Context<Self>) {
+        self.menu = if self.menu.as_ref() == Some(&setting) { None } else { Some(setting) };
+        cx.notify();
+    }
+
+    /// Changes a setting of the chat on screen; the session confirms it
+    /// with new settings.
+    fn set(&mut self, setting: String, value: String, cx: &mut Context<Self>) {
+        self.menu = None;
+        if let Some(Err(e)) = self.sessions.get_mut(&self.active).map(|s| s.set(&setting, &value)) {
+            eprintln!("drawer: cannot set {setting}: {e}");
+        }
+        cx.notify();
     }
 
     fn on_agent(&mut self, id: usize, event: agent::Event, cx: &mut Context<Self>) {
         if matches!(event, agent::Event::Exited { .. }) {
-            self.sessions.remove(&id);
+            // Closed on purpose (its tab, or the chat deleted): nothing to say.
+            if self.sessions.remove(&id).is_none() {
+                return;
+            }
         }
-        if let Some(chat) = self.chat_mut(id) {
-            chat.apply(event);
+        let on_screen = self.visible && self.active == id && matches!(self.view, View::Chat);
+        let asks = match &event {
+            agent::Event::Permission { tool, .. } => tool.input.clone().or(tool.title.clone()),
+            _ => None,
+        };
+        let done = matches!(event, agent::Event::TurnDone { .. });
+        let Some(chat) = self.chat_mut(id) else { return };
+        chat.apply(event);
+        if !on_screen {
+            if let Some(command) = asks {
+                notify(&chat.title, &format!("Wants to run: {command}"), true);
+            } else if done {
+                chat.unread = true;
+                notify(&chat.title, chat.last_answer().unwrap_or("Done."), false);
+            }
         }
         cx.notify();
+    }
+
+    /// The bar's block or a notification: shows the chat waiting on the
+    /// user, else the first with an unread answer, else just the drawer.
+    pub fn attend(&mut self, cx: &mut Context<Self>) {
+        let wanted = self.chats.iter().find(|c| c.waiting()).or_else(|| self.chats.iter().find(|c| c.unread));
+        if let Some(id) = wanted.map(|c| c.id) {
+            self.open(id, cx);
+        }
+        if !self.visible {
+            self.show(self.push, cx);
+        }
+    }
+
+    /// Writes what the chats are doing for the bar (home/desktop/wm/statusbar.nix)
+    /// when it changes. Called on a timer.
+    pub fn write_status(&mut self) {
+        let count = |f: &dyn Fn(&Chat) -> bool| self.chats.iter().filter(|c| f(c)).count();
+        let status = serde_json::json!({
+            "waiting": count(&|c| c.waiting()),
+            "unread": count(&|c| c.unread),
+            "working": count(&|c| c.busy && !c.waiting()),
+        })
+        .to_string();
+        if status != self.status {
+            if let Err(e) = std::fs::write(status_file(), &status) {
+                eprintln!("drawer: cannot write its status: {e}");
+            }
+            self.status = status;
+        }
     }
 
     // --- neovim ------------------------------------------------------------
@@ -646,18 +728,23 @@ impl Drawer {
             let copy: ui::OnClick = Rc::new(move |_, cx: &mut App| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
             });
-            let approval = matches!(m, Message::Tool { approval: Some(_), .. }).then(|| {
-                (
-                    Self::on(cx, move |d, cx| d.answer(id, i, true, cx)),
-                    Self::on(cx, move |d, cx| d.answer(id, i, false, cx)),
-                )
-            });
-            ui::copyable(("message", i), message(i, m, approval), copy).into_any_element()
+            let choices = match m {
+                Message::Tool { approval: Some(approval), .. } => approval
+                    .choices
+                    .iter()
+                    .map(|c| {
+                        let choice = c.id.clone();
+                        let answer = Self::on(cx, move |d, cx| d.answer(id, i, choice.clone(), cx));
+                        (c.name.clone(), c.kind == "allow_once", answer)
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            ui::copyable(("message", i), message(i, m, choices), copy).into_any_element()
         });
         let mut messages: Vec<AnyElement> = messages.collect();
         // Until the first words of the answer arrive, unless it is waiting on the user.
-        let waiting = chat.messages.iter().any(|m| matches!(m, Message::Tool { approval: Some(_), .. }));
-        if chat.busy && !waiting && !matches!(chat.messages.last(), Some(Message::Agent(_))) {
+        if chat.busy && !chat.waiting() && !matches!(chat.messages.last(), Some(Message::Agent(_))) {
             messages.push(ui::thinking().into_any_element());
         }
         ui::scroll_list(
@@ -703,19 +790,60 @@ impl Drawer {
         .busy(chat.busy)
         .files(files.collect())
         .accent(mode_color(&chat.prompt.mode))
-        .tool(ui::chip("model", chat.usage.as_ref().map_or("Claude".into(), |u| model_name(&u.model)), false))
-        .when_some(chat.usage.as_ref(), |composer, u| {
-            let fraction = if u.context_window == 0 { 0. } else { u.context as f32 / u.context_window as f32 };
+        .when(chat.settings.is_empty(), |c| c.tool(ui::chip("starting", "Claude", false)))
+        .when_some(self.setting_chips(chat, cx), |composer, chips| {
+            chips.into_iter().fold(composer, |composer, chip| composer.tool(chip))
+        })
+        .when(chat.meta.context_size > 0, |composer| {
+            let m = &chat.meta;
+            let fraction = m.context as f32 / m.context_size as f32;
+            let mut detail = format!("↑{} ↓{}", tokens(m.input), tokens(m.output));
+            if let Some(limits) = m.limits {
+                detail += &format!(" · 5h {:.0}% · 7d {:.0}%", limits.five_hour * 100., limits.seven_day * 100.);
+            }
             composer
-                .tool(ui::meter(fraction, format!("{} / {}", tokens(u.context), tokens(u.context_window))))
-                .tool(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(format!("↑{} ↓{}", tokens(u.input), tokens(u.output))),
-                )
+                .tool(ui::meter(fraction, format!("{} / {}", tokens(m.context), tokens(m.context_size))))
+                .tool(div().text_xs().text_color(rgb(MUTED)).child(detail))
         })
         .on_send(Self::on(cx, |d, _| if d.active_chat().busy { d.stop() } else { d.nvim.submit() }))
+    }
+}
+
+impl Drawer {
+    /// The model, effort and mode, as chips that open their menus.
+    fn setting_chips(&self, chat: &Chat, cx: &mut Context<Self>) -> Option<Vec<gpui::Stateful<gpui::Div>>> {
+        let chips = ["model", "effort", "mode"].iter().filter_map(|id| {
+            let setting = chat.settings.iter().find(|s| s.id == *id)?;
+            let name = setting.options.iter().find(|(v, _)| *v == setting.current).map_or(&setting.current, |(_, n)| n);
+            // The model actually answering, rather than "Default (recommended)".
+            let label = match (*id, &chat.meta.model) {
+                ("model", Some(model)) => model_name(model),
+                _ => name.clone(),
+            };
+            let open = self.menu.as_deref() == Some(id);
+            let toggle = setting.id.clone();
+            Some(
+                ui::chip(SharedString::from(format!("setting-{id}")), format!("{label} 󰅀"), open)
+                    .on_click(cx.listener(move |d, _, _, cx| d.toggle_menu(toggle.clone(), cx))),
+            )
+        });
+        Some(chips.collect())
+    }
+
+    /// The open setting's choices, above the composer.
+    fn settings_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let open = self.menu.as_ref()?;
+        let setting = self.active_chat().settings.iter().find(|s| &s.id == open)?;
+        let items = setting
+            .options
+            .iter()
+            .map(|(value, name)| {
+                let (id, value) = (setting.id.clone(), value.clone());
+                let current = value == setting.current;
+                (SharedString::from(name.clone()), current, Self::on(cx, move |d, cx| d.set(id.clone(), value.clone(), cx)))
+            })
+            .collect();
+        Some(ui::menu(setting.name.clone(), items).into_any_element())
     }
 }
 
@@ -738,6 +866,43 @@ fn text_field(prompt: &Prompt) -> ui::TextField {
     ui::TextField::new(prompt.text.clone(), prompt.cursor, caret)
         .selection(prompt.selection.clone())
         .color(mode_color(&prompt.mode))
+}
+
+/// Where the bar reads the drawer's counts.
+fn status_file() -> PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_else(|| "/tmp".into());
+    PathBuf::from(dir).join("drawer-status.json")
+}
+
+/// A desktop notification; clicking it shows the chat that wants the user.
+fn notify(title: &str, body: &str, urgent: bool) {
+    let body: String = body.chars().take(200).collect();
+    let mut command = std::process::Command::new("notify-send");
+    command.args(["--app-name=Drawer", "--icon=dialog-question", "--action=default=Open", "--wait"]);
+    command.arg(format!("--urgency={}", if urgent { "critical" } else { "normal" }));
+    command.args([title, body.as_str()]);
+    std::thread::spawn(move || {
+        // shortcut: the click shows whichever chat most wants the user, not
+        // necessarily this one; pass the chat's id if that ever matters.
+        if let Ok(out) = command.output()
+            && String::from_utf8_lossy(&out.stdout).trim() == "default"
+        {
+            crate::instance::send(crate::instance::Request::Attend);
+        }
+    });
+}
+
+/// A tool's kind, as an icon.
+fn tool_glyph(kind: &str) -> &'static str {
+    match kind {
+        "execute" => "󰆍",
+        "edit" | "delete" | "move" => "󰏫",
+        "read" => "󰈙",
+        "search" => "󰍉",
+        "fetch" => "󰖟",
+        "think" => "󰋗",
+        _ => "󰒓",
+    }
 }
 
 /// "claude-opus-5-5" as "Opus 5.5".
@@ -780,7 +945,7 @@ fn mode_color(mode: &str) -> u32 {
     }
 }
 
-fn message(index: usize, message: &Message, approval: Option<(ui::OnClick, ui::OnClick)>) -> AnyElement {
+fn message(index: usize, message: &Message, choices: Vec<(String, bool, ui::OnClick)>) -> AnyElement {
     match message {
         Message::User { text, files } => {
             let files = files
@@ -791,8 +956,23 @@ fn message(index: usize, message: &Message, approval: Option<(ui::OnClick, ui::O
             ui::user_bubble(text.clone(), files).into_any_element()
         }
         Message::Agent(text) => ui::agent_text(text.clone()).into_any_element(),
-        Message::Tool { name, input, result, .. } => {
-            ui::tool_call(name.clone(), input.clone(), result.clone(), approval).into_any_element()
+        Message::Tool { title, kind, input, output, status, diff, .. } => {
+            let diff = diff.as_ref().map_or_else(Vec::new, |diff| {
+                chat::diff_lines(diff)
+                    .into_iter()
+                    .map(|line| match line {
+                        chat::DiffLine::Removed(l) => (ui::Change::Removed, l.into()),
+                        chat::DiffLine::Added(l) => (ui::Change::Added, l.into()),
+                        chat::DiffLine::Same(l) => (ui::Change::Same, l.into()),
+                    })
+                    .collect()
+            });
+            let title = if title.is_empty() { SharedString::from(kind.clone()) } else { title.clone() };
+            let card = ui::ToolCard::new(tool_glyph(kind), title, input.clone())
+                .output(output.clone(), status == "failed")
+                .running(matches!(status.as_str(), "pending" | "in_progress"))
+                .diff(diff);
+            choices.into_iter().fold(card, |card, (label, primary, handler)| card.choice(label, primary, handler)).into_any_element()
         }
         Message::Error(text) => ui::error_text(text.clone()).into_any_element(),
     }
@@ -821,7 +1001,7 @@ fn copy_text(message: &Message) -> String {
             std::iter::once(text.to_string()).filter(|t| !t.is_empty()).chain(files).collect::<Vec<_>>().join("\n")
         }
         Message::Agent(text) => text.to_string(),
-        Message::Tool { input, result, .. } => format!("{input}\n{result}"),
+        Message::Tool { input, output, .. } => format!("{input}\n{output}"),
         Message::Error(text) => text.to_string(),
     }
 }
@@ -853,6 +1033,7 @@ impl Render for Drawer {
                 .flex_col()
                 .overflow_hidden()
                 .child(self.conversation(cx))
+                .children(self.settings_menu(cx))
                 .child(self.composer(cx)),
             View::History => div().flex_1().flex().flex_col().overflow_hidden().child(self.history(cx)),
         };

@@ -1,5 +1,6 @@
-//! A conversation: its messages, the prompt being written, and the Claude
-//! Code session answering it (agent.rs), whose events become messages here.
+//! A conversation: its messages, the prompt being written, and what the
+//! Claude Code session answering it (agent.rs) reports, turned into
+//! messages and meta here.
 
 use std::{ops::Range, path::PathBuf, time::SystemTime};
 
@@ -10,19 +11,33 @@ use crate::agent;
 
 /// Titles taken from the first message are cut to this many chars.
 const TITLE_CHARS: usize = 32;
+/// Diffs show at most this many changed lines.
+const DIFF_LINES: usize = 40;
 
 #[derive(Serialize, Deserialize)]
 pub enum Message {
     User { text: SharedString, files: Vec<PathBuf> },
     Agent(SharedString),
-    /// A tool the agent ran; `result` stays empty until it finishes.
+    /// A tool the agent ran. Older saves named `title` and `output` `name`
+    /// and `result`.
     Tool {
         #[serde(default)]
         id: String,
-        name: SharedString,
+        #[serde(alias = "name")]
+        title: SharedString,
+        /// "execute", "edit", "read", "search", "fetch", …
+        #[serde(default)]
+        kind: String,
+        #[serde(default)]
         input: SharedString,
-        result: SharedString,
-        /// The agent's request to run it, while it waits on the user.
+        #[serde(default, alias = "result")]
+        output: SharedString,
+        /// "pending", "in_progress", "completed", "failed".
+        #[serde(default)]
+        status: String,
+        #[serde(default)]
+        diff: Option<agent::Diff>,
+        /// The agent asking to run it, while it waits on the user.
         #[serde(skip)]
         approval: Option<Approval>,
     },
@@ -32,8 +47,22 @@ pub enum Message {
 
 /// A pending permission request: what `agent::Session::answer` needs.
 pub struct Approval {
-    pub request_id: String,
-    pub input: serde_json::Value,
+    pub request: serde_json::Value,
+    pub choices: Vec<agent::Choice>,
+}
+
+/// What the session reports about itself, for the composer's footer.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Meta {
+    pub model: Option<String>,
+    /// Tokens in the context, and how many it holds.
+    pub context: u64,
+    pub context_size: u64,
+    /// Tokens read and written by every turn so far.
+    pub input: u64,
+    pub output: u64,
+    /// The subscription's usage windows, as of the last turn.
+    pub limits: Option<agent::Limits>,
 }
 
 /// The prompt as Neovim last reported it. Only the text is kept across
@@ -72,18 +101,22 @@ pub struct Chat {
     #[serde(default)]
     pub pinned: bool,
     pub updated: SystemTime,
-    /// Renamed, or titled from its first message; either way, kept.
+    /// Renamed by the user: the agent's own titles no longer apply.
     named: bool,
     /// The Claude Code session, to resume after a restart.
     #[serde(default)]
     pub session: Option<String>,
-    /// The model, the context as of the last turn, and the tokens used by
-    /// every turn so far.
     #[serde(default)]
-    pub usage: Option<agent::Usage>,
+    pub meta: Meta,
+    /// The session's settings (model, effort, mode), once it has started.
+    #[serde(skip)]
+    pub settings: Vec<agent::Setting>,
     /// The agent is answering.
     #[serde(skip)]
     pub busy: bool,
+    /// A turn ended while the chat was not on screen.
+    #[serde(skip)]
+    pub unread: bool,
     #[serde(skip)]
     pub scroll: ScrollHandle,
 }
@@ -101,8 +134,10 @@ impl Chat {
             updated: SystemTime::now(),
             named: false,
             session: None,
-            usage: None,
+            meta: Meta::default(),
+            settings: Vec::new(),
             busy: false,
+            unread: false,
             scroll: ScrollHandle::new(),
         }
     }
@@ -121,14 +156,15 @@ impl Chat {
             return None;
         }
         let files = std::mem::take(&mut self.files);
-        if !self.named {
+        // A first title, until the agent gives a better one.
+        if !self.named && self.messages.is_empty() {
             let first = if text.is_empty() { file_name(&files[0]) } else { text.clone() };
             let line = first.lines().next().unwrap_or("");
             let mut title: String = line.chars().take(TITLE_CHARS).collect();
             if line.chars().count() > TITLE_CHARS {
                 title.push('…');
             }
-            self.rename(title);
+            self.title = title.into();
         }
         self.messages.push(Message::User { text: text.clone().into(), files: files.clone() });
         self.touch();
@@ -140,61 +176,93 @@ impl Chat {
         use agent::Event::*;
         match event {
             SessionStarted { id } => self.session = Some(id),
+            Settings(settings) => self.settings = settings,
+            Title(title) if !self.named => self.title = title.into(),
+            Title(_) => {}
             TextDelta(delta) => match self.messages.last_mut() {
                 Some(Message::Agent(text)) => *text = format!("{text}{delta}").into(),
                 _ => self.messages.push(Message::Agent(delta.into())),
             },
-            ToolUse { id, name, input_summary } => self.messages.push(Message::Tool {
-                id,
-                name: name.into(),
-                input: input_summary.into(),
-                result: SharedString::default(),
-                approval: None,
-            }),
-            Permission { request_id, tool_use_id, tool, summary, input } => {
-                let approval = Some(Approval { request_id, input });
-                match self.tool_mut(&tool_use_id) {
-                    Some((_, pending)) => *pending = approval,
-                    // Asked before its tool call arrived: show it on a card of its own.
-                    None => self.messages.push(Message::Tool {
-                        id: tool_use_id,
-                        name: tool.into(),
-                        input: summary.into(),
-                        result: SharedString::default(),
-                        approval,
-                    }),
+            Tool(call) => {
+                self.merge_tool(call);
+            }
+            Permission { request, tool, choices } => {
+                let index = self.merge_tool(tool);
+                if let Some(Message::Tool { approval, .. }) = self.messages.get_mut(index) {
+                    *approval = Some(Approval { request, choices });
                 }
             }
-            ToolResult { id, summary, is_error } => {
-                if let Some((result, approval)) = self.tool_mut(&id) {
-                    *result = if is_error { format!("✗ {summary}") } else { summary }.into();
-                    *approval = None;
-                }
+            Context { used, size, model, limits } => {
+                self.meta.context = used;
+                self.meta.context_size = size;
+                self.meta.model = model.or(self.meta.model.take());
+                self.meta.limits = limits.or(self.meta.limits);
             }
-            TurnDone { usage, .. } => {
-                self.busy = false;
-                if let Some(turn) = usage {
-                    let (input, output) = self.usage.as_ref().map_or((0, 0), |u| (u.input, u.output));
-                    self.usage = Some(agent::Usage { input: input + turn.input, output: output + turn.output, ..turn });
-                }
+            TurnDone { input, output, .. } => {
+                self.meta.input += input;
+                self.meta.output += output;
+                self.end_turn();
             }
             Error(error) => self.messages.push(Message::Error(error.into())),
             Exited { stderr } => {
-                self.busy = false;
-                if let Some(stderr) = stderr.filter(|e| !e.trim().is_empty()) {
-                    self.messages.push(Message::Error(stderr.trim().to_string().into()));
+                // Only worth showing when it died in the middle of something.
+                if self.busy {
+                    let why = stderr.unwrap_or_else(|| "Claude Code stopped.".into());
+                    self.messages.push(Message::Error(why.into()));
                 }
+                self.end_turn();
             }
         }
         self.touch();
     }
 
-    /// The result and pending approval of the tool call `id`.
-    fn tool_mut(&mut self, id: &str) -> Option<(&mut SharedString, &mut Option<Approval>)> {
-        self.messages.iter_mut().rev().find_map(|m| match m {
-            Message::Tool { id: tool, result, approval, .. } if tool == id => Some((result, approval)),
-            _ => None,
-        })
+    /// No turn running: nothing is waiting on the user any more.
+    fn end_turn(&mut self) {
+        self.busy = false;
+        for message in &mut self.messages {
+            if let Message::Tool { approval, .. } = message {
+                *approval = None;
+            }
+        }
+    }
+
+    /// Adds or updates the tool call's card; its index.
+    fn merge_tool(&mut self, call: agent::ToolCall) -> usize {
+        let existing = self.messages.iter().rposition(|m| matches!(m, Message::Tool { id, .. } if *id == call.id));
+        let index = existing.unwrap_or_else(|| {
+            self.messages.push(Message::Tool {
+                id: call.id.clone(),
+                title: SharedString::default(),
+                kind: String::new(),
+                input: SharedString::default(),
+                output: SharedString::default(),
+                status: String::new(),
+                diff: None,
+                approval: None,
+            });
+            self.messages.len() - 1
+        });
+        if let Message::Tool { title: t, kind: k, input: i, output: o, status: s, diff: d, .. } = &mut self.messages[index] {
+            if let Some(title) = call.title {
+                *t = title.into();
+            }
+            if let Some(kind) = call.kind {
+                *k = kind;
+            }
+            if let Some(input) = call.input {
+                *i = input.into();
+            }
+            if let Some(output) = call.output {
+                *o = output.into();
+            }
+            if let Some(status) = call.status {
+                *s = status;
+            }
+            if call.diff.is_some() {
+                *d = call.diff;
+            }
+        }
+        index
     }
 
     /// Takes the pending approval of message `index`, to answer it.
@@ -205,14 +273,55 @@ impl Chat {
         }
     }
 
+    pub fn waiting(&self) -> bool {
+        self.messages.iter().any(|m| matches!(m, Message::Tool { approval: Some(_), .. }))
+    }
+
     fn touch(&mut self) {
         self.updated = SystemTime::now();
         self.scroll.scroll_to_bottom();
     }
 
+    /// The agent's last words, for a notification.
+    pub fn last_answer(&self) -> Option<&str> {
+        self.messages.iter().rev().find_map(|m| match m {
+            Message::Agent(text) => Some(text.as_ref()),
+            _ => None,
+        })
+    }
+
     pub fn user_messages(&self) -> usize {
         self.messages.iter().filter(|m| matches!(m, Message::User { .. })).count()
     }
+}
+
+/// A line of a diff: removed, added, or around the change.
+#[derive(Debug, PartialEq)]
+pub enum DiffLine {
+    Removed(String),
+    Added(String),
+    Same(String),
+}
+
+/// What changed between `old` and `new`, by line: the changed stretch with
+/// a line of context either side. One stretch from the first difference to
+/// the last, which suits an edit's single hunk.
+pub fn diff_lines(diff: &agent::Diff) -> Vec<DiffLine> {
+    let old: Vec<&str> = diff.old.lines().collect();
+    let new: Vec<&str> = diff.new.lines().collect();
+    let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let suffix = old[prefix..].iter().rev().zip(new[prefix..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let mut lines = Vec::new();
+    if prefix > 0 {
+        lines.push(DiffLine::Same(old[prefix - 1].into()));
+    }
+    lines.extend(old[prefix..old.len() - suffix].iter().map(|l| DiffLine::Removed(l.to_string())));
+    lines.extend(new[prefix..new.len() - suffix].iter().map(|l| DiffLine::Added(l.to_string())));
+    if suffix > 0 {
+        lines.push(DiffLine::Same(old[old.len() - suffix].into()));
+    }
+    lines.truncate(DIFF_LINES);
+    lines
 }
 
 /// Images get a thumbnail rather than a file chip.
@@ -228,15 +337,23 @@ pub fn file_name(path: &std::path::Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agent::Event::*;
+
+    fn call(id: &str) -> agent::ToolCall {
+        agent::ToolCall { id: id.into(), ..Default::default() }
+    }
 
     #[test]
-    fn first_message_titles_the_chat() {
+    fn first_message_titles_the_chat_until_the_agent_does() {
         let mut chat = Chat::new(1);
         assert!(chat.send("  ".into()).is_none());
         assert!(chat.send("Why is the fan loud\nsecond line".into()).is_some());
         assert_eq!(chat.title, "Why is the fan loud");
-        chat.send("later".into());
-        assert_eq!(chat.title, "Why is the fan loud");
+        chat.apply(Title("Loud fan".into()));
+        assert_eq!(chat.title, "Loud fan");
+        chat.rename("Mine".into());
+        chat.apply(Title("Other".into()));
+        assert_eq!(chat.title, "Mine");
     }
 
     #[test]
@@ -252,60 +369,73 @@ mod tests {
         let (_, files) = chat.send(String::new()).unwrap();
         assert_eq!(files, vec![PathBuf::from("/tmp/shot.png")]);
         assert_eq!(chat.title, "shot.png");
-        assert!(chat.files.is_empty());
     }
 
     #[test]
-    fn agent_events_become_messages() {
-        use agent::Event::*;
+    fn agent_events_become_messages_and_meta() {
         let mut chat = Chat::new(1);
         chat.busy = true;
         for event in [
             SessionStarted { id: "s1".into() },
             TextDelta("Let me ".into()),
             TextDelta("look.".into()),
-            ToolUse { id: "t1".into(), name: "Bash".into(), input_summary: "ls".into() },
-            ToolResult { id: "t1".into(), summary: "3 files".into(), is_error: false },
+            Tool(agent::ToolCall { kind: Some("execute".into()), status: Some("pending".into()), ..call("t1") }),
+            Tool(agent::ToolCall { input: Some("ls".into()), ..call("t1") }),
+            Tool(agent::ToolCall { output: Some("3 files".into()), status: Some("completed".into()), ..call("t1") }),
             TextDelta("Done.".into()),
-            TurnDone { is_error: false, usage: Some(agent::Usage { output: 5, ..Default::default() }) },
-            TurnDone { is_error: false, usage: Some(agent::Usage { output: 7, ..Default::default() }) },
+            Context { used: 30_000, size: 1_000_000, model: Some("claude-opus-5-5".into()), limits: None },
+            TurnDone { stop_reason: "end_turn".into(), input: 100, output: 5 },
+            TurnDone { stop_reason: "end_turn".into(), input: 50, output: 7 },
         ] {
             chat.apply(event);
         }
         assert_eq!(chat.session.as_deref(), Some("s1"));
         assert!(!chat.busy);
-        assert_eq!(chat.usage.as_ref().map(|u| u.output), Some(12));
+        assert_eq!((chat.meta.input, chat.meta.output, chat.meta.context), (150, 12, 30_000));
         let shapes: Vec<String> = chat
             .messages
             .iter()
             .map(|m| match m {
                 Message::Agent(t) => format!("agent:{t}"),
-                Message::Tool { result, .. } => format!("tool:{result}"),
+                Message::Tool { kind, input, output, status, .. } => format!("{kind}:{input}:{output}:{status}"),
                 _ => "other".into(),
             })
             .collect();
-        assert_eq!(shapes, ["agent:Let me look.", "tool:3 files", "agent:Done."]);
+        assert_eq!(shapes, ["agent:Let me look.", "execute:ls:3 files:completed", "agent:Done."]);
     }
 
     #[test]
     fn permission_requests_wait_on_their_tool_card() {
-        use agent::Event::*;
         let mut chat = Chat::new(1);
-        chat.apply(ToolUse { id: "t1".into(), name: "Bash".into(), input_summary: "sudo -A ls".into() });
-        let ask = |id: &str| Permission {
-            request_id: format!("r-{id}"),
-            tool_use_id: id.into(),
-            tool: "Bash".into(),
-            summary: "x".into(),
-            input: serde_json::json!({}),
-        };
+        chat.busy = true;
+        chat.apply(Tool(agent::ToolCall { input: Some("sudo -A ls".into()), ..call("t1") }));
+        let ask = |id: &str| Permission { request: serde_json::json!(id), tool: call(id), choices: vec![] };
         chat.apply(ask("t1"));
         // A request for a tool call not seen yet gets a card of its own.
         chat.apply(ask("t2"));
         assert_eq!(chat.messages.len(), 2);
-        assert_eq!(chat.take_approval(0).map(|a| a.request_id).as_deref(), Some("r-t1"));
+        assert!(chat.waiting());
+        assert_eq!(chat.take_approval(0).map(|a| a.request), Some(serde_json::json!("t1")));
         assert!(chat.take_approval(0).is_none());
-        chat.apply(ToolResult { id: "t2".into(), summary: "denied".into(), is_error: true });
-        assert!(chat.take_approval(1).is_none());
+        chat.apply(TurnDone { stop_reason: "cancelled".into(), input: 0, output: 0 });
+        assert!(!chat.waiting());
+    }
+
+    #[test]
+    fn older_saves_still_load() {
+        let saved = r#"{"Tool":{"id":"t","name":"Bash","input":"ls","result":"3 files"}}"#;
+        let Message::Tool { title, output, .. } = serde_json::from_str(saved).unwrap() else { panic!() };
+        assert_eq!((title.as_ref(), output.as_ref()), ("Bash", "3 files"));
+    }
+
+    #[test]
+    fn diffs_show_the_changed_stretch() {
+        let diff = agent::Diff { path: "f".into(), old: "a\nb\nc\nd".into(), new: "a\nB\nc\nd".into() };
+        assert_eq!(
+            diff_lines(&diff),
+            [DiffLine::Same("a".into()), DiffLine::Removed("b".into()), DiffLine::Added("B".into()), DiffLine::Same("c".into())]
+        );
+        let new_file = agent::Diff { path: "f".into(), old: String::new(), new: "x\ny".into() };
+        assert_eq!(diff_lines(&new_file), [DiffLine::Added("x".into()), DiffLine::Added("y".into())]);
     }
 }

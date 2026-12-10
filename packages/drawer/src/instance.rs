@@ -14,16 +14,19 @@ pub enum Request {
     Toggle { push: bool },
     /// $mod+n: show the drawer, or start another chat in it.
     NewChat,
+    /// The bar's block, or a notification: show the chat that wants the user.
+    Attend,
 }
 
 impl Request {
-    const ALL: [Self; 3] = [Self::Toggle { push: false }, Self::Toggle { push: true }, Self::NewChat];
+    const ALL: [Self; 4] = [Self::Toggle { push: false }, Self::Toggle { push: true }, Self::NewChat, Self::Attend];
 
     fn name(self) -> &'static str {
         match self {
             Self::Toggle { push: false } => "toggle",
             Self::Toggle { push: true } => "toggle-push",
             Self::NewChat => "new-chat",
+            Self::Attend => "attend",
         }
     }
 

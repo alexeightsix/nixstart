@@ -5,21 +5,25 @@ mod button;
 mod composer;
 mod history;
 mod list;
+mod menu;
 mod message;
 mod resize_handle;
 mod slide;
 mod tabs;
 mod text_field;
+mod tool;
 
 pub use button::{chip, file_chip, icon_button, meter, segmented, thumbnail};
 pub use composer::Composer;
 pub use history::HistoryRow;
 pub use list::{empty_state, scroll_list};
-pub use message::{agent_text, copyable, error_text, thinking, tool_call, user_bubble};
+pub use menu::menu;
+pub use message::{agent_text, copyable, error_text, thinking, user_bubble};
 pub use resize_handle::{ResizeHandle, Resizing};
 pub use slide::slide_in_from_right;
 pub use tabs::{DraggedTab, OnDrop, Tab};
 pub use text_field::{Caret, TextField};
+pub use tool::{Change, ToolCard};
 
 use std::rc::Rc;
 

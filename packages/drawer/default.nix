@@ -23,6 +23,8 @@
   xclip,
   writeShellScript,
   zenity,
+  claude-agent-acp,
+  libnotify,
 }:
 let
   src = lib.fileset.toSource {
@@ -52,8 +54,7 @@ let
   };
 
   # Claude has no terminal to type a sudo password into, so it runs
-  # `sudo -A` (src/agent.rs tells it to) and sudo asks with this dialog,
-  # after the command was allowed in the drawer.
+  # `sudo -A` (src/agent.rs tells it to) and sudo asks with this dialog.
   askpass = writeShellScript "drawer-askpass" ''
     exec ${lib.getExe zenity} --password --title="sudo"
   '';
@@ -98,6 +99,9 @@ stdenvNoCC.mkDerivation {
           # clipboard it and pasted files go through.
           neovim-unwrapped
           xclip
+          # The agent: Claude Code over the Agent Client Protocol (src/agent.rs).
+          claude-agent-acp
+          libnotify # notify-send, when a chat wants the user while hidden
         ]
       }
   '';
