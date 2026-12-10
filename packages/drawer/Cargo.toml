@@ -1,0 +1,9 @@
+[package]
+name = "drawer"
+version = "0.1.0"
+edition = "2024"
+
+# The same dependency set as control-panel, so the GPUI build is shared
+# (packages/drawer/default.nix reuses its compiled deps).
+[dependencies]
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "x11"] }

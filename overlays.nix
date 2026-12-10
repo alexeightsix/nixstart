@@ -27,6 +27,10 @@ inputs: final: prev: {
     craneLib = inputs.crane.mkLib final;
   };
 
+  drawer = final.callPackage ./packages/drawer {
+    craneLib = inputs.crane.mkLib final;
+  };
+
   # Discord 1.0.171 dropped the legacy module updater, so it no longer looks in
   # the directory nixpkgs stages its modules into and dies at startup with
   # "Cannot find module 'discord_desktop_core'". These two build_info.json keys

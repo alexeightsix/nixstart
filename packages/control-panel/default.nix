@@ -209,7 +209,7 @@ stdenvNoCC.mkDerivation {
       ${lib.optionalString (wallpapers != null) "--set PANEL_WALLPAPER_THUMBS ${thumbs}"}
   '';
 
-  passthru = { inherit binary deps; };
+  passthru = { inherit binary deps cargoVendorDir; };
 
   meta = {
     description = "Control panel: audio devices, laptop screen, NixOS rebuild and disk encryption";

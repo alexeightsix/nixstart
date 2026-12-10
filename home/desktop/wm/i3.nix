@@ -119,6 +119,9 @@ let
   barOutputs = lib.concatMapStrings (o: "output ${o}\n    ") desktop.barOutputs;
 in
 {
+  # In the launcher too (AGENTS.md); $mod+a below is the usual way.
+  home.packages = [ pkgs.drawer ];
+
   xdg.configFile."i3/config".text = ''
     set $mod Mod4
 
@@ -245,7 +248,12 @@ in
     bindsym $mod+e layout toggle split
     bindsym $mod+Shift+space floating toggle
     bindsym $mod+space focus mode_toggle
-    bindsym $mod+a focus parent
+    # The drawer (packages/drawer): opens if closed, closes if open. With
+    # Shift it pushes the tiled windows left instead of floating over them;
+    # $mod+n opens it, or starts another chat in the open one.
+    bindsym $mod+a exec --no-startup-id ${lib.getExe pkgs.drawer}
+    bindsym $mod+Shift+a exec --no-startup-id ${lib.getExe pkgs.drawer} --push
+    bindsym $mod+n exec --no-startup-id ${lib.getExe pkgs.drawer} --new
 
     assign [class="[zZ]oom.*"] 7
     assign [class="^[Tt]elegram.*"] 7
@@ -267,6 +275,10 @@ in
     # layout. screenshotFocused passes -n so it should never appear; this is
     # the net under that, not the fix.
     for_window [class="(?i)flameshot"] floating enable
+
+    # The drawer: floating above everything, on every workspace. It sizes
+    # and places itself (packages/drawer/src/i3.rs).
+    for_window [class="^drawer$"] floating enable, sticky enable, border pixel 0
 
     ${builtins.readFile ./i3-colors.conf}
 
