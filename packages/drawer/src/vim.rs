@@ -29,6 +29,12 @@ pub struct Editor {
 }
 
 impl Editor {
+    /// Editing `text` from its end, in insert mode.
+    pub fn with_text(text: &str) -> Self {
+        let text: Vec<char> = text.chars().collect();
+        Self { cursor: text.len(), text, ..Self::default() }
+    }
+
     pub fn text(&self) -> String {
         self.text.iter().collect()
     }
@@ -286,6 +292,13 @@ mod tests {
         assert_eq!((e.text(), e.mode()), ("".into(), Mode::Insert));
         feed(&mut e, "xyz<escape>dd");
         assert_eq!((e.text(), e.mode()), ("".into(), Mode::Normal));
+    }
+
+    #[test]
+    fn with_text_edits_from_the_end() {
+        let mut e = Editor::with_text("Chat 1");
+        feed(&mut e, "<backspace>2");
+        assert_eq!(e.text(), "Chat 2");
     }
 
     #[test]

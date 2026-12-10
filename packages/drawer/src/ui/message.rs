@@ -1,37 +1,6 @@
-use gpui::{AnyElement, ScrollHandle, SharedString, div, prelude::*, relative, rgb};
+use gpui::{SharedString, div, prelude::*, relative, rgb};
 
 use crate::theme::*;
-
-/// A scrolling column of messages, or `empty` when there are none.
-pub fn message_list(
-    id: &'static str,
-    scroll: &ScrollHandle,
-    messages: Vec<AnyElement>,
-    empty: AnyElement,
-) -> impl IntoElement {
-    let list = div()
-        .id(id)
-        .flex_1()
-        .overflow_y_scroll()
-        .track_scroll(scroll)
-        .flex()
-        .flex_col()
-        .gap_4()
-        .p_5();
-    if messages.is_empty() { list.child(empty) } else { list.children(messages) }
-}
-
-/// Centred, quiet text for a list with nothing in it.
-pub fn empty_state(text: impl Into<SharedString>) -> impl IntoElement {
-    div()
-        .flex_1()
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_sm()
-        .text_color(rgb(MUTED))
-        .child(text.into())
-}
 
 /// The person's message: a bubble on the right.
 pub fn user_bubble(text: impl Into<SharedString>) -> impl IntoElement {

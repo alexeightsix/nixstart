@@ -3,17 +3,23 @@
 
 mod button;
 mod composer;
+mod history;
+mod list;
 mod message;
 mod resize_handle;
 mod slide;
 mod tabs;
+mod text_field;
 
 pub use button::{chip, icon_button};
-pub use composer::{Caret, Composer};
-pub use message::{agent_text, empty_state, message_list, tool_call, user_bubble};
+pub use composer::Composer;
+pub use history::HistoryRow;
+pub use list::{empty_state, scroll_list};
+pub use message::{agent_text, tool_call, user_bubble};
 pub use resize_handle::{ResizeHandle, Resizing};
 pub use slide::slide_in_from_right;
 pub use tabs::Tab;
+pub use text_field::{Caret, TextField};
 
 use gpui::{App, ClickEvent, Window};
 
