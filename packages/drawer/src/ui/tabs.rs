@@ -123,9 +123,11 @@ impl RenderOnce for Tab {
             .max_w(px(160.))
             .items_center()
             .gap_1()
+            // The height of a tab with its 18px button, with or without one.
+            .h(px(26.))
             .pl_3()
-            .pr_1()
-            .py_1()
+            .when(end.is_some(), |t| t.pr_1())
+            .when(end.is_none(), |t| t.pr_3())
             .rounded_full()
             .when(self.active, |t| t.bg(white(0x16)))
             .text_xs()
