@@ -1,37 +1,41 @@
--- Pinned to master.
+-- nvim-treesitter's `main` branch. `master` is archived and its query
+-- directives predate Neovim 0.12's match format, so on 0.13 they crash the
+-- highlighter ("attempt to call method 'range'"), e.g. on bash heredocs.
 --
--- nvim-treesitter's default branch is now `main`, a rewrite that deleted the
--- `nvim-treesitter.configs` module this config is written against — hence
---
---   Failed to run `config` for nvim-treesitter
---   module 'nvim-treesitter.configs' not found
---
--- on a fresh install, where lazy.nvim clones whatever upstream's default
--- branch happens to be. master is still maintained and still has the
--- ensure_installed / auto_install / highlight options below; `main` replaces
--- them with require('nvim-treesitter').install{} plus vim.treesitter.start()
--- in a FileType autocommand, which is a rewrite of this file rather than a
--- rename. Pinning is the smaller, reversible move.
+-- main only installs parsers and queries; highlighting is Neovim's own,
+-- started per buffer below. Parsers build with the tree-sitter CLI
+-- (home/dev/neovim.nix).
+local ensure_installed = {
+  'astro', 'bash', 'css', 'dockerfile', 'go', 'html', 'javascript', 'make',
+  'markdown', 'markdown_inline', 'nix', 'php', 'rust', 'sql', 'templ', 'toml',
+  'tsx', 'typescript', 'yaml',
+}
+
 return {
   "nvim-treesitter/nvim-treesitter",
-  branch = "master",
+  branch = "main",
+  lazy = false,
   build = ":TSUpdate",
   config = function()
-    require('nvim-treesitter.configs').setup({
-      ensure_installed = {
-        'astro',
-        'css',
-        'go',
-        'html',
-        'php',
-        'rust',
-        'tsx',
-        'typescript',
-      },
-      auto_install = true,
-      highlight = {
-        enable = true
-      }
+    local ts = require("nvim-treesitter")
+    ts.install(ensure_installed)
+
+    local available = {}
+    for _, lang in ipairs(ts.get_available()) do available[lang] = true end
+
+    vim.api.nvim_create_autocmd("FileType", {
+      group = vim.api.nvim_create_augroup("treesitter-start", { clear = true }),
+      callback = function(args)
+        local lang = vim.treesitter.language.get_lang(args.match)
+        if not lang then return end
+        if pcall(vim.treesitter.start, args.buf, lang) then return end
+        -- auto_install: fetch a known parser on first use, then start it.
+        if available[lang] then
+          ts.install(lang):await(function()
+            if vim.api.nvim_buf_is_valid(args.buf) then pcall(vim.treesitter.start, args.buf, lang) end
+          end)
+        end
+      end,
     })
-  end
+  end,
 }

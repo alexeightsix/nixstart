@@ -29,9 +29,11 @@ in
       [
         neovim
 
-        # treesitter compiles parsers on :TSUpdate, telescope/fd/rg back the
-        # pickers, and `make` is needed by a couple of plugins' build steps.
+        # treesitter compiles parsers on :TSUpdate (its main branch through
+        # the tree-sitter CLI), telescope/fd/rg back the pickers, and `make`
+        # is needed by a couple of plugins' build steps.
         gcc
+        tree-sitter
         gnumake
         cmake
         git
