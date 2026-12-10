@@ -43,6 +43,9 @@ pub struct Drawer {
     area: Rect,
     width: i32,
     push: bool,
+    visible: bool,
+    /// Times shown, so the slide-in plays again on each.
+    shown: usize,
     /// When the window last moved or resized, until checked against i3.
     moved_at: Option<Instant>,
     _moves: Subscription,
@@ -61,6 +64,8 @@ impl Drawer {
             area,
             width: opening_rect(area).w,
             push,
+            visible: true,
+            shown: 0,
             // Checked once mapped, which places it exactly.
             moved_at: Some(Instant::now()),
             _moves: moves,
@@ -71,7 +76,36 @@ impl Drawer {
         &self.focus
     }
 
-    pub fn new_chat(&mut self, cx: &mut Context<Self>) {
+    /// $mod+a: hide if shown, show if hidden.
+    pub fn toggle(&mut self, push: bool, cx: &mut Context<Self>) {
+        if self.visible { self.hide(cx) } else { self.show(push, cx) }
+    }
+
+    /// $mod+n: show the drawer, or start another chat if it is showing.
+    pub fn new_chat_or_show(&mut self, cx: &mut Context<Self>) {
+        if self.visible { self.new_chat(cx) } else { self.show(self.push, cx) }
+    }
+
+    /// Closing only hides: the chats are still there when it comes back.
+    pub fn hide(&mut self, cx: &mut Context<Self>) {
+        if self.visible {
+            i3::hide(self.push);
+            self.visible = false;
+            self.moved_at = None;
+            cx.notify();
+        }
+    }
+
+    fn show(&mut self, push: bool, cx: &mut Context<Self>) {
+        self.push = push;
+        i3::show();
+        i3::place(self.rect(), push);
+        self.visible = true;
+        self.shown += 1;
+        cx.notify();
+    }
+
+    fn new_chat(&mut self, cx: &mut Context<Self>) {
         self.made += 1;
         self.chats.push(Chat::new(self.made));
         self.active = self.chats.len() - 1;
@@ -109,7 +143,7 @@ impl Drawer {
     /// $mod+drag. Called on a timer.
     pub fn keep_in_place(&mut self, cx: &mut Context<Self>) {
         let Some(moved_at) = self.moved_at else { return };
-        if cx.has_active_drag() || moved_at.elapsed() < SETTLE {
+        if !self.visible || cx.has_active_drag() || moved_at.elapsed() < SETTLE {
             return;
         }
         match i3::drawer_rect() {
@@ -123,7 +157,10 @@ impl Drawer {
 
     fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
-        // Chords belong to i3 and the desktop, not the prompt.
+        if keys.modifiers.control && keys.key == "q" {
+            return self.hide(cx);
+        }
+        // Other chords belong to i3 and the desktop, not the prompt.
         if keys.modifiers.control || keys.modifiers.alt || keys.modifiers.platform {
             return;
         }
@@ -246,6 +283,6 @@ impl Render for Drawer {
             .overflow_hidden()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key(event, cx)))
-            .child(ui::slide_in_from_right("slide-in", panel))
+            .child(ui::slide_in_from_right(("slide-in", self.shown), panel))
     }
 }

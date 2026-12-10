@@ -10,7 +10,6 @@
   pkg-config,
   makeWrapper,
   makeDesktopItem,
-  writeShellApplication,
   i3,
   jq,
   fontconfig,
@@ -51,28 +50,10 @@ let
   desktopItem = makeDesktopItem {
     name = "drawer";
     desktopName = "Drawer";
-    comment = "Open or close the side drawer";
-    exec = "drawer-toggle";
+    comment = "Show or hide the side drawer";
+    exec = "drawer";
     icon = "view-right-pane";
     categories = [ "Utility" ];
-  };
-
-  # drawer-toggle [--new | --push]: the drawer handles open, close and new
-  # chat itself (src/instance.rs). This only takes away the gap --push adds,
-  # once the drawer exits, however it closes.
-  toggle = writeShellApplication {
-    name = "drawer-toggle";
-    runtimeInputs = [ i3 ];
-    text = ''
-      drawer=$1/bin/drawer
-      shift
-      case " $* " in
-        *" --push "*) ;;
-        *) exec "$drawer" "$@" ;;
-      esac
-      trap 'i3-msg -q "gaps right all set 0"' EXIT
-      "$drawer" "$@" || true
-    '';
   };
 in
 stdenvNoCC.mkDerivation {
@@ -103,14 +84,13 @@ stdenvNoCC.mkDerivation {
           coreutils
         ]
       }
-    makeWrapper ${lib.getExe toggle} $out/bin/drawer-toggle --add-flags $out
   '';
 
-  passthru = { inherit binary toggle; };
+  passthru = { inherit binary; };
 
   meta = {
     description = "Side drawer for the i3 desktop";
-    mainProgram = "drawer-toggle";
+    mainProgram = "drawer";
     platforms = lib.platforms.linux;
   };
 }

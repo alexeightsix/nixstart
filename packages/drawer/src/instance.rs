@@ -10,22 +10,25 @@ use std::{
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Request {
-    /// $mod+a: the open drawer closes.
-    Toggle,
-    /// $mod+n: the open drawer starts another chat.
+    /// $mod+a, or $mod+Shift+a with `push`: show or hide the drawer.
+    Toggle { push: bool },
+    /// $mod+n: show the drawer, or start another chat in it.
     NewChat,
 }
 
 impl Request {
+    const ALL: [Self; 3] = [Self::Toggle { push: false }, Self::Toggle { push: true }, Self::NewChat];
+
     fn name(self) -> &'static str {
         match self {
-            Self::Toggle => "toggle",
+            Self::Toggle { push: false } => "toggle",
+            Self::Toggle { push: true } => "toggle-push",
             Self::NewChat => "new-chat",
         }
     }
 
     fn parse(line: &str) -> Option<Self> {
-        [Self::Toggle, Self::NewChat].into_iter().find(|r| r.name() == line.trim())
+        Self::ALL.into_iter().find(|r| r.name() == line.trim())
     }
 }
 
@@ -68,7 +71,7 @@ mod tests {
 
     #[test]
     fn requests_round_trip_by_name() {
-        for request in [Request::Toggle, Request::NewChat] {
+        for request in Request::ALL {
             assert_eq!(Request::parse(&format!("{}\n", request.name())), Some(request));
         }
         assert_eq!(Request::parse("bogus"), None);

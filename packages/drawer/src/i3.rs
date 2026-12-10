@@ -38,7 +38,27 @@ pub fn place(rect: Rect, push: bool) {
     if push {
         command += &format!("; gaps right all set {}", rect.w);
     }
-    let _ = Command::new("i3-msg").args(["-q", &command]).status();
+    run(&command);
+}
+
+/// Takes the drawer off screen into i3's scratchpad. The window, and the
+/// chats in it, stay alive: GPUI ends the app when its last window closes.
+pub fn hide(push: bool) {
+    let mut command = r#"[class="^drawer$"] move scratchpad"#.to_string();
+    if push {
+        command += "; gaps right all set 0";
+    }
+    run(&command);
+}
+
+/// Brings the drawer back from the scratchpad, on every workspace again.
+/// `place` puts it in its strip.
+pub fn show() {
+    run(r#"[class="^drawer$"] scratchpad show, sticky enable"#);
+}
+
+fn run(command: &str) {
+    let _ = Command::new("i3-msg").args(["-q", command]).status();
 }
 
 fn rect(message: &str, filter: &str) -> Option<Rect> {
