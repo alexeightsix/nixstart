@@ -1,4 +1,6 @@
-use gpui::{Div, ElementId, SharedString, Stateful, div, prelude::*, px, rgb};
+use std::path::PathBuf;
+
+use gpui::{Div, ElementId, ObjectFit, Pixels, SharedString, Stateful, StyledImage, div, img, prelude::*, px, rgb};
 
 use crate::theme::*;
 
@@ -93,4 +95,53 @@ pub fn meter(fraction: f32, label: impl Into<SharedString>) -> Div {
                 .child(div().h_full().w(px(36. * fraction)).rounded_full().bg(rgb(color))),
         )
         .child(div().text_xs().text_color(rgb(MUTED)).child(label.into()))
+}
+
+/// An image file as a rounded square `size` across, cropped to fill it,
+/// with a remove button in its corner when `on_remove`.
+pub fn thumbnail(
+    id: impl Into<ElementId>,
+    path: PathBuf,
+    size: Pixels,
+    on_remove: Option<super::OnClick>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .relative()
+        .flex_none()
+        .size(size)
+        .rounded_lg()
+        .overflow_hidden()
+        .border_1()
+        .border_color(white(0x18))
+        .bg(white(0x0a))
+        .child(
+            img(path)
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                // A file that cannot be read shows the file glyph instead.
+                .with_fallback(|| {
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .font_family(MONO)
+                        .text_color(rgb(MUTED))
+                        .child("󰋩")
+                        .into_any_element()
+                }),
+        )
+        .when_some(on_remove, |thumb, on_remove| {
+            thumb.child(
+                div().absolute().top(px(3.)).right(px(3.)).child(
+                    icon_button("remove", "󰅖")
+                        .size(px(18.))
+                        .text_xs()
+                        .bg(glass())
+                        .text_color(rgb(TEXT))
+                        .on_click(move |_, window, cx| on_remove(window, cx)),
+                ),
+            )
+        })
 }

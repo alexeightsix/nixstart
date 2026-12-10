@@ -674,8 +674,8 @@ impl Drawer {
     fn composer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let chat = self.active_chat();
         let files = chat.files.iter().enumerate().map(|(i, path)| {
-            let remove = Self::on(cx, move |d, cx| d.remove_file(i, cx));
-            ui::file_chip(("file", i), chat::file_name(path), Some(remove)).into_any_element()
+            let remove = Some(Self::on(cx, move |d, cx| d.remove_file(i, cx)));
+            attachment(("file", i), path, px(56.), remove)
         });
         ui::Composer::new(
             text_field(&chat.prompt).placeholder("Ask anything…"),
@@ -754,9 +754,7 @@ fn message(index: usize, message: &Message) -> AnyElement {
             let files = files
                 .iter()
                 .enumerate()
-                .map(|(i, f)| {
-                    ui::file_chip(("sent", index * 1000 + i), chat::file_name(f), None).into_any_element()
-                })
+                .map(|(i, f)| attachment(("sent", index * 1000 + i), f, px(120.), None))
                 .collect();
             ui::user_bubble(text.clone(), files).into_any_element()
         }
@@ -765,6 +763,21 @@ fn message(index: usize, message: &Message) -> AnyElement {
             ui::tool_call(name.clone(), input.clone(), result.clone()).into_any_element()
         }
         Message::Error(text) => ui::error_text(text.clone()).into_any_element(),
+    }
+}
+
+/// A file going with a message: a thumbnail `size` across for an image,
+/// a chip with its name for anything else.
+fn attachment(
+    id: impl Into<gpui::ElementId>,
+    path: &std::path::Path,
+    size: gpui::Pixels,
+    on_remove: Option<ui::OnClick>,
+) -> AnyElement {
+    if chat::is_image(path) {
+        ui::thumbnail(id, path.to_path_buf(), size, on_remove).into_any_element()
+    } else {
+        ui::file_chip(id, chat::file_name(path), on_remove).into_any_element()
     }
 }
 

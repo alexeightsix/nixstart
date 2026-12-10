@@ -178,6 +178,12 @@ impl Chat {
     }
 }
 
+/// Images get a thumbnail rather than a file chip.
+pub fn is_image(path: &std::path::Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp")
+}
+
 pub fn file_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
@@ -194,6 +200,12 @@ mod tests {
         assert_eq!(chat.title, "Why is the fan loud");
         chat.send("later".into());
         assert_eq!(chat.title, "Why is the fan loud");
+    }
+
+    #[test]
+    fn images_are_told_by_extension() {
+        assert!(is_image(std::path::Path::new("/tmp/Shot.PNG")));
+        assert!(!is_image(std::path::Path::new("/tmp/song.mp3")));
     }
 
     #[test]
