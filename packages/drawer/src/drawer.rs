@@ -509,6 +509,13 @@ impl Drawer {
             let step = percent_of(self.area, STEP_PERCENT);
             match key.key.as_str() {
                 "q" => return self.hide(cx),
+                // Like a browser tab; a pinned one stays, as it has no close button.
+                "w" => {
+                    if !self.active_chat().pinned {
+                        self.close(self.active, cx);
+                    }
+                    return;
+                }
                 // The left edge moves the way the arrow points.
                 "left" => return self.resize(self.width + step, cx),
                 "right" => return self.resize(self.width - step, cx),
