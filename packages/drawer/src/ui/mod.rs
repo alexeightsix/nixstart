@@ -11,17 +11,20 @@ mod slide;
 mod tabs;
 mod text_field;
 
-pub use button::{chip, icon_button};
+pub use button::{chip, file_chip, icon_button, segmented};
 pub use composer::Composer;
 pub use history::HistoryRow;
 pub use list::{empty_state, scroll_list};
-pub use message::{agent_text, tool_call, user_bubble};
+pub use message::{agent_text, copyable, tool_call, user_bubble};
 pub use resize_handle::{ResizeHandle, Resizing};
 pub use slide::slide_in_from_right;
-pub use tabs::Tab;
+pub use tabs::{DraggedTab, OnDrop, Tab};
 pub use text_field::{Caret, TextField};
 
-use gpui::{App, ClickEvent, Window};
+use std::rc::Rc;
 
-/// A click callback, as components store them.
-pub type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+use gpui::{App, Window};
+
+/// What a component calls when clicked. Shared, so one handler can serve
+/// two triggers (a tab's pin button and its right click).
+pub type OnClick = Rc<dyn Fn(&mut Window, &mut App) + 'static>;

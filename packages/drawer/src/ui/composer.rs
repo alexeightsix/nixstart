@@ -3,12 +3,13 @@ use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px, rgb};
 use super::{OnClick, TextField};
 use crate::theme::*;
 
-/// The message box: a text field, a status label, tool buttons on the left
-/// and a send button on the right, lit while `ready`.
+/// The message box: attached files, a text field, tool buttons on the left,
+/// a status label and a send button on the right, lit while `ready`.
 #[derive(IntoElement)]
 pub struct Composer {
     field: TextField,
     ready: bool,
+    files: Vec<AnyElement>,
     status: SharedString,
     tools: Vec<AnyElement>,
     on_send: Option<OnClick>,
@@ -16,7 +17,19 @@ pub struct Composer {
 
 impl Composer {
     pub fn new(field: TextField, ready: bool) -> Self {
-        Self { field, ready, status: SharedString::default(), tools: Vec::new(), on_send: None }
+        Self {
+            field,
+            ready,
+            files: Vec::new(),
+            status: SharedString::default(),
+            tools: Vec::new(),
+            on_send: None,
+        }
+    }
+
+    pub fn files(mut self, files: Vec<AnyElement>) -> Self {
+        self.files = files;
+        self
     }
 
     pub fn status(mut self, text: impl Into<SharedString>) -> Self {
@@ -39,36 +52,38 @@ impl RenderOnce for Composer {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let send = div()
             .id("send")
-            .size(px(28.))
+            .size(px(26.))
             .rounded_full()
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgb(if self.ready { IRIS } else { OVERLAY }))
+            .font_family(MONO)
+            .bg(if self.ready { rgb(IRIS).into() } else { white(0x12) })
             .text_color(rgb(if self.ready { BASE } else { MUTED }))
             .when(self.ready, |s| s.cursor_pointer())
-            .when_some(self.on_send, |s, on_send| s.on_click(on_send))
+            .when_some(self.on_send, |s, on_send| s.on_click(move |_, window, cx| on_send(window, cx)))
             .child("󰁝");
 
-        div().px_4().pb_4().pt_2().child(
+        div().px_3().pb_3().pt_1().child(
             div()
                 .flex()
                 .flex_col()
                 .gap_2()
                 .p_3()
-                .rounded_lg()
+                .rounded_2xl()
                 .border_1()
-                .border_color(rgb(HIGHLIGHT))
-                .bg(rgb(BASE))
-                .child(div().min_h(px(40.)).text_sm().child(self.field))
+                .border_color(white(0x14))
+                .bg(white(0x0a))
+                .when(!self.files.is_empty(), |d| d.child(div().flex().flex_wrap().gap_1().children(self.files)))
+                .child(div().min_h(px(40.)).font_family(MONO).text_sm().child(self.field))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap_1()
                         .children(self.tools)
                         .child(div().flex_1())
-                        .child(div().text_xs().text_color(rgb(MUTED)).child(self.status))
+                        .child(div().font_family(MONO).text_xs().text_color(rgb(MUTED)).mr_1().child(self.status))
                         .child(send),
                 ),
         )

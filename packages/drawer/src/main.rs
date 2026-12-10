@@ -1,5 +1,6 @@
 //! The drawer: an agent chat in a strip along the right edge of the screen.
-//! UI only for now; nothing is sent to an agent.
+//! UI only for now; nothing is sent to an agent. The prompt is a real
+//! Neovim (nvim.rs); chats are kept across restarts (store.rs).
 //!
 //!   drawer           show, or hide the shown one ($mod+a)
 //!   drawer --new     show, or start another chat in the shown one ($mod+n)
@@ -10,12 +11,14 @@
 //! i3.rs places it.
 
 mod chat;
+mod clipboard;
 mod drawer;
 mod i3;
 mod instance;
+mod nvim;
+mod store;
 mod theme;
 mod ui;
-mod vim;
 
 use std::time::Duration;
 
@@ -88,7 +91,11 @@ fn main() {
                         }
                     };
                 }
-                if window.update(cx, |d, _, cx| d.keep_in_place(cx)).is_err() {
+                let checked = window.update(cx, |d, _, cx| {
+                    d.keep_in_place(cx);
+                    d.save_when_settled();
+                });
+                if checked.is_err() {
                     break;
                 }
             }

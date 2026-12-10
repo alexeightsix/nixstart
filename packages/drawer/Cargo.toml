@@ -7,3 +7,6 @@ edition = "2024"
 # (packages/drawer/default.nix reuses its compiled deps).
 [dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "x11"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smol = "2"

@@ -1,18 +1,53 @@
-use gpui::{AnyElement, App, ElementId, Window, div, prelude::*, px, rgb};
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, Context, ElementId, MouseButton, SharedString, Window, div, prelude::*, px, rgb,
+};
 
 use super::{OnClick, icon_button};
 use crate::theme::*;
 
-/// One tab: a label (a title, or a text field while renaming) and, when
-/// closable, a close button. A double click asks to rename it.
+/// A tab being dragged: the caller's key for it, and its title for the
+/// preview under the pointer.
+#[derive(Clone)]
+pub struct DraggedTab {
+    pub key: usize,
+    pub title: SharedString,
+}
+
+impl Render for DraggedTab {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_3()
+            .py_1()
+            .rounded_full()
+            .bg(glass())
+            .border_1()
+            .border_color(white(0x24))
+            .font_family(FONT)
+            .text_xs()
+            .text_color(rgb(TEXT))
+            .child(self.title.clone())
+    }
+}
+
+/// What a tab calls when another is dropped on it, with that tab's key.
+pub type OnDrop = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// One tab: a label (a title, or a text field while renaming) and a close
+/// button, or a pin while pinned. A double click asks to rename it and a
+/// right click to pin or unpin it.
 #[derive(IntoElement)]
 pub struct Tab {
     id: ElementId,
     label: AnyElement,
     active: bool,
+    pinned: bool,
     on_select: Option<OnClick>,
     on_rename: Option<OnClick>,
     on_close: Option<OnClick>,
+    on_pin: Option<OnClick>,
+    drag: Option<(DraggedTab, OnDrop)>,
 }
 
 impl Tab {
@@ -21,10 +56,25 @@ impl Tab {
             id: id.into(),
             label: label.into_any_element(),
             active,
+            pinned: false,
             on_select: None,
             on_rename: None,
             on_close: None,
+            on_pin: None,
+            drag: None,
         }
+    }
+
+    /// Lets the tab be dragged as `dragged`, and calls `on_drop` when
+    /// another tab is dropped on this one.
+    pub fn draggable(mut self, dragged: DraggedTab, on_drop: OnDrop) -> Self {
+        self.drag = Some((dragged, on_drop));
+        self
+    }
+
+    pub fn pinned(mut self, pinned: bool) -> Self {
+        self.pinned = pinned;
+        self
     }
 
     pub fn on_select(mut self, handler: OnClick) -> Self {
@@ -41,22 +91,31 @@ impl Tab {
         self.on_close = Some(handler);
         self
     }
+
+    /// Pins or unpins.
+    pub fn on_pin(mut self, handler: OnClick) -> Self {
+        self.on_pin = Some(handler);
+        self
+    }
 }
 
 impl RenderOnce for Tab {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let (bg, fg) = if self.active { (OVERLAY, TEXT) } else { (SURFACE, MUTED) };
-        let close = self.on_close.map(|on_close| {
-            icon_button("close", "󰅖")
-                .size_5()
+        // A pinned tab has no close button: its pin unpins it instead.
+        let (glyph, on_end) =
+            if self.pinned { ("󰐃", self.on_pin.clone()) } else { ("󰅖", self.on_close) };
+        let end = on_end.map(|handler| {
+            icon_button("end", glyph)
+                .size(px(18.))
                 .text_xs()
+                .when(self.pinned, |b| b.text_color(rgb(IRIS)))
                 // The tab under it would otherwise take the click as a select.
-                .on_click(move |e, window, cx| {
+                .on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    on_close(e, window, cx);
+                    handler(window, cx);
                 })
         });
-        let (on_select, on_rename) = (self.on_select, self.on_rename);
+        let (on_select, on_rename, on_pin) = (self.on_select, self.on_rename, self.on_pin);
         div()
             .id(self.id)
             .flex()
@@ -67,19 +126,27 @@ impl RenderOnce for Tab {
             .pl_3()
             .pr_1()
             .py_1()
-            .rounded_md()
-            .bg(rgb(bg))
+            .rounded_full()
+            .when(self.active, |t| t.bg(white(0x16)))
             .text_xs()
-            .text_color(rgb(fg))
+            .text_color(rgb(if self.active { TEXT } else { SUBTLE }))
             .cursor_pointer()
             .hover(|s| s.text_color(rgb(TEXT)))
             .on_click(move |e, window, cx| {
                 let handler = if e.click_count() >= 2 { &on_rename } else { &on_select };
                 if let Some(handler) = handler {
-                    handler(e, window, cx);
+                    handler(window, cx);
                 }
             })
+            .when_some(on_pin, |t, on_pin| {
+                t.on_mouse_down(MouseButton::Right, move |_, window, cx| on_pin(window, cx))
+            })
+            .when_some(self.drag, |t, (dragged, on_drop)| {
+                t.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                    .drag_over::<DraggedTab>(|s, _, _, _| s.bg(iris(0x33)))
+                    .on_drop(move |dragged: &DraggedTab, window, cx| on_drop(dragged.key, window, cx))
+            })
             .child(div().truncate().child(self.label))
-            .children(close)
+            .children(end)
     }
 }

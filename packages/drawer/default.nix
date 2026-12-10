@@ -1,6 +1,6 @@
 # The drawer: a GPUI panel on the right quarter of the screen ($mod+a).
 #
-# Same dependencies as control-panel, so it takes control-panel's vendored
+# Its crates all come from control-panel's lock, so it takes control-panel's vendored
 # crates and compiled GPUI rather than building ~700 crates a second time.
 {
   lib,
@@ -19,6 +19,8 @@
   libxcb,
   vulkan-loader,
   coreutils,
+  neovim-unwrapped,
+  xclip,
 }:
 let
   src = lib.fileset.toSource {
@@ -82,6 +84,10 @@ stdenvNoCC.mkDerivation {
           i3
           jq
           coreutils
+          # The prompt's editor, run with --clean (src/nvim.rs), and the
+          # clipboard it and pasted files go through.
+          neovim-unwrapped
+          xclip
         ]
       }
   '';
