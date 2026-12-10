@@ -34,7 +34,7 @@
 
   services.libinput.enable = true;
 
-  # The desktop portal. Without it `flameshot gui` (Ctrl+; in desktop/i3.nix)
+  # The desktop portal. Without it `flameshot gui` (Ctrl+; in home/desktop/wm/i3.nix)
   # exits with "Could not locate the `org.freedesktop.portal.Desktop` service".
   xdg.portal = {
     enable = true;

@@ -169,26 +169,6 @@ in
         '';
       };
 
-      monitors = mkOption {
-        type = types.lines;
-        default = "";
-        example = "xrandr --output HDMI-2 --mode 1920x1080 --pos 0x0 --rotate normal";
-        description = ''
-          Fixed xrandr layout, run at i3 start. Leave empty when `dock` or
-          `autorandr` manages the layout.
-        '';
-      };
-
-      autorandr = mkOption {
-        type = types.bool;
-        default = false;
-        description = ''
-          Apply a saved autorandr profile on login and on hotplug. Save one
-          with `autorandr --save docked`; with none saved this does nothing,
-          which is why `dock` exists.
-        '';
-      };
-
       dock = {
         enable = mkOption {
           type = types.bool;
@@ -197,8 +177,7 @@ in
             Follow the external monitor: when one is connected, use it and
             switch the internal panel off; when the last one is unplugged,
             switch the panel back on. Applied at login and on every hotplug.
-            Unlike autorandr it needs no saved profile, so it works on a
-            monitor it has never seen; a saved autorandr profile still wins.
+            It needs no saved profile, so it works on a monitor it has never seen.
           '';
         };
 

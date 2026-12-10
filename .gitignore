@@ -5,3 +5,11 @@ secrets/*.dec.yaml
 # nix
 result
 result-*
+
+# apply.sh stages untracked files so the flake sees them, and a flake's
+# source is copied into the world-readable store. Keep secrets out of it.
+.env
+.env.*
+*.key
+*.pem
+.direnv/

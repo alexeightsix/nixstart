@@ -10,8 +10,7 @@
     powerOnBoot = true;
   };
 
-  # i3config kills blueman-applet and nm-applet at startup, so the applets
-  # are deliberately not autostarted here — only the tools are installed.
+  # Tools only; the applets are not autostarted.
   environment.systemPackages = with pkgs; [
     blueman
     bluez-tools

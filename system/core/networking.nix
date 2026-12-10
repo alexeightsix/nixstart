@@ -53,6 +53,5 @@
   environment.systemPackages = with pkgs; [
     nmap
     inetutils # `telnet`
-    rclone
   ];
 }

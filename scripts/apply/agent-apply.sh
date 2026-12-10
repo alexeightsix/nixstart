@@ -34,7 +34,7 @@ esac
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SESSION="agent-apply"
-RUNDIR="${XDG_RUNTIME_DIR:-/tmp}/agent-apply"
+RUNDIR="${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}/agent-apply"
 LOG="$RUNDIR/log"
 RC="$RUNDIR/rc"
 

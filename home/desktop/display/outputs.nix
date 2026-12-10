@@ -43,6 +43,5 @@ in
     QT_AUTO_SCREEN_SCALE_FACTOR = "1";
   };
 
-  services.autorandr.enable = desktop.autorandr;
-  home.packages = lib.optional desktop.autorandr pkgs.autorandr ++ [ pkgs.arandr ];
+  home.packages = [ pkgs.arandr ];
 }

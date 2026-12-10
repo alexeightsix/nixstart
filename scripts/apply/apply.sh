@@ -42,22 +42,11 @@ if [ -n "$(git status --porcelain --untracked-files=all | grep '^??' || true)" ]
     git add -A
 fi
 
-# --- the lockfile ----------------------------------------------------------
-# Only inputs that are missing entirely; this never silently moves the others.
-for input in $(grep -oE '^\s{4}[a-z][a-z-]+ = \{' flake.nix | tr -d ' ={' || true); do
-    if ! grep -q "\"$input\": {" flake.lock; then
-        step "adding missing flake input: $input"
-        nix flake update "$input"
-        git add flake.lock
-    fi
-done
-
 # --- build -----------------------------------------------------------------
 # Separately from activating, so a build error costs nothing and never leaves a
 # half-applied system.
 step "building"
-nix build --no-link ".#nixosConfigurations.laptop.config.system.build.toplevel"
-built="$(nix path-info ".#nixosConfigurations.laptop.config.system.build.toplevel")"
+built="$(nix build --no-link --print-out-paths ".#nixosConfigurations.laptop.config.system.build.toplevel")"
 echo "    $built"
 
 if [ "$built" = "$(readlink -f /run/current-system)" ]; then
@@ -67,13 +56,8 @@ fi
 
 # --- what changed ----------------------------------------------------------
 # Package versions added, removed and upgraded against the running system.
-# Through nix run the first time, before nvd itself is installed.
 step "changes"
-if command -v nvd >/dev/null; then
-    nvd diff /run/current-system "$built"
-else
-    nix run nixpkgs#nvd -- diff /run/current-system "$built"
-fi
+nvd diff /run/current-system "$built"
 
 # --- apply -----------------------------------------------------------------
 step "applying ($MODE)"

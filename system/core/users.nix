@@ -92,14 +92,13 @@ in
         "wheel"
         "networkmanager"
         "video"
-        "input"
       ]
       ++ cfg.user.extraGroups;
     };
 
-    security.sudo.wheelNeedsPassword = true;
+    security.sudo.execWheelOnly = true;
 
-    # Except for the rebuild itself.
+    # No sudo password for the rebuild itself.
     #
     # A coding agent has no terminal to type a sudo password into, so without
     # this it cannot apply what it edits. This is effectively root (the flake

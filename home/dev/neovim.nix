@@ -42,7 +42,6 @@ in
 
         # Providers.
         neovim-node-client
-        python3Packages.pynvim
       ]
       # Language servers, matched to lua/config/lsp.lua's two lists. Mason
       # still works too; see system/nix/nix-ld.nix.

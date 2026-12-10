@@ -5,7 +5,8 @@
 #   install.sh <device> [options]
 #   install.sh /dev/nvme0n1 --luks --swap 40G
 #
-#   --luks          encrypt everything but the ESP (asks for a passphrase)
+#   --luks          encrypt the btrfs partition (asks for a passphrase); the
+#                   ESP and swap stay plain, so hibernate writes RAM in clear
 #   --swap SIZE     swap partition; size it >= RAM if you want hibernate
 #   --keep-home     do not format; reuse the existing @home subvolume
 #   --dry-run       print the plan and stop
@@ -43,6 +44,8 @@ done
 [ -n "$DEVICE" ] || { awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$0"; exit 2; }
 [ -b "$DEVICE" ] || die "$DEVICE is not a block device"
 [ "$(id -u)" = 0 ] || die "run as root"
+# --luks formats the partition that holds @home before --keep-home could reuse it.
+[ $LUKS -eq 1 ] && [ $KEEP_HOME -eq 1 ] && die "--keep-home cannot be combined with --luks"
 
 # --- refuse the disk we are running from ----------------------------------
 for mount in / /nix /boot; do

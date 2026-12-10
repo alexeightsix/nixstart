@@ -14,11 +14,6 @@ let
   cfg = config.nixstart.home;
   desktop = cfg.desktop;
 
-  # desktop.monitors, run at i3 start; empty while `dock` handles the layout.
-  monitorScript = pkgs.writeShellScript "monitors" ''
-    ${desktop.monitors}
-  '';
-
   statusCommand = "${lib.getExe pkgs.i3status-rust} ${
     config.xdg.configFile."i3status-rust/config.toml".source
   }";
@@ -295,7 +290,6 @@ in
     # login" is off there. From PATH: home.packages carries it with its settings.
     # `exec` rather than `exec_always`, so a reload does not open a second.
     exec --no-startup-id control-panel --login
-    exec --no-startup-id ${monitorScript}
 
     # Obsidian, always open on $mod+6 — the assign below puts it there.
     exec --no-startup-id ${lib.getExe pkgs.obsidian}
@@ -306,14 +300,10 @@ in
     exec --no-startup-id ${lib.getExe pkgs.google-chrome}
     exec --no-startup-id ${lib.getExe config.programs.ghostty.package} --class=com.mitchellh.ghostty.login
 
-    # vicinae is a systemd user unit now (modules/nixos/desktop/i3.nix), not
-    # a `systemctl --user start` from the window manager.
-
-    set $refresh_i3status killall -SIGUSR1 i3status
-    bindsym XF86AudioRaiseVolume exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ +10% && $refresh_i3status
-    bindsym XF86AudioLowerVolume exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ -10% && $refresh_i3status
-    bindsym XF86AudioMute exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-mute @DEFAULT_SINK@ toggle && $refresh_i3status
-    bindsym XF86AudioMicMute exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-source-mute @DEFAULT_SOURCE@ toggle && $refresh_i3status
+    bindsym XF86AudioRaiseVolume exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ +10%
+    bindsym XF86AudioLowerVolume exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ -10%
+    bindsym XF86AudioMute exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-mute @DEFAULT_SINK@ toggle
+    bindsym XF86AudioMicMute exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-source-mute @DEFAULT_SOURCE@ toggle
 
     bindsym $mod+Return exec --no-startup-id ${lib.getExe herdrOpen}
     bindsym $mod+q kill

@@ -21,7 +21,9 @@ let
       typescript
     ]
     ++ lib.optionals (has "python") [
-      python3
+      # pynvim inside the interpreter: as a separate package it is not importable,
+      # and Neovim's Python provider needs it.
+      (python3.withPackages (p: [ p.pynvim ]))
       uv
     ]
     ++ lib.optionals (has "lua") [

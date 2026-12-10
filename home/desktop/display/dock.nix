@@ -1,9 +1,7 @@
 # Follow the external monitor.
 #
-# autorandr with no saved profiles does nothing, and home-manager's unit only
-# runs at login (its hotplug udev rule is not installed). This applies a rule
-# about kinds of output instead, so it works on a display this machine has
-# never seen. autorandr still runs first at login, so a saved profile wins.
+# Applies a rule about kinds of output rather than saved profiles, so it works
+# on a display this machine has never seen.
 {
   config,
   lib,
@@ -225,8 +223,7 @@ in
   config = lib.mkIf dock.enable {
     home.packages = [ script ];
 
-    # Applied once when the session comes up. After autorandr, so that a saved
-    # profile is the starting point and this only has to correct it.
+    # Applied once when the session comes up.
     systemd.user.services.display-dock = {
       Unit = {
         Description =
@@ -235,10 +232,7 @@ in
           else
             "Use the external monitor and switch the built-in panel off";
         PartOf = [ "graphical-session.target" ];
-        After = [
-          "graphical-session.target"
-          "autorandr.service"
-        ];
+        After = [ "graphical-session.target" ];
       };
       Service = {
         Type = "oneshot";

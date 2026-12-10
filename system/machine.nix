@@ -22,10 +22,6 @@
 
       # The temperature's colours are per wallpaper, in wallpapers/colors.json.
 
-      # No fixed xrandr line: this machine gets docked and undocked, so the
-      # layout follows what is actually plugged in.
-      autorandr = true;
-
       # One keypress moves both screens. $mod+1 puts the monitor on workspace
       # 1 and the panel on its half of the pair, which the bar renders as 1
       # too — rather than i3's default, where $mod+1 jumps focus to whichever
@@ -39,9 +35,7 @@
       # cost: nothing on the panel says which workspace it is showing.
       barOutputs = [ "primary" ];
 
-      # autorandr alone is not enough: with no saved profiles it matches
-      # nothing, and home-manager's unit only fires at login. See
-      # home/desktop/display/dock.nix.
+      # The layout follows what is plugged in; see home/desktop/display/dock.nix.
       dock = {
         enable = true;
         internal = "eDP-1"; # `xrandr --query` on this machine

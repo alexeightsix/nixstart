@@ -1,10 +1,5 @@
 # Nix itself.
-{
-  pkgs,
-  inputs,
-  config,
-  ...
-}:
+{ pkgs, ... }:
 {
   nix = {
     settings = {
@@ -12,11 +7,6 @@
         "nix-command"
         "flakes"
       ];
-      trusted-users = [
-        "root"
-        config.nixstart.system.user.name
-      ];
-      auto-optimise-store = true;
       warn-dirty = false;
 
       # Ghostty is tracked from main (see flake.nix), which is a from-source Zig
@@ -55,11 +45,6 @@
       automatic = true;
       dates = [ "weekly" ];
     };
-
-    # `nix shell nixpkgs#foo` resolves against the same nixpkgs the system was
-    # built from, rather than a channel that drifts behind it.
-    registry.nixpkgs.flake = inputs.nixpkgs;
-    nixPath = [ "nixpkgs=${inputs.nixpkgs}" ];
   };
 
   system.stateVersion = "25.05";
@@ -82,9 +67,9 @@
   };
 
   boot.tmp.cleanOnBoot = true;
+  boot.kernel.sysctl."kernel.dmesg_restrict" = 1;
 
   environment.systemPackages = with pkgs; [
-    nix-index
     nixd
     nixfmt
     nvd # package diff between generations; scripts/apply/apply.sh runs it

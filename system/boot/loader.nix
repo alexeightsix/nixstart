@@ -15,6 +15,9 @@
       # rollback-able with `nixos-rebuild switch --rollback`, it just is not
       # offered at boot.
       configurationLimit = 3;
+
+      # Otherwise `init=/bin/sh` at the boot menu is a root shell.
+      editor = false;
     };
     efi.canTouchEfiVariables = true;
   };

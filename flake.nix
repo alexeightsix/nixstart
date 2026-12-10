@@ -26,39 +26,15 @@
       flake = false;
     };
 
-    # Pi. Not in nixpkgs, and its published npm tarball ships no lockfile,
-    # which is what blocks a plain buildNpmPackage — earendil-works/pi#701.
-    # This flake builds it from the tagged GitHub source with a generated
-    # lockfile, autoPatchelfs the native addons and restores the provider
-    # model data that is excluded from git, so the work is taken from there
-    # rather than repeated here.
-    #
-    # Only the package is used, never the overlay: the overlay also replaces
-    # claude-code, which comes from nixpkgs in home/dev/agents.nix and is
-    # fine as it is.
-    #
-    # Deliberately no `inputs.nixpkgs.follows`. The derivation pins an
-    # npmDepsHash computed against its own nixpkgs, and that hash does not
-    # survive being rebuilt with a different npm.
+    # Pi: not in nixpkgs, and its npm tarball has no lockfile; this flake
+    # builds it from source. Only its pi package is used, not the overlay.
+    # No nixpkgs follows: its npmDepsHash is tied to its own nixpkgs.
     coding-agents.url = "github:kissgyorgy/coding-agents";
 
-    # Ghostty from main rather than the tagged release. nixpkgs is not behind
-    # here — it carries 1.3.1, which is the newest tag — so this is a choice to
-    # track the development branch, not a workaround.
-    #
-    # Deliberately no `inputs.nixpkgs.follows`. Ghostty's flake pins
-    # nixpkgs-unstable on purpose, for the Zig 0.16, GTK 4.22 and fontconfig
-    # 2.18 its package.nix needs, and says so in its own comment. Following
-    # ours would build it against a nixpkgs it is not tested against.
-    #
-    # The matching binary cache is in system/nix/settings.nix: ghostty's flake
-    # declares it in nixConfig, but a dependency's nixConfig has no effect on
-    # the flake consuming it, so it has to be repeated there or every bump
-    # compiles Zig and GTK from source.
-    # Pinned to an explicit main commit rather than the branch. A branch input
-    # is pinned in flake.lock anyway; naming the revision here makes the
-    # version visible in the file and means `nix flake update` cannot move it
-    # on its own — bumping ghostty is an edit to this line.
+    # Ghostty from a pinned main commit; bump it by editing this line. No
+    # nixpkgs follows: upstream pins the Zig/GTK it is tested against. Its
+    # binary cache is repeated in system/nix/settings.nix, because a
+    # dependency's nixConfig does not apply to this flake.
     ghostty.url = "github:ghostty-org/ghostty/ca91d0a24e67b3eecdb23c943227cd2b3908747b";
 
     # witr — "why is this running?": traces a process, port, container or file
@@ -128,27 +104,9 @@
           config = {
             allowUnfreePredicate = import ./lib/unfree.nix lib;
 
-            # A second gate in front of the Android SDK, and naming a package
-            # in lib/unfree.nix does not open it: androidenv reads this
-            # attribute directly and every one of its derivations refuses to
-            # build while it is false. It stands for having read Google's SDK
-            # terms, so it is a statement about a licence rather than a build
-            # flag — which is why it is here beside the allowlist and not in
-            # packages/android-sdk.
+            # androidenv reads this directly; lib/unfree.nix alone does not
+            # open it. Set here, beside the allowlist, as acceptance of the SDK terms.
             android_sdk.accept_license = true;
-
-            # beekeeper-studio 6.1.4 bundles Electron 39.8.10, EOL since March
-            # 2026 and carrying known CVEs; nixpkgs marked it insecure in the
-            # 2026-09-05 bump. It is a database client pointed at hosts this
-            # machine already holds credentials for, so the realistic exposure
-            # is content rendered inside it, not the network. Kept rather than
-            # dropped, with the risk stated. Remove this once nixpkgs ships a
-            # build on a supported Electron.
-            #
-            # It has to live here and not in a module: `nixpkgs.pkgs` is set
-            # from pkgsFor, which makes the module-level `nixpkgs.config`
-            # options inert.
-            permittedInsecurePackages = [ "beekeeper-studio-6.1.4" ];
           };
         };
 
@@ -184,21 +142,6 @@
         inherit laptop;
       };
 
-      packages = forAllSystems (
-        system:
-        let
-          pkgs = pkgsFor system;
-        in
-        {
-          inherit (pkgs)
-            dracula-zsh-theme
-            weather-wallpaper
-            glow-rose-pine
-            witr
-            ;
-        }
-      );
-
       formatter = forAllSystems (system: (pkgsFor system).nixfmt);
 
       devShells = forAllSystems (
@@ -207,14 +150,8 @@
           pkgs = pkgsFor system;
         in
         {
-          # Working on this repository itself.
-          #
-          # Not `with pkgs; [ ... home-manager ... ]`: `with` binds looser than
-          # the `outputs = inputs@{ self, nixpkgs, home-manager, ... }` argument
-          # above, so a bare `home-manager` here resolves to the flake input —
-          # an attrset, not a derivation — and the shell fails to build with
-          # "Dependency is not of a valid type". Qualified, so it is the
-          # package.
+          # Working on this repository itself. `pkgs.home-manager` is
+          # qualified: a bare `home-manager` would be the flake input.
           nix = pkgs.mkShellNoCC {
             packages = [
               pkgs.nixd
