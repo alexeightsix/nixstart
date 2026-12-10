@@ -40,6 +40,26 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, selected: 
         .child(label.into())
 }
 
+/// A chip with an icon in front of its label.
+pub fn icon_chip(id: impl Into<ElementId>, icon: &'static str, label: impl Into<SharedString>, selected: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_1()
+        .rounded_full()
+        .when(selected, |s| s.bg(white(0x1c)))
+        .text_xs()
+        .text_color(rgb(if selected { TEXT } else { MUTED }))
+        .cursor_pointer()
+        .hover(|s| s.text_color(rgb(TEXT)))
+        .child(div().font_family(MONO).child(icon))
+        .child(label.into())
+}
+
 /// Chips side by side in one rounded track, like a segmented control.
 pub fn segmented(chips: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     div().flex().flex_none().p_0p5().gap_0p5().rounded_full().bg(white(0x0a)).children(chips)

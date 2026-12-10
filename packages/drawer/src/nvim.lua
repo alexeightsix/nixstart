@@ -12,6 +12,8 @@ local bufs = {}
 
 vim.o.clipboard = 'unnamedplus' -- y and p use the system clipboard (xclip)
 vim.o.undolevels = 1000
+-- Esc leaves insert mode at once: nothing here starts with Esc, so no waiting to see.
+vim.o.ttimeoutlen = 0
 
 -- The byte offset of (row, col) in the buffer's text, lines joined by "\n".
 local function offset(lines, row, col)

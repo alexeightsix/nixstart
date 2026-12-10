@@ -15,7 +15,7 @@ mod tabs;
 mod text_field;
 mod tool;
 
-pub use button::{chip, file_chip, icon_button, meter, segmented, thumbnail};
+pub use button::{chip, file_chip, icon_button, icon_chip, meter, segmented, thumbnail};
 pub use composer::Composer;
 pub use history::HistoryRow;
 pub use list::{empty_state, scroll_list, scrollbar};

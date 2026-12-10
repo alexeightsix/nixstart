@@ -791,6 +791,22 @@ impl Drawer {
                 _ => {}
             }
         }
+        // The arrows scroll the conversation, except within a prompt of several lines.
+        if self.view == View::Chat && self.renaming.is_none() && self.search.is_none() && !m.control && !m.alt {
+            let prompt = &self.active_chat().prompt;
+            let before = prompt.text.get(..prompt.cursor).unwrap_or("");
+            let page = f32::from(self.active_chat().scroll.bounds().size.height) * 0.9;
+            let by = match key.key.as_str() {
+                "up" if !before.contains('\n') => Some(-60.),
+                "down" if !prompt.text[before.len()..].contains('\n') => Some(60.),
+                "pageup" => Some(-page),
+                "pagedown" => Some(page),
+                _ => None,
+            };
+            if let Some(by) = by {
+                return self.scroll_by(by, cx);
+            }
+        }
         // The history has no prompt: Escape goes back to the chat.
         if self.view == View::History && self.renaming.is_none() {
             if key.key == "escape" {
@@ -1010,14 +1026,19 @@ impl Drawer {
             .min_h_0()
             .flex()
             .flex_col()
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+            .on_scroll_wheel(cx.listener(|d, e: &gpui::ScrollWheelEvent, _, cx| {
+                // shortcut: a log of wheel events while scrolling is being diagnosed; remove once it works.
+                let s = &d.active_chat().scroll;
+                debug_log(&format!("wheel {:?} offset {:?} max {:?}", e.delta, s.offset().y, s.max_offset().height));
+                cx.notify()
+            }))
             .child(ui::scroll_list(
                 ("messages", chat.id),
                 &chat.scroll,
                 messages,
                 ui::empty_state("Ask anything").into_any_element(),
             ))
-            .children(ui::scrollbar(&chat.scroll))
+            .children(ui::scrollbar("messages-scrollbar", &chat.scroll, Self::on(cx, |_, cx| cx.notify())))
     }
 
     fn history(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1085,13 +1106,22 @@ impl Drawer {
                 _ => "󰕥",
             };
             Some(
-                ui::chip(SharedString::from(format!("setting-{id}")), format!("{icon} {label}"), open)
+                ui::icon_chip(SharedString::from(format!("setting-{id}")), icon, label, open)
                     .when(!open, |c| c.bg(white(0x08)))
                     .hover(|c| c.bg(white(0x12)).text_color(rgb(TEXT)))
                     .on_click(cx.listener(move |d, _, _, cx| d.toggle_menu(toggle.clone(), cx))),
             )
         });
         Some(chips.collect())
+    }
+
+    /// Scrolls the conversation `by` pixels, down for positive.
+    fn scroll_by(&mut self, by: f32, cx: &mut Context<Self>) {
+        let scroll = &self.active_chat().scroll;
+        let max = f32::from(scroll.max_offset().height);
+        let y = (f32::from(scroll.offset().y) - by).clamp(-max, 0.);
+        scroll.set_offset(gpui::point(scroll.offset().x, px(y)));
+        cx.notify();
     }
 
     fn selected_text(&self) -> Option<String> {
@@ -1299,6 +1329,15 @@ fn text_field(prompt: &Prompt) -> ui::TextField {
     ui::TextField::new(prompt.text.clone(), prompt.cursor, caret)
         .selection(prompt.selection.clone())
         .color(mode_color(&prompt.mode))
+}
+
+/// Appends a line to $XDG_RUNTIME_DIR/drawer-debug.log.
+fn debug_log(line: &str) {
+    use std::io::Write;
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_else(|| "/tmp".into());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(PathBuf::from(dir).join("drawer-debug.log")) {
+        writeln!(f, "{line}").ok();
+    }
 }
 
 /// Where the bar reads the drawer's counts.
@@ -1509,6 +1548,8 @@ impl Render for Drawer {
             .overflow_hidden()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key(event, cx)))
+            // shortcut: with the conversation's own log, shows whether the wheel reaches the window at all.
+            .on_scroll_wheel(|e, _, _| debug_log(&format!("window wheel {:?} at {:?}", e.delta, e.position)))
             .child(ui::slide_in_from_right(("slide-in", self.shown), panel))
             .children(self.context_menu(cx))
     }
