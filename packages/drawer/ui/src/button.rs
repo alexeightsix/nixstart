@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use gpui::{Div, ElementId, ObjectFit, Pixels, SharedString, Stateful, StyledImage, div, img, prelude::*, px, rgb};
 
-use crate::theme::*;
+use crate::{OnClick, theme::*};
 
 /// A round icon button that only shows its fill on hover. The caller adds
 /// `.on_click`.
@@ -23,40 +23,76 @@ pub fn icon_button(id: impl Into<ElementId>, glyph: &'static str) -> Stateful<Di
         .child(glyph)
 }
 
-/// One choice in a row of them, lit while current. The caller adds
-/// `.on_click`.
-pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, selected: bool) -> Stateful<Div> {
+/// An icon button that stays lit while `on`, such as one showing a panel.
+pub fn icon_toggle(id: impl Into<ElementId>, glyph: &'static str, on: bool) -> Stateful<Div> {
+    icon_button(id, glyph).when(on, |b| b.bg(white(0x16)).text_color(rgb(TEXT)))
+}
+
+/// A small icon button, such as one removing a file or closing a tab.
+pub(crate) fn small_icon_button(id: impl Into<ElementId>, glyph: &'static str) -> Stateful<Div> {
+    icon_button(id, glyph).size(px(18.)).text_xs()
+}
+
+/// What chips share: rounded, lit while `selected`, brighter on hover.
+fn chip_base(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
-        .px_2()
-        .py_0p5()
         .rounded_full()
         .when(selected, |s| s.bg(white(0x1c)))
         .text_xs()
         .text_color(rgb(if selected { TEXT } else { MUTED }))
         .cursor_pointer()
         .hover(|s| s.text_color(rgb(TEXT)))
-        .child(label.into())
+}
+
+/// One choice in a row of them, lit while current. The caller adds
+/// `.on_click`.
+pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, selected: bool) -> Stateful<Div> {
+    chip_base(id, selected).px_2().py_0p5().child(label.into())
 }
 
 /// A chip with an icon in front of its label.
 pub fn icon_chip(id: impl Into<ElementId>, icon: &'static str, label: impl Into<SharedString>, selected: bool) -> Stateful<Div> {
-    div()
-        .id(id)
+    chip_base(id, selected)
         .flex()
-        .flex_none()
         .items_center()
         .gap_1p5()
         .px_2p5()
         .py_1()
-        .rounded_full()
-        .when(selected, |s| s.bg(white(0x1c)))
-        .text_xs()
-        .text_color(rgb(if selected { TEXT } else { MUTED }))
-        .cursor_pointer()
-        .hover(|s| s.text_color(rgb(TEXT)))
         .child(div().font_family(MONO).child(icon))
+        .child(label.into())
+}
+
+/// An icon chip that opens a menu or a picker: faintly filled, lit while
+/// `open`, and brighter on hover while `enabled`. The caller adds
+/// `.on_click`.
+pub fn menu_chip(
+    id: impl Into<ElementId>,
+    icon: &'static str,
+    label: impl Into<SharedString>,
+    open: bool,
+    enabled: bool,
+) -> Stateful<Div> {
+    icon_chip(id, icon, label, open)
+        .when(!open, |c| c.bg(white(0x08)))
+        .when(enabled, |c| c.hover(|c| c.bg(white(0x12)).text_color(rgb(TEXT))))
+        .when(!enabled, |c| c.cursor_default())
+}
+
+/// A rounded text button, filled iris when `primary`.
+pub fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool, handler: OnClick) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_full()
+        .font_family(FONT)
+        .text_xs()
+        .cursor_pointer()
+        .when(primary, |b| b.bg(rgb(IRIS)).text_color(rgb(BASE)))
+        .when(!primary, |b| b.bg(white(0x14)).text_color(rgb(TEXT)).hover(|s| s.bg(white(0x1e))))
+        .on_click(move |_, window, cx| handler(window, cx))
         .child(label.into())
 }
 
@@ -69,7 +105,7 @@ pub fn segmented(chips: impl IntoIterator<Item = Stateful<Div>>) -> Div {
 pub fn file_chip(
     id: impl Into<ElementId>,
     name: impl Into<SharedString>,
-    on_remove: Option<super::OnClick>,
+    on_remove: Option<OnClick>,
 ) -> Stateful<Div> {
     div()
         .id(id)
@@ -88,10 +124,7 @@ pub fn file_chip(
         .child(div().truncate().child(name.into()))
         .when_some(on_remove, |chip, on_remove| {
             chip.child(
-                icon_button("remove", "󰅖")
-                    .size(px(18.))
-                    .text_xs()
-                    .on_click(move |_, window, cx| on_remove(window, cx)),
+                small_icon_button("remove", "󰅖").on_click(move |_, window, cx| on_remove(window, cx)),
             )
         })
 }
@@ -123,7 +156,7 @@ pub fn thumbnail(
     id: impl Into<ElementId>,
     path: PathBuf,
     size: Pixels,
-    on_remove: Option<super::OnClick>,
+    on_remove: Option<OnClick>,
 ) -> Stateful<Div> {
     div()
         .id(id)
@@ -155,9 +188,7 @@ pub fn thumbnail(
         .when_some(on_remove, |thumb, on_remove| {
             thumb.child(
                 div().absolute().top(px(3.)).right(px(3.)).child(
-                    icon_button("remove", "󰅖")
-                        .size(px(18.))
-                        .text_xs()
+                    small_icon_button("remove", "󰅖")
                         .bg(glass())
                         .text_color(rgb(TEXT))
                         .on_click(move |_, window, cx| on_remove(window, cx)),

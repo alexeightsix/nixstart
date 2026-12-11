@@ -452,12 +452,12 @@ impl Chat {
                     }
                 }
                 Message::Tool { title, kind, input, output, plan, .. } => {
-                    let title = if title.is_empty() { kind.as_str() } else { title.as_ref() };
+                    let title = tool_title(title, kind);
                     out.push_str(&format!("**{title}**\n"));
                     if let Some(plan) = plan {
                         out.push_str(&format!("\n{plan}\n"));
                     }
-                    for block in [input, output].into_iter().filter(|b| !b.is_empty() && b.as_ref() != title) {
+                    for block in [input, output].into_iter().filter(|b| !b.is_empty() && **b != title) {
                         out.push_str(&format!("\n```\n{block}\n```\n"));
                     }
                 }
@@ -477,11 +477,6 @@ impl Chat {
         self.messages
             .iter()
             .any(|m| matches!(m, Message::Tool { approval: Some(_), .. } | Message::Question { request: Some(_), .. }))
-    }
-
-    /// The question waiting on the user, if any: its index.
-    pub fn open_question(&self) -> Option<usize> {
-        self.messages.iter().rposition(|m| matches!(m, Message::Question { request: Some(_), .. }))
     }
 
     /// Picks or unpicks `option` of field `field` of question `index`: one
@@ -551,6 +546,11 @@ impl Chat {
     pub fn user_messages(&self) -> usize {
         self.messages.iter().filter(|m| matches!(m, Message::User { .. })).count()
     }
+}
+
+/// A tool's title, or its kind when it has none.
+pub fn tool_title(title: &SharedString, kind: &str) -> SharedString {
+    if title.is_empty() { kind.to_string().into() } else { title.clone() }
 }
 
 /// A line of a diff: removed, added, or around the change.

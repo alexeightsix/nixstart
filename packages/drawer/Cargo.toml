@@ -1,16 +1,21 @@
+[workspace]
+members = ["ui"]
+# `cargo build` and `cargo test` cover both crates, as the nix build runs them.
+default-members = [".", "ui"]
+
+[workspace.dependencies]
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "x11"] }
+
 [package]
 name = "drawer"
 version = "0.1.0"
 edition = "2024"
 
-# control-panel's set, plus markdown (pulldown-cmark) and code highlighting
-# (syntect with bat's grammars from two-face, pure-Rust regexes).
+# control-panel's set; markdown and code highlighting come with ui.
 [dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "x11"] }
+gpui.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-pulldown-cmark = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smol = "2"
-syntect = { version = "5.3.0", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
-two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
+ui = { path = "ui" }

@@ -1,7 +1,6 @@
 use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*, rgb};
 
-use super::{OnClick, icon_button};
-use crate::theme::*;
+use crate::{OnClick, icon_button, theme::*};
 
 /// One past conversation: its title (or anything standing in for it, such
 /// as a text field while renaming), a detail line, and action buttons.

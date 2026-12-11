@@ -1,0 +1,176 @@
+//! Showing and hiding the drawer, its size and place on the screen, saving,
+//! and what it tells the bar and the desktop.
+
+use std::path::PathBuf;
+
+use gpui::Context;
+
+use super::*;
+
+impl Drawer {
+    // --- showing and hiding ------------------------------------------------
+
+    /// $mod+a: hide if shown, show if hidden.
+    pub fn toggle(&mut self, push: bool, cx: &mut Context<Self>) {
+        if self.visible { self.hide(cx) } else { self.show(push, cx) }
+    }
+
+    /// $mod+n: show the drawer, or start another chat if it is showing.
+    pub fn new_chat_or_show(&mut self, cx: &mut Context<Self>) {
+        if self.visible { self.new_chat(cx) } else { self.show(self.push, cx) }
+    }
+
+    /// Closing only hides: the chats are still there when it comes back.
+    pub fn hide(&mut self, cx: &mut Context<Self>) {
+        if self.visible {
+            i3::hide(self.push);
+            self.visible = false;
+            self.moved_at = None;
+            self.save();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn show(&mut self, push: bool, cx: &mut Context<Self>) {
+        self.push = push;
+        i3::show();
+        i3::place(self.rect(), push);
+        self.visible = true;
+        self.shown += 1;
+        let active = self.active;
+        if let Some(chat) = self.chat_mut(active) {
+            chat.unread = false;
+        }
+        cx.notify();
+    }
+
+    // --- size and place ----------------------------------------------------
+
+    pub(super) fn rect(&self) -> Rect {
+        self.area.right_strip(self.width)
+    }
+
+    pub(super) fn resize(&mut self, width: i32, cx: &mut Context<Self>) {
+        let width =
+            width.clamp(percent_of(self.area, MIN_PERCENT), percent_of(self.area, MAX_PERCENT));
+        if width != self.width {
+            self.width = width;
+            i3::place(self.rect(), self.push);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn set_text_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        self.text_size = size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end());
+        cx.notify();
+    }
+
+    /// Puts the window back if something else moved it, such as i3's
+    /// $mod+drag. Called on a timer.
+    pub fn keep_in_place(&mut self, cx: &mut Context<Self>) {
+        let Some(moved_at) = self.moved_at else { return };
+        if !self.visible || cx.has_active_drag() || moved_at.elapsed() < SETTLE {
+            return;
+        }
+        match i3::drawer_rect() {
+            // Not mapped yet.
+            None => return,
+            Some(rect) if rect == self.rect() => {}
+            Some(_) => i3::place(self.rect(), self.push),
+        }
+        self.moved_at = None;
+    }
+
+    // --- saving ------------------------------------------------------------
+
+    /// Writes the chats and settings once they have been still for a moment.
+    /// Called on a timer.
+    pub fn save_when_settled(&mut self) {
+        if self.changed_at.is_some_and(|at| at.elapsed() >= SAVE_AFTER) {
+            self.save();
+        }
+    }
+
+    pub(super) fn save(&mut self) {
+        self.changed_at = None;
+        let json = serde_json::json!({
+            "chats": &self.chats,
+            "active": self.active,
+            "width": self.width as f32 / self.area.w as f32,
+            "text_size": self.text_size,
+        })
+        .to_string();
+        if json != self.saved {
+            match store::save(&json) {
+                Ok(()) => self.saved = json,
+                Err(e) => eprintln!("drawer: cannot save the chats: {e}"),
+            }
+        }
+    }
+
+    /// Starts the drawer afresh, as a new build or after a hang: saves, then
+    /// becomes a new drawer in the same process. Its Neovim and Claude
+    /// processes lose their pipes and exit; chats resume their sessions.
+    pub(super) fn reload(&mut self) {
+        use std::os::unix::process::CommandExt;
+        self.save();
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        // The wrapper's environment (PATH, SUDO_ASKPASS) is still this one.
+        let error = std::process::Command::new("/proc/self/exe").args(args).exec();
+        eprintln!("drawer: cannot reload: {error}");
+    }
+
+    /// The bar's block or a notification: shows the chat waiting on the
+    /// user, else the first with an unread answer, else just the drawer.
+    pub fn attend(&mut self, cx: &mut Context<Self>) {
+        let wanted = self.chats.iter().find(|c| c.waiting()).or_else(|| self.chats.iter().find(|c| c.unread));
+        if let Some(id) = wanted.map(|c| c.id) {
+            self.open(id, cx);
+        }
+        if !self.visible {
+            self.show(self.push, cx);
+        }
+    }
+
+    /// Writes what the chats are doing for the bar (home/desktop/wm/statusbar.nix)
+    /// when it changes. Called on a timer.
+    pub fn write_status(&mut self) {
+        let count = |f: &dyn Fn(&Chat) -> bool| self.chats.iter().filter(|c| f(c)).count();
+        let status = serde_json::json!({
+            "waiting": count(&|c| c.waiting()),
+            "unread": count(&|c| c.unread),
+            "working": count(&|c| c.busy && !c.waiting()),
+        })
+        .to_string();
+        if status != self.status {
+            if let Err(e) = std::fs::write(status_file(), &status) {
+                eprintln!("drawer: cannot write its status: {e}");
+            }
+            self.status = status;
+        }
+    }
+}
+
+/// Where the bar reads the drawer's counts.
+pub(super) fn status_file() -> PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_else(|| "/tmp".into());
+    PathBuf::from(dir).join("drawer-status.json")
+}
+
+/// A desktop notification; clicking it shows the chat that wants the user.
+pub(super) fn notify(title: &str, body: &str, urgent: bool) {
+    let body: String = body.chars().take(200).collect();
+    let mut command = std::process::Command::new("notify-send");
+    command.args(["--app-name=Drawer", "--icon=dialog-question", "--action=default=Open", "--wait"]);
+    command.arg(format!("--urgency={}", if urgent { "critical" } else { "normal" }));
+    command.args([title, body.as_str()]);
+    std::thread::spawn(move || {
+        // shortcut: the click shows whichever chat most wants the user, not
+        // necessarily this one; pass the chat's id if that ever matters.
+        if let Ok(out) = command.output()
+            && String::from_utf8_lossy(&out.stdout).trim() == "default"
+        {
+            crate::instance::send(crate::instance::Request::Attend);
+        }
+    });
+}

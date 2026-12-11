@@ -1,7 +1,6 @@
 use gpui::{App, SharedString, Window, div, prelude::*, rgb};
 
-use super::OnClick;
-use crate::theme::*;
+use crate::{OnClick, pill, theme::*};
 
 /// One field of a question: its title and question, and its options with
 /// whether each is picked; none for an answer typed in the prompt.
@@ -12,7 +11,7 @@ pub struct QuestionField {
     pub multi: bool,
 }
 
-/// Claude asking the user to choose: each field's options as buttons, then
+/// The agent asking the user to choose: each field's options as buttons, then
 /// Answer and Skip. Answered, it shows the answer instead.
 #[derive(IntoElement)]
 pub struct QuestionCard {
@@ -38,21 +37,6 @@ impl QuestionCard {
         self.on_skip = Some(on_skip);
         self
     }
-}
-
-/// A rounded button, lit when `on`.
-fn pill(id: impl Into<gpui::ElementId>, label: SharedString, on: bool, handler: OnClick) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .px_3()
-        .py_1()
-        .rounded_full()
-        .text_xs()
-        .cursor_pointer()
-        .when(on, |b| b.bg(rgb(IRIS)).text_color(rgb(BASE)))
-        .when(!on, |b| b.bg(white(0x14)).text_color(rgb(TEXT)).hover(|s| s.bg(white(0x1e))))
-        .on_click(move |_, window, cx| handler(window, cx))
-        .child(label)
 }
 
 impl RenderOnce for QuestionCard {
@@ -102,8 +86,8 @@ impl RenderOnce for QuestionCard {
                         .flex()
                         .justify_end()
                         .gap_2()
-                        .child(pill("skip", "Skip".into(), false, skip))
-                        .child(pill("answer", "Answer".into(), true, answer)),
+                        .child(pill("skip", "Skip", false, skip))
+                        .child(pill("answer", "Answer", true, answer)),
                 )
             })
     }

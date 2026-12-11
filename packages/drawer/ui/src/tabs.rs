@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, App, Context, ElementId, MouseButton, SharedString, Window, div, prelude::*, px, rgb,
 };
 
-use super::{OnClick, icon_button};
+use crate::{OnClick, OnPoint, button::small_icon_button};
 use crate::theme::*;
 
 /// A tab being dragged: the caller's key for it, and its title for the
@@ -47,7 +47,7 @@ pub struct Tab {
     on_rename: Option<OnClick>,
     on_close: Option<OnClick>,
     on_pin: Option<OnClick>,
-    on_menu: Option<super::OnPoint>,
+    on_menu: Option<OnPoint>,
     drag: Option<(DraggedTab, OnDrop)>,
     /// A mark before the title, and whether it pulses.
     status: Option<(&'static str, u32, bool)>,
@@ -106,7 +106,7 @@ impl Tab {
 
     /// Pins or unpins.
     /// A right click, with where it was.
-    pub fn on_menu(mut self, handler: super::OnPoint) -> Self {
+    pub fn on_menu(mut self, handler: OnPoint) -> Self {
         self.on_menu = Some(handler);
         self
     }
@@ -123,9 +123,7 @@ impl RenderOnce for Tab {
         let (glyph, on_end) =
             if self.pinned { ("󰐃", self.on_pin.clone()) } else { ("󰅖", self.on_close) };
         let end = on_end.map(|handler| {
-            icon_button("end", glyph)
-                .size(px(18.))
-                .text_xs()
+            small_icon_button("end", glyph)
                 .when(self.pinned, |b| b.text_color(rgb(IRIS)))
                 // The tab under it would otherwise take the click as a select.
                 .on_click(move |_, window, cx| {

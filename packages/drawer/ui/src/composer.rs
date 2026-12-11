@@ -1,7 +1,6 @@
 use gpui::{AnyElement, App, Window, div, prelude::*, px, rgb};
 
-use super::{OnClick, TextField};
-use crate::theme::*;
+use crate::{OnClick, TextField, theme::*};
 
 /// The message box: attached files, a text field, tool buttons on the left
 /// and a send button on the right, lit while `ready`. Its border takes the

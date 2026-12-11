@@ -1377,12 +1377,10 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "image",
- "pulldown-cmark",
  "serde",
  "serde_json",
  "smol",
- "syntect",
- "two-face",
+ "ui",
 ]
 
 [[package]]
@@ -5720,6 +5718,16 @@ dependencies = [
  "memoffset",
  "tempfile",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ui"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "pulldown-cmark",
+ "syntect",
+ "two-face",
 ]
 
 [[package]]

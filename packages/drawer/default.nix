@@ -1,7 +1,8 @@
 # The drawer: a GPUI panel on the right quarter of the screen ($mod+a).
 #
-# Its lock is control-panel's plus markdown and syntax highlighting, so it
-# vendors and builds its own deps, with control-panel's patches to them.
+# Its lock is control-panel's plus markdown and syntax highlighting (in
+# the ui crate, ui/), so it vendors and builds its own deps, with
+# control-panel's patches to them.
 {
   lib,
   craneLib,
@@ -34,6 +35,7 @@ let
       ./Cargo.toml
       ./Cargo.lock
       ./src
+      ./ui
     ];
   };
 

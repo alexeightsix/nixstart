@@ -1,7 +1,6 @@
 use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, rgb};
 
-use super::OnClick;
-use crate::theme::*;
+use crate::{OnClick, pill, theme::*};
 
 /// A line of a diff, as the tool card shows it.
 #[derive(Clone, Copy, PartialEq)]
@@ -153,20 +152,8 @@ impl RenderOnce for ToolCard {
             }))
         });
         let footer = if waiting {
-            let buttons = self.choices.into_iter().enumerate().map(|(i, (label, primary, handler))| {
-                div()
-                    .id(("choice", i))
-                    .px_3()
-                    .py_1()
-                    .rounded_full()
-                    .font_family(FONT)
-                    .text_xs()
-                    .cursor_pointer()
-                    .when(primary, |b| b.bg(rgb(IRIS)).text_color(rgb(BASE)))
-                    .when(!primary, |b| b.bg(white(0x14)).text_color(rgb(TEXT)).hover(|s| s.bg(white(0x1e))))
-                    .on_click(move |_, window, cx| handler(window, cx))
-                    .child(label)
-            });
+            let buttons =
+                self.choices.into_iter().enumerate().map(|(i, (label, primary, handler))| pill(("choice", i), label, primary, handler));
             div()
                 .flex()
                 .flex_wrap()

@@ -1,7 +1,6 @@
 use gpui::{AnyElement, ElementId, SharedString, div, prelude::*, relative, rgb, rgba};
 
-use super::OnClick;
-use crate::theme::*;
+use crate::{OnClick, theme::*};
 
 /// The person's message: a tinted bubble on the right, with any attached
 /// files above the text.
@@ -141,9 +140,17 @@ pub fn thought(text: SharedString, expanded: bool, on_toggle: OnClick) -> impl I
         .when(expanded, |d| d.child(div().italic().line_height(relative(1.5)).child(text)))
 }
 
+/// Where an entry of a plan is.
+#[derive(Clone, Copy, PartialEq)]
+pub enum PlanStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
 /// The agent's to-do list, each entry ticked, running or waiting.
-pub fn plan(entries: &[crate::agent::PlanEntry]) -> impl IntoElement {
-    let done = entries.iter().filter(|e| e.status == "completed").count();
+pub fn plan(entries: &[(SharedString, PlanStatus)]) -> impl IntoElement {
+    let done = entries.iter().filter(|(_, status)| *status == PlanStatus::Completed).count();
     div()
         .flex()
         .flex_col()
@@ -162,11 +169,12 @@ pub fn plan(entries: &[crate::agent::PlanEntry]) -> impl IntoElement {
                 .child("Plan")
                 .child(format!("{done} of {}", entries.len())),
         )
-        .children(entries.iter().map(|e| {
-            let (glyph, color) = match e.status.as_str() {
-                "completed" => ("󰄵", FOAM),
-                "in_progress" => ("󰝦", GOLD),
-                _ => ("󰄱", MUTED),
+        .children(entries.iter().map(|(content, status)| {
+            let completed = *status == PlanStatus::Completed;
+            let (glyph, color) = match status {
+                PlanStatus::Completed => ("󰄵", FOAM),
+                PlanStatus::InProgress => ("󰝦", GOLD),
+                PlanStatus::Pending => ("󰄱", MUTED),
             };
             div()
                 .flex()
@@ -174,9 +182,9 @@ pub fn plan(entries: &[crate::agent::PlanEntry]) -> impl IntoElement {
                 .child(div().flex_none().font_family(MONO).text_color(rgb(color)).child(glyph))
                 .child(
                     div()
-                        .text_color(rgb(if e.status == "completed" { MUTED } else { TEXT }))
-                        .when(e.status == "completed", |d| d.line_through())
-                        .child(e.content.clone()),
+                        .text_color(rgb(if completed { MUTED } else { TEXT }))
+                        .when(completed, |d| d.line_through())
+                        .child(content.clone()),
                 )
         }))
 }

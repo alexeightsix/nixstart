@@ -1,7 +1,6 @@
 use gpui::{SharedString, div, prelude::*, rgb};
 
-use super::OnClick;
-use crate::theme::*;
+use crate::{OnClick, theme::*};
 
 /// A list of choices with the current one marked, each calling its handler.
 pub fn menu(title: impl Into<SharedString>, items: Vec<(SharedString, bool, OnClick)>) -> impl IntoElement {

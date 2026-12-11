@@ -1,14 +1,15 @@
+//! Markdown: parsed into blocks (parse.rs), then drawn.
+
 use std::ops::Range;
 
 use gpui::{
     AnyElement, FontStyle, FontWeight, HighlightStyle, SharedString, StrikethroughStyle, div, prelude::*, px, rgb, rgba,
 };
 
-use super::OnClick;
-use crate::{
-    markdown::{Block, Kind, Mark},
-    theme::*,
-};
+use crate::{OnClick, theme::*};
+
+mod parse;
+pub use parse::{Block, Kind, Mark, parse};
 
 /// One block's text as the caller draws it (selectable, with links): the
 /// block's index, its text, styles and links.

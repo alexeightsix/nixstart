@@ -41,7 +41,7 @@ pub struct ScrollbarDrag;
 
 /// A thin bar showing where `scroll` is, on the right of its list, that a
 /// click or a drag moves; none when it all fits. `on_scrolled` redraws.
-pub fn scrollbar(id: &'static str, scroll: &ScrollHandle, on_scrolled: super::OnClick) -> Option<impl IntoElement> {
+pub fn scrollbar(id: &'static str, scroll: &ScrollHandle, on_scrolled: crate::OnClick) -> Option<impl IntoElement> {
     let height = f32::from(scroll.bounds().size.height);
     let max = f32::from(scroll.max_offset().height);
     if max < 1. || height < 1. {
