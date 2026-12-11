@@ -71,8 +71,19 @@ impl Drawer {
         let in_chat = self.view == View::Chat && self.renaming.is_none() && self.search.is_none();
         // Esc in normal mode stops Claude, as Esc does in Claude Code (the first
         // Esc leaves insert mode).
-        if in_chat && plain && key.key == "escape" && self.active_chat().busy && !self.active_chat().prompt.inserting() {
-            return self.stop();
+        if in_chat && plain && key.key == "escape" && self.focused.is_none() {
+            let chat = self.active_chat();
+            if self.footer_menu.is_some() {
+                self.footer_menu = None;
+                return cx.notify();
+            }
+            if chat.busy && !chat.prompt.inserting() {
+                return self.stop();
+            }
+            // Esc in plain normal mode, where Neovim has nothing left to cancel, closes the drawer.
+            if chat.prompt.mode == "n" {
+                return self.hide(cx);
+            }
         }
         // A permission waiting, with nothing typed: 1-9 pick a choice, Enter allows once.
         if in_chat && plain && !m.shift && self.active_chat().prompt.text.is_empty() {
