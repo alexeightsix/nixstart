@@ -1,4 +1,4 @@
-use gpui::{App, SharedString, Window, div, prelude::*, rgb};
+use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, rgb};
 
 use super::OnClick;
 use crate::theme::*;
@@ -29,6 +29,12 @@ pub struct ToolCard {
     on_toggle: Option<OnClick>,
     /// A subagent's tool calls: icon, title, failed.
     steps: Vec<(&'static str, SharedString, bool)>,
+    /// Shown under the title, such as the plan Claude asks to start on.
+    body: Option<AnyElement>,
+    /// The input and output drawn by the caller (selectable text), in place
+    /// of the plain strings where they show whole.
+    input_view: Option<AnyElement>,
+    output_view: Option<AnyElement>,
 }
 
 impl ToolCard {
@@ -45,6 +51,9 @@ impl ToolCard {
             expanded: false,
             on_toggle: None,
             steps: Vec::new(),
+            body: None,
+            input_view: None,
+            output_view: None,
         }
     }
 
@@ -70,6 +79,19 @@ impl ToolCard {
     pub fn expanded(mut self, expanded: bool, on_toggle: OnClick) -> Self {
         self.expanded = expanded;
         self.on_toggle = Some(on_toggle);
+        self
+    }
+
+    pub fn body(mut self, body: impl IntoElement) -> Self {
+        self.body = Some(body.into_any_element());
+        self
+    }
+
+    /// Draws the input and output with these where they show whole: the
+    /// input while waiting, the output when expanded.
+    pub fn views(mut self, input: Option<AnyElement>, output: Option<AnyElement>) -> Self {
+        self.input_view = input;
+        self.output_view = output;
         self
     }
 
@@ -151,10 +173,11 @@ impl RenderOnce for ToolCard {
                 .items_center()
                 .gap_2()
                 .pt_1()
-                .child(div().flex_1().font_family(FONT).text_color(rgb(IRIS)).child("Allow this?"))
+                .child(div().flex_1().font_family(FONT).text_color(rgb(IRIS)).child(if self.body.is_some() { "Start on this plan?" } else { "Allow this?" }))
                 .children(buttons)
         } else if expanded {
             let output = self.output;
+            let output_view = self.output_view;
             div()
                 .flex()
                 .flex_col()
@@ -178,7 +201,7 @@ impl RenderOnce for ToolCard {
                             .rounded_md()
                             .bg(gpui::rgba(0x00000033))
                             .text_color(rgb(if self.failed { LOVE } else { SUBTLE }))
-                            .child(output),
+                            .child(output_view.unwrap_or_else(|| output.into_any_element())),
                     )
                 })
         } else {
@@ -221,8 +244,12 @@ impl RenderOnce for ToolCard {
             .font_family(MONO)
             .text_xs()
             .child(header)
+            .children(self.body.map(|body| div().py_1().font_family(FONT).text_sm().child(body)))
             // Waiting: all of the input, on lines of its own, so the user sees what they allow.
-            .when(waiting, |card| card.child(div().w_full().text_color(rgb(TEXT)).child(self.input)))
+            .when(waiting && self.input != self.title, |card| {
+                let input = self.input_view.unwrap_or_else(|| self.input.into_any_element());
+                card.child(div().w_full().text_color(rgb(TEXT)).child(input))
+            })
             .children(diff)
             .child(footer)
     }

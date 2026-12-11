@@ -74,6 +74,13 @@ impl Nvim {
         self.lua("Drawer.open(...)", vec![name.into(), text, insert.into(), single_line.into()]);
     }
 
+    /// Replaces the shown buffer's text and puts the caret at byte `at`, in
+    /// insert mode: a completion written in.
+    pub fn replace(&mut self, text: &str, at: usize) {
+        self.input("<C-\\><C-n>");
+        self.lua("Drawer.replace(...)", vec![text.into(), Value::Int(at as i64)]);
+    }
+
     /// Sends the shown buffer, as Ctrl+Enter does.
     pub fn submit(&mut self) {
         self.input("<C-\\><C-n>");

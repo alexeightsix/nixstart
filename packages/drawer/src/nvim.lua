@@ -124,6 +124,20 @@ function Drawer.open(name, text, insert, single_line)
   push()
 end
 
+-- Replaces the current buffer's text, with the caret at byte `at`, typing.
+function Drawer.replace(text, at)
+  local lines = vim.split(text, '\n')
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+  local row, col = 1, at
+  while row < #lines and col > #lines[row] do
+    col = col - #lines[row] - 1
+    row = row + 1
+  end
+  vim.api.nvim_win_set_cursor(0, { row, col })
+  vim.cmd(col >= #lines[row] and 'startinsert!' or 'startinsert')
+  push()
+end
+
 -- Sends the current buffer, as Ctrl+Enter does.
 Drawer.submit = submit
 

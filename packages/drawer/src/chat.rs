@@ -26,6 +26,19 @@ pub enum Message {
     Thought(SharedString),
     /// The agent's to-do list as it last stood in this turn.
     Plan(Vec<agent::PlanEntry>),
+    /// A form Claude asks the user to fill in.
+    Question {
+        form: agent::Form,
+        /// The options picked so far, by field.
+        #[serde(default)]
+        picked: Vec<Vec<String>>,
+        /// How it was answered, once it was: the answers, or "Skipped".
+        #[serde(default)]
+        answer: Option<String>,
+        /// The request to answer, while Claude waits on it.
+        #[serde(skip)]
+        request: Option<serde_json::Value>,
+    },
     /// A tool the agent ran. Older saves named `title` and `output` `name`
     /// and `result`.
     Tool {
@@ -48,6 +61,9 @@ pub enum Message {
         /// The subagent's tool call this one ran under.
         #[serde(default)]
         parent: Option<String>,
+        /// The plan it asks to start on (ExitPlanMode).
+        #[serde(default)]
+        plan: Option<String>,
         /// The agent asking to run it, while it waits on the user.
         #[serde(skip)]
         approval: Option<Approval>,
@@ -128,6 +144,9 @@ pub struct Chat {
     /// A session started elsewhere, to load with its history replayed.
     #[serde(skip)]
     pub load: bool,
+    /// What `!` commands printed since the last message, for the next one.
+    #[serde(default)]
+    pub shell_context: String,
     /// The session's settings (model, effort, mode), once it has started.
     #[serde(skip)]
     pub settings: Vec<agent::Setting>,
@@ -161,6 +180,7 @@ impl Chat {
             cwd: None,
             commands: Vec::new(),
             load: false,
+            shell_context: String::new(),
             settings: Vec::new(),
             busy: false,
             unread: false,
@@ -250,6 +270,10 @@ impl Chat {
             Tool(call) => {
                 self.merge_tool(call);
             }
+            Question { request, form } => {
+                let picked = vec![Vec::new(); form.fields.len()];
+                self.messages.push(Message::Question { form, picked, answer: None, request: Some(request) });
+            }
             Permission { request, tool, choices } => {
                 let index = self.merge_tool(tool);
                 if let Some(Message::Tool { approval, .. }) = self.messages.get_mut(index) {
@@ -293,8 +317,14 @@ impl Chat {
     fn end_turn(&mut self) {
         self.busy = false;
         for message in &mut self.messages {
-            if let Message::Tool { approval, .. } = message {
-                *approval = None;
+            match message {
+                Message::Tool { approval, .. } => *approval = None,
+                Message::Question { request, answer, .. } => {
+                    if request.take().is_some() {
+                        *answer = Some("Not answered".into());
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -312,6 +342,7 @@ impl Chat {
                 status: String::new(),
                 diff: None,
                 parent: None,
+                plan: None,
                 approval: None,
             });
             self.messages.len() - 1
@@ -339,6 +370,9 @@ impl Chat {
         if let (Some(parent), Message::Tool { parent: p, .. }) = (call.parent, &mut self.messages[index]) {
             *p = Some(parent);
         }
+        if let (Some(plan), Message::Tool { plan: p, .. }) = (call.plan, &mut self.messages[index]) {
+            *p = Some(plan);
+        }
         index
     }
 
@@ -363,8 +397,143 @@ impl Chat {
         cursor
     }
 
+    /// A `!` command, run by the drawer rather than Claude: a card for it.
+    pub fn push_shell(&mut self, id: String, command: &str) {
+        self.messages.push(Message::Tool {
+            id,
+            title: command.to_string().into(),
+            kind: "execute".into(),
+            input: SharedString::default(),
+            output: SharedString::default(),
+            status: "in_progress".into(),
+            diff: None,
+            parent: None,
+            plan: None,
+            approval: None,
+        });
+        self.touch();
+        self.scroll.scroll_to_bottom();
+    }
+
+    /// A `!` command's result, on its card and kept for Claude to see with
+    /// the next message, as Claude Code does.
+    pub fn finish_shell(&mut self, id: &str, command: &str, output: String, ok: bool) {
+        if let Some(Message::Tool { output: o, status, .. }) =
+            self.messages.iter_mut().rev().find(|m| matches!(m, Message::Tool { id: i, .. } if i == id))
+        {
+            *o = output.clone().into();
+            *status = if ok { "completed" } else { "failed" }.into();
+        }
+        let kept: String = output.chars().take(SHELL_CONTEXT_CHARS).collect();
+        self.shell_context.push_str(&format!("<bash-input>{command}</bash-input>\n<bash-stdout>{kept}</bash-stdout>\n"));
+        self.touch();
+        self.follow();
+    }
+
+    /// The chat as markdown, for exporting.
+    pub fn to_markdown(&self) -> String {
+        let mut out = format!("# {}\n", self.title);
+        for message in &self.messages {
+            out.push('\n');
+            match message {
+                Message::User { text, files, .. } => {
+                    out.push_str(&format!("## You\n\n{text}\n"));
+                    for file in files {
+                        out.push_str(&format!("\n- {}\n", file.display()));
+                    }
+                }
+                Message::Agent(text) => out.push_str(&format!("## Claude\n\n{text}\n")),
+                Message::Thought(text) => {
+                    out.push_str(&format!("<details><summary>Thinking</summary>\n\n{text}\n\n</details>\n"))
+                }
+                Message::Plan(entries) => {
+                    for e in entries {
+                        out.push_str(&format!("- [{}] {}\n", if e.status == "completed" { "x" } else { " " }, e.content));
+                    }
+                }
+                Message::Tool { title, kind, input, output, plan, .. } => {
+                    let title = if title.is_empty() { kind.as_str() } else { title.as_ref() };
+                    out.push_str(&format!("**{title}**\n"));
+                    if let Some(plan) = plan {
+                        out.push_str(&format!("\n{plan}\n"));
+                    }
+                    for block in [input, output].into_iter().filter(|b| !b.is_empty() && b.as_ref() != title) {
+                        out.push_str(&format!("\n```\n{block}\n```\n"));
+                    }
+                }
+                Message::Question { form, answer, .. } => {
+                    out.push_str(&format!("> {}\n", form.message));
+                    if let Some(answer) = answer {
+                        out.push_str(&format!(">\n> {answer}\n"));
+                    }
+                }
+                Message::Error(text) => out.push_str(&format!("> **Error:** {text}\n")),
+            }
+        }
+        out
+    }
+
     pub fn waiting(&self) -> bool {
-        self.messages.iter().any(|m| matches!(m, Message::Tool { approval: Some(_), .. }))
+        self.messages
+            .iter()
+            .any(|m| matches!(m, Message::Tool { approval: Some(_), .. } | Message::Question { request: Some(_), .. }))
+    }
+
+    /// The question waiting on the user, if any: its index.
+    pub fn open_question(&self) -> Option<usize> {
+        self.messages.iter().rposition(|m| matches!(m, Message::Question { request: Some(_), .. }))
+    }
+
+    /// Picks or unpicks `option` of field `field` of question `index`: one
+    /// option per field, unless it takes several.
+    pub fn pick(&mut self, index: usize, field: usize, option: String) {
+        let Some(Message::Question { form, picked, request: Some(_), .. }) = self.messages.get_mut(index) else { return };
+        let (Some(spec), Some(picks)) = (form.fields.get(field), picked.get_mut(field)) else { return };
+        match picks.iter().position(|p| *p == option) {
+            Some(at) => {
+                picks.remove(at);
+            }
+            None if spec.multi => picks.push(option),
+            None => *picks = vec![option],
+        }
+    }
+
+    /// Closes question `index` with the answers picked, and `typed` for its
+    /// first free-text field left empty (or None to skip it); what to reply.
+    pub fn answer_question(
+        &mut self,
+        index: usize,
+        typed: Option<&str>,
+    ) -> Option<(serde_json::Value, Option<serde_json::Map<String, serde_json::Value>>)> {
+        let Some(Message::Question { form, picked, answer, request }) = self.messages.get_mut(index) else { return None };
+        let request = request.take()?;
+        let Some(typed) = typed else {
+            *answer = Some("Skipped".into());
+            return Some((request, None));
+        };
+        let mut content = serde_json::Map::new();
+        let mut summary = Vec::new();
+        let mut typed = Some(typed.trim()).filter(|t| !t.is_empty());
+        for (field, picks) in form.fields.iter().zip(picked.iter()) {
+            let value = if field.options.is_empty() {
+                // Free text: what was typed in the prompt goes in the first one.
+                let Some(text) = typed.take() else { continue };
+                serde_json::Value::from(text)
+            } else if picks.is_empty() {
+                continue;
+            } else if field.multi {
+                serde_json::Value::from(picks.clone())
+            } else {
+                serde_json::Value::from(picks[0].clone())
+            };
+            summary.push(match &value {
+                serde_json::Value::Array(a) => a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", "),
+                v => v.as_str().unwrap_or("").to_string(),
+            });
+            content.insert(field.key.clone(), value);
+        }
+        *answer = Some(if summary.is_empty() { "No answer".into() } else { summary.join(" · ") });
+        Some((request, Some(content)))
     }
 
     fn touch(&mut self) {
@@ -419,6 +588,46 @@ pub fn is_image(path: &std::path::Path) -> bool {
 }
 
 /// Sounds get a play button.
+/// The most of a `!` command's output passed on to Claude.
+const SHELL_CONTEXT_CHARS: usize = 30_000;
+
+/// What the prompt is completing at its caret.
+#[derive(Debug, PartialEq)]
+pub enum Completing<'a> {
+    /// A command or skill: the prompt is "/" and a word.
+    Command(&'a str),
+    /// A file: the word under the caret starts with "@"; where it starts.
+    File { start: usize, query: &'a str },
+}
+
+pub fn completing(text: &str, cursor: usize) -> Option<Completing<'_>> {
+    if let Some(query) = text.strip_prefix('/').filter(|q| !q.contains(char::is_whitespace)) {
+        return Some(Completing::Command(query));
+    }
+    let before = text.get(..cursor)?;
+    let start = before.rfind(char::is_whitespace).map_or(0, |at| at + before[at..].chars().next().map_or(1, char::len_utf8));
+    let query = before[start..].strip_prefix('@')?;
+    Some(Completing::File { start, query })
+}
+
+/// The files best matching `query`: its text in the file's name first, then
+/// anywhere in the path; shorter paths first.
+pub fn match_files<'a>(files: &'a [String], query: &str, limit: usize) -> Vec<&'a String> {
+    let query = query.to_lowercase();
+    let mut found: Vec<(bool, bool, usize, &String)> = files
+        .iter()
+        .filter_map(|path| {
+            let lower = path.to_lowercase();
+            lower.contains(&query).then(|| {
+                let name = lower.rsplit('/').next().unwrap_or(&lower);
+                (!name.starts_with(&query), !name.contains(&query), path.len(), path)
+            })
+        })
+        .collect();
+    found.sort();
+    found.into_iter().take(limit).map(|(.., path)| path).collect()
+}
+
 pub fn is_audio(path: &std::path::Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     matches!(ext.as_str(), "wav" | "mp3" | "ogg" | "flac" | "m4a" | "opus")
@@ -477,6 +686,62 @@ mod tests {
         assert_eq!(chat.messages.len(), 4);
         assert_eq!(chat.cut(3), Some("before:u2".into()));
         assert_eq!(chat.messages.len(), 3);
+    }
+
+    #[test]
+    fn questions_are_picked_and_answered() {
+        let field = |key: &str, options: &[&str], multi| agent::Field {
+            key: key.into(),
+            options: options.iter().map(|o| (o.to_string(), String::new())).collect(),
+            multi,
+            ..Default::default()
+        };
+        let form = agent::Form {
+            message: "Which?".into(),
+            fields: vec![field("question_0", &["Rust", "Go"], false), field("question_0_custom", &[], false), field("question_1", &["a", "b"], true)],
+        };
+        let mut chat = Chat::new(1);
+        chat.apply(Question { request: serde_json::json!(7), form });
+        assert!(chat.waiting());
+        chat.pick(0, 0, "Rust".into());
+        chat.pick(0, 0, "Go".into());
+        chat.pick(0, 2, "a".into());
+        chat.pick(0, 2, "b".into());
+        let (request, content) = chat.answer_question(0, Some(" note ")).unwrap();
+        assert_eq!(request, serde_json::json!(7));
+        assert_eq!(
+            serde_json::Value::Object(content.unwrap()),
+            serde_json::json!({ "question_0": "Go", "question_0_custom": "note", "question_1": ["a", "b"] })
+        );
+        assert!(!chat.waiting());
+        assert!(chat.answer_question(0, None).is_none());
+    }
+
+    #[test]
+    fn completions_find_commands_and_files() {
+        assert_eq!(completing("/rev", 4), Some(Completing::Command("rev")));
+        assert_eq!(completing("/review now", 4), None);
+        assert_eq!(completing("look at @src/ma", 15), Some(Completing::File { start: 8, query: "src/ma" }));
+        assert_eq!(completing("@", 1), Some(Completing::File { start: 0, query: "" }));
+        // An address is not a mention: the word must start with "@".
+        assert_eq!(completing("mail a@b", 8), None);
+        let files: Vec<String> = ["src/main.rs", "docs/domain.md", "src/ui/main_view.rs", "README"].map(String::from).into();
+        let found: Vec<&str> = match_files(&files, "main", 10).into_iter().map(|s| s.as_str()).collect();
+        // Names starting with it first, then names containing it ("domain").
+        assert_eq!(found, ["src/main.rs", "src/ui/main_view.rs", "docs/domain.md"]);
+    }
+
+    #[test]
+    fn shell_commands_are_kept_for_claude_and_chats_export() {
+        let mut chat = Chat::new(1);
+        chat.send("hi".into());
+        chat.apply(TextDelta("hello".into()));
+        chat.push_shell("shell-1".into(), "ls");
+        chat.finish_shell("shell-1", "ls", "a\nb".into(), true);
+        assert!(chat.shell_context.contains("<bash-input>ls</bash-input>\n<bash-stdout>a\nb</bash-stdout>"));
+        assert!(matches!(chat.messages.last(), Some(Message::Tool { status, .. }) if status == "completed"));
+        let md = chat.to_markdown();
+        assert!(md.contains("## You\n\nhi") && md.contains("## Claude\n\nhello") && md.contains("**ls**"), "{md}");
     }
 
     #[test]

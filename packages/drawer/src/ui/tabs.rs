@@ -36,7 +36,7 @@ pub type OnDrop = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
 /// One tab: a label (a title, or a text field while renaming) and a close
 /// button, or a pin while pinned. A double click asks to rename it and a
-/// right click to pin or unpin it.
+/// right click opens its menu.
 #[derive(IntoElement)]
 pub struct Tab {
     id: ElementId,
@@ -47,6 +47,7 @@ pub struct Tab {
     on_rename: Option<OnClick>,
     on_close: Option<OnClick>,
     on_pin: Option<OnClick>,
+    on_menu: Option<super::OnPoint>,
     drag: Option<(DraggedTab, OnDrop)>,
     /// A mark before the title, and whether it pulses.
     status: Option<(&'static str, u32, bool)>,
@@ -64,6 +65,7 @@ impl Tab {
             on_close: None,
             status: None,
             on_pin: None,
+            on_menu: None,
             drag: None,
         }
     }
@@ -103,6 +105,12 @@ impl Tab {
     }
 
     /// Pins or unpins.
+    /// A right click, with where it was.
+    pub fn on_menu(mut self, handler: super::OnPoint) -> Self {
+        self.on_menu = Some(handler);
+        self
+    }
+
     pub fn on_pin(mut self, handler: OnClick) -> Self {
         self.on_pin = Some(handler);
         self
@@ -125,7 +133,7 @@ impl RenderOnce for Tab {
                     handler(window, cx);
                 })
         });
-        let (on_select, on_rename, on_pin) = (self.on_select, self.on_rename, self.on_pin);
+        let (on_select, on_rename, on_menu) = (self.on_select, self.on_rename, self.on_menu);
         div()
             .id(self.id)
             .flex()
@@ -150,8 +158,8 @@ impl RenderOnce for Tab {
                     handler(window, cx);
                 }
             })
-            .when_some(on_pin, |t, on_pin| {
-                t.on_mouse_down(MouseButton::Right, move |_, window, cx| on_pin(window, cx))
+            .when_some(on_menu, |t, on_menu| {
+                t.on_mouse_down(MouseButton::Right, move |e, window, cx| on_menu(e.position, window, cx))
             })
             .when_some(self.drag, |t, (dragged, on_drop)| {
                 t.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))

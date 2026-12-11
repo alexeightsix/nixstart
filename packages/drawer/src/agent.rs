@@ -61,6 +61,9 @@ pub enum Event {
     UserText { text: String, id: Option<String> },
     /// A point the session can be rewound to: before the user's latest message.
     Cursor(String),
+    /// Claude (its AskUserQuestion tool) or an MCP server asks the user to
+    /// fill in a form; `request` is the id to answer with `Session::reply`.
+    Question { request: Value, form: Form },
     /// A tool call, new or updated: merge by id, `None` fields unchanged.
     Tool(ToolCall),
     /// The agent asks before running a tool. Answer with `Session::answer`.
@@ -88,6 +91,54 @@ pub struct ToolCall {
     pub diff: Option<Diff>,
     /// The subagent's tool call (Task) this one ran under, if any.
     pub parent: Option<String>,
+    /// The plan Claude asks to start on (ExitPlanMode), as markdown.
+    pub plan: Option<String>,
+}
+
+/// A form to fill in: AskUserQuestion's questions, or an MCP server's.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Form {
+    pub message: String,
+    pub fields: Vec<Field>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Field {
+    /// The key its answer goes under.
+    pub key: String,
+    pub title: String,
+    pub description: String,
+    /// Choices (value, description); none for free text.
+    pub options: Vec<(String, String)>,
+    /// Several options may be picked.
+    pub multi: bool,
+}
+
+impl Form {
+    /// The fields of an `elicitation/create` request's JSON schema, in order.
+    fn parse(params: &Value) -> Form {
+        let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+        let properties = params["requestedSchema"]["properties"].as_object();
+        let fields = properties
+            .into_iter()
+            .flatten()
+            .map(|(key, field)| {
+                let multi = field["type"] == "array";
+                let choices = if multi { &field["items"]["anyOf"] } else { &field["oneOf"] };
+                let mut options: Vec<(String, String)> = choices
+                    .as_array()
+                    .map_or(&[][..], |c| c)
+                    .iter()
+                    .map(|o| (text(&o["const"]), text(&o["description"])))
+                    .collect();
+                // A plain enum, as MCP servers may send.
+                let plain = if multi { &field["items"]["enum"] } else { &field["enum"] };
+                options.extend(plain.as_array().map_or(&[][..], |e| e).iter().map(|v| (text(v), String::new())));
+                Field { key: key.clone(), title: text(&field["title"]), description: text(&field["description"]), options, multi }
+            })
+            .collect();
+        Form { message: text(&params["message"]), fields }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -290,6 +341,15 @@ impl Session {
         self.out.lock().unwrap().write(reply)
     }
 
+    /// Answers `Event::Question`: `answers` by field key, or None to skip it.
+    pub fn reply(&mut self, request: &Value, answers: Option<serde_json::Map<String, Value>>) -> io::Result<()> {
+        let result = match answers {
+            Some(content) => json!({ "action": "accept", "content": content }),
+            None => json!({ "action": "decline" }),
+        };
+        self.out.lock().unwrap().write(json!({ "jsonrpc": "2.0", "id": request, "result": result }))
+    }
+
     /// Changes a setting from `Event::Settings`.
     pub fn set(&mut self, setting: &str, value: &str) -> io::Result<()> {
         let params = json!({ "configId": setting, "value": value });
@@ -311,6 +371,8 @@ impl Session {
 #[allow(non_snake_case)]
 fn CAPABILITIES() -> Value {
     json!({
+        // AskUserQuestion's questions, as a form.
+        "elicitation": { "form": {} },
         "session": { "cursors": {} },
         "_meta": { "jetbrains": { "air": { "version": 1, "capabilities": ["sessionRewind"] } } },
     })
@@ -430,6 +492,9 @@ impl Reader {
         if let Some(method) = message["method"].as_str().filter(|_| !message["id"].is_null()) {
             return Ok(match method {
                 "session/request_permission" => vec![permission(&message)],
+                "elicitation/create" if message["params"]["mode"] != "url" => {
+                    vec![Event::Question { request: message["id"].clone(), form: Form::parse(&message["params"]) }]
+                }
                 _ => {
                     let error = json!({ "code": -32601, "message": format!("{method} is not supported") });
                     self.out.lock().unwrap().write(json!({ "jsonrpc": "2.0", "id": message["id"], "error": error }))?;
@@ -582,6 +647,7 @@ fn tool_call(u: &Value) -> ToolCall {
         output,
         diff,
         parent: text(&u["_meta"]["claudeCode"]["parentToolUseId"]),
+        plan: text(&u["rawInput"]["plan"]),
     }
 }
 
@@ -745,6 +811,21 @@ mod tests {
         let sub = parse(r#"{"sessionUpdate":"tool_call","toolCallId":"t2","rawOutput":"out","_meta":{"claudeCode":{"parentToolUseId":"t9"}}}"#);
         let Some(Event::Tool(call)) = update(&sub) else { panic!() };
         assert_eq!((call.parent.as_deref(), call.output.as_deref()), (Some("t9"), Some("out")));
+    }
+
+    #[test]
+    fn questions_come_as_forms() {
+        let request = parse(
+            r#"{"jsonrpc":"2.0","id":7,"method":"elicitation/create","params":{"mode":"form","sessionId":"s","message":"Which?","requestedSchema":{"type":"object","properties":{
+            "question_0":{"type":"string","title":"Lang","oneOf":[{"const":"Rust","title":"Rust","description":"fast"},{"const":"Go","title":"Go"}]},
+            "question_0_custom":{"type":"string","title":"Other"},
+            "question_1":{"type":"array","title":"Parts","items":{"anyOf":[{"const":"a","title":"a"}]}}}}}}"#,
+        );
+        let form = Form::parse(&request["params"]);
+        assert_eq!(form.message, "Which?");
+        let keys: Vec<_> = form.fields.iter().map(|f| (f.key.as_str(), f.options.len(), f.multi)).collect();
+        assert_eq!(keys, [("question_0", 2, false), ("question_0_custom", 0, false), ("question_1", 1, true)]);
+        assert_eq!(form.fields[0].options[0], ("Rust".to_string(), "fast".to_string()));
     }
 
     #[test]
