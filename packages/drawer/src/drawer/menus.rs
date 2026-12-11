@@ -66,7 +66,7 @@ impl Drawer {
                 items.push(item("Fork", "", Rc::new(move |d, cx| d.fork(id, cx))));
                 items.push(item(if chat.pinned { "Unpin" } else { "Pin" }, "", Rc::new(move |d, cx| d.toggle_pin(id, cx))));
                 items.push(item("Export as markdown…", "", Rc::new(move |d, cx| d.export(id, cx))));
-                if self.tab_order().len() > 1 && !chat.pinned {
+                if !chat.pinned {
                     items.push(item("Close", "Ctrl+W", Rc::new(move |d, cx| d.close(id, cx))));
                 }
             }

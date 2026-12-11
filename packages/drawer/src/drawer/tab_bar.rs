@@ -24,7 +24,6 @@ impl Drawer {
             self.scrolled_to = Some(self.active);
         }
         let order: Vec<&Chat> = ids.into_iter().filter_map(|id| self.chat(id)).collect();
-        let lone = order.len() == 1;
         let this = cx.weak_entity();
         let tabs = order.into_iter().map(|chat| {
             let id = chat.id;
@@ -44,7 +43,7 @@ impl Drawer {
                 .pinned(chat.pinned)
                 .on_select(Self::on(cx, move |d, cx| d.open(id, cx)))
                 .on_rename(Self::on(cx, move |d, cx| d.start_rename(id, cx)))
-                .when(!lone, |tab| tab.on_close(Self::on(cx, move |d, cx| d.close(id, cx))))
+                .on_close(Self::on(cx, move |d, cx| d.close(id, cx)))
                 .on_pin(Self::on(cx, move |d, cx| d.toggle_pin(id, cx)))
                 .on_menu(Self::on_value(&this, move |d, at, cx| {
                     d.context = Some((at, MenuFor::Tab(id)));

@@ -96,9 +96,10 @@ Launcher entry: "Drawer" (`makeDesktopItem`, icon `view-right-pane`).
 - **Title**: the first message's first line, cut to 32 chars plus "…", until
   Claude's own title arrives (`session_info_update`). A user rename wins over
   both (`named`).
-- **Close**: `×`, Ctrl+W, or the menu. The chat stays in history. A pinned tab
-  has no `×` and Ctrl+W leaves it alone. The last open tab cannot close and
-  has no `×` (it used to open "Chat N+1" in its place).
+- **Close**: `×`, Ctrl+W, or the menu. The chat stays in history; an empty
+  one (no messages, no draft) is deleted instead. A pinned tab has no `×`
+  and Ctrl+W leaves it alone. The last tab closes too, and a fresh chat
+  takes its place, unless it is already empty: then closing does nothing.
 - **Closing a busy tab** lets Claude finish the turn in the background. The
   session ends when the turn does. Otherwise closing ends the session.
 - **Rename**: double-click the tab, Ctrl+R, the tab menu, or history. The
@@ -107,7 +108,7 @@ Launcher entry: "Drawer" (`makeDesktopItem`, icon `view-right-pane`).
 - **Reorder**: drag a tab onto another.
 - **Pin**: tab menu or history. Pinned chats sort first in tabs and history.
 - **Tab context menu** (right-click): Rename (Ctrl+R), Fork, Pin/Unpin,
-  Export as markdown…, Close (Ctrl+W; hidden when lone or pinned).
+  Export as markdown…, Close (Ctrl+W; hidden when pinned).
 - **Fork**: copies the chat as "<title> (fork)", unpinned, with its own copy
   of the session (ACP `session/fork`). The original continues untouched.
   Verified: the fork remembered the earlier context.
@@ -693,7 +694,7 @@ Rex (section 8).
 | 7 | Must show no Vim chrome (no buffer line, no INSERT text). | Neovim is headless. Only the text is drawn. The mode is a colour. |
 | 8 | Leaving insert mode must not lag. | `ttimeoutlen = 0`. |
 | 9 | Sent messages must not end in a stray `:` ("hey\n:"). | Not reproduced with Ctrl+Enter or Esc then `:w`, slow or fast. Probably cured by the `ttimeoutlen` change (inferred, unconfirmed). |
-| 10 | Ctrl+W on the only tab must do nothing. It must not create "Chat N+1". | The last tab cannot close. |
+| 10 | Closing the only tab must not just swap an empty chat for a new empty "Chat N+1"; a lone tab with a conversation must still close ("if theres only 1 tab i should still b able to close it"). | An empty lone tab ignores close; any other lone tab closes to history and a fresh chat replaces it. |
 | 11 | Text must wrap and nothing may overflow at any width: approval commands, long tool titles, footer chips and usage, tab icons. | `min_w_0`, wrapping rows and footer lines. Each was a user screenshot. |
 | 12 | Icons need padding. Tab icons and chips were "too tight". | The icon and label are a flex row with a gap. |
 | 13 | The prompt must not grow with its text. It scrolls. | Fixed 6 rem with scroll-to-caret. |

@@ -188,9 +188,14 @@ impl Drawer {
 
     /// Closes a tab. The chat stays in history.
     pub(super) fn close(&mut self, id: usize, cx: &mut Context<Self>) {
-        // The last tab stays: closing it would only open a fresh one in its place.
-        if self.chats.iter().filter(|c| c.open).count() <= 1 {
-            return;
+        // An empty chat has nothing for the history: it goes, unless it is the
+        // last tab, which would only come back as a new "Chat N+1". Closing
+        // the last tab otherwise leaves a fresh chat in its place (after_removing).
+        if self.chat(id).is_some_and(|c| c.messages.is_empty() && c.prompt.text.trim().is_empty() && !c.busy) {
+            if self.tab_order().len() <= 1 {
+                return;
+            }
+            return self.delete(id, cx);
         }
         // Its session ends, unless Claude is working: that finishes first, in
         // the background. The next message resumes it.
