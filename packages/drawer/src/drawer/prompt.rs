@@ -39,25 +39,19 @@ impl Drawer {
                     self.list_files(cx);
                 }
             }
-            Event::Cancel { name } if name == SEARCH => self.finish_search(cx),
-            Event::Submit { name, text } if name == RENAME => self.finish_rename(Some(text)),
-            Event::Cancel { name } if name == RENAME => self.finish_rename(None),
+            Event::Cancel { name } if name == SEARCH => self.dispatch(Action::CloseSearch, cx),
+            Event::Submit { name, text } if name == RENAME => {
+                let chat = self.renaming.as_ref().map(|(id, _)| *id);
+                self.dispatch(Action::Rename { chat, title: text }, cx);
+            }
+            Event::Cancel { name } if name == RENAME => self.dispatch(Action::CancelRename, cx),
             Event::Submit { name, text } => {
                 let Some(id) = chat_of_buffer(&name) else { return };
-                // "!command" runs it here, as in Claude Code.
-                if let Some(command) = text.trim_start().strip_prefix('!').map(str::trim).filter(|c| !c.is_empty()) {
-                    return self.run_shell(id, command.to_string(), cx);
-                }
-                let Some(chat) = self.chat_mut(id) else { return };
-                if let Some((text, files)) = chat.send(text) {
-                    // What `!` commands printed goes along, ahead of the message.
-                    let context = std::mem::take(&mut chat.shell_context);
-                    let text = if context.is_empty() { text } else { format!("{context}\n{text}") };
-                    self.ask(id, text, files);
-                }
+                // An empty prompt has nothing to send, and nothing to say about it.
+                self.run(Action::Send { chat: Some(id), text: Some(text), files: Vec::new() }, cx).ok();
             }
             Event::Cancel { .. } => {}
-            Event::Hide => self.hide(cx),
+            Event::Hide => self.dispatch(Action::Hide, cx),
             Event::Exited => {
                 // A fresh Neovim, with each chat's draft put back as it is opened.
                 (self.nvim, self._nvim_events) = start_nvim(cx);
@@ -103,10 +97,25 @@ impl Drawer {
         .filter(|c| !c.items.is_empty())
     }
 
+    /// Replaces the chat's prompt text, caret at the end. The prompt on
+    /// screen is replaced in Neovim, typing; another chat's buffer only
+    /// gets the text.
+    pub(super) fn set_prompt(&mut self, id: usize, text: String, cx: &mut Context<Self>) {
+        let Some(chat) = self.chat_mut(id) else { return };
+        chat.prompt.text = text.clone();
+        chat.prompt.cursor = text.len();
+        if self.current_buffer() == buffer(id) {
+            self.nvim.replace(&text, text.len());
+        } else if self.buffered.contains(&id) {
+            self.nvim.set(&buffer(id), &text);
+        }
+        cx.notify();
+    }
+
     /// Writes completion `index` into the prompt.
-    pub(super) fn complete(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(completion) = self.completion() else { return };
-        let Some((_, insert)) = completion.items.get(index) else { return };
+    pub(super) fn complete(&mut self, index: usize, cx: &mut Context<Self>) -> Result<(), String> {
+        let completion = self.completion().ok_or("the prompt is not completing a \"/\" command or \"@\" file")?;
+        let (_, insert) = completion.items.get(index).ok_or_else(|| format!("no completion {index}"))?;
         let id = self.active;
         let text = &self.active_chat().prompt.text;
         let text = format!("{}{insert}{}", &text[..completion.range.start], &text[completion.range.end..]);
@@ -118,6 +127,7 @@ impl Drawer {
         self.pick = 0;
         self.nvim.replace(&text, caret);
         cx.notify();
+        Ok(())
     }
 
     /// Runs a `!` command in the chat's folder; its output goes to Claude
@@ -171,13 +181,13 @@ pub(super) fn start_nvim(cx: &mut Context<Drawer>) -> (Nvim, Task<()>) {
 }
 
 /// How many completions the menu over the composer lists.
-const COMPLETIONS: usize = 8;
+pub(super) const COMPLETIONS: usize = 8;
 
 /// The entries of the folder a typed path is in that start with its last
 /// part, as paths written the way it was typed ("~/" stays "~/"). Folders
 /// end in "/"; hidden ones show once the part starts with ".".
 // shortcut: reads the folder on every render while the menu is up, fine for one folder; cache it if a huge one lags.
-fn browse(typed: &str) -> Vec<String> {
+pub(super) fn browse(typed: &str) -> Vec<String> {
     let (folder, part) = typed.rsplit_once('/').map_or((typed, ""), |(f, p)| (f, p));
     let folder = format!("{folder}/");
     let on_disk = match folder.strip_prefix('~') {

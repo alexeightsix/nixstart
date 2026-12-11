@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use gpui::{AnyElement, ClipboardItem, Context, SharedString, div, prelude::*, px};
 
+use super::footer::notes;
 use super::*;
 
 impl Drawer {
@@ -20,7 +21,7 @@ impl Drawer {
                 steps.entry(parent.as_str()).or_default().push((tool_glyph(kind), title, status == "failed"));
             }
         }
-        let bookmarked = self.notes();
+        let bookmarked = notes(chat);
         let messages = chat.shown().into_iter().map(|i| (i, &chat.messages[i]));
         let messages = messages.map(|(i, m)| {
             // A block of text the mouse can select: a press starts a selection, a drag extends it.
@@ -59,8 +60,8 @@ impl Drawer {
                     .iter()
                     .enumerate()
                     .map(|(n, c)| {
-                        let choice = c.id.clone();
-                        let answer = Self::on(cx, move |d, cx| d.answer(id, i, choice.clone(), cx));
+                        let choice = Some(action::Choice::Id(c.id.clone()));
+                        let answer = Self::act(cx, Action::Answer { chat: Some(id), message: Some(i), choice });
                         // The number answers it from the keyboard.
                         (format!("{}  {}", n + 1, c.name), c.kind == "allow_once", answer)
                     })
@@ -82,18 +83,14 @@ impl Drawer {
             };
             let play = |path: &std::path::Path| self.player(path, cx);
             let select = |block: usize, text: &SharedString| selectable(block, text.clone(), Vec::new(), Vec::new());
+            let expanded = self.expanded.contains(&(id, i));
             let view = MessageView {
                 choices,
                 rich: &rich,
                 plain: &plain,
                 select: &select,
-                expanded: self.expanded.contains(&(id, i)),
-                toggle: Self::on(cx, move |d, cx| {
-                    if !d.expanded.remove(&(id, i)) {
-                        d.expanded.insert((id, i));
-                    }
-                    cx.notify();
-                }),
+                expanded,
+                toggle: Self::act(cx, Action::Expand { chat: Some(id), message: i, expanded: !expanded }),
                 steps: match m {
                     Message::Tool { id, .. } => steps.get(id.as_str()).cloned().unwrap_or_default(),
                     _ => Vec::new(),
@@ -105,7 +102,7 @@ impl Drawer {
                 Message::Question { .. } => self.question(i, m, cx),
                 _ => message(i, m, view),
             };
-            let copy = Self::on(cx, move |d, cx| d.copy_message(i, cx));
+            let copy = Self::act(cx, Action::CopyMessage { chat: Some(id), message: i });
             // Tinted when it matches the search, more so when it is the one on screen.
             // shortcut: the whole message is tinted, not the words that match.
             div()
@@ -164,13 +161,8 @@ impl Drawer {
                     .iter()
                     .map(|(value, about)| {
                         let on = picks.is_some_and(|p| p.contains(value));
-                        let value_ = value.clone();
-                        let pick = Self::on(cx, move |d, cx| {
-                            if let Some(chat) = d.chat_mut(id) {
-                                chat.pick(index, f, value_.clone());
-                            }
-                            cx.notify();
-                        });
+                        let pick = Action::Pick { chat: Some(id), message: Some(index), field: f, option: value.clone() };
+                        let pick = Self::act(cx, pick);
                         (SharedString::from(value.clone()), SharedString::from(about.clone()), on, pick)
                     })
                     .collect();
@@ -185,8 +177,8 @@ impl Drawer {
             .answered(answer.clone().map(SharedString::from))
             .when(request.is_some(), |card| {
                 card.on_answer(
-                    Self::on(cx, move |d, cx| d.reply_question(index, true, cx)),
-                    Self::on(cx, move |d, cx| d.reply_question(index, false, cx)),
+                    Self::act(cx, Action::AnswerQuestion { chat: Some(id), message: Some(index), text: None }),
+                    Self::act(cx, Action::SkipQuestion { chat: Some(id), message: Some(index) }),
                 )
             })
             .into_any_element()

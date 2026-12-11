@@ -8,11 +8,14 @@ use gpui::{AnyElement, ClipboardItem, Context, SharedString, div, prelude::*, px
 use super::*;
 
 impl Drawer {
-    /// Ctrl+F: a field over the chat; the newest message matching it shows.
-    pub(super) fn start_search(&mut self, cx: &mut Context<Self>) {
+    /// Ctrl+F: a field over the chat, with `query` typed in if given; the
+    /// newest message matching it shows.
+    pub(super) fn start_search(&mut self, query: Option<String>, cx: &mut Context<Self>) {
         self.view = View::Chat;
-        self.nvim.open(SEARCH, Some(""), true, true);
-        self.search = Some(Search { prompt: Prompt::default(), matches: Vec::new(), current: 0 });
+        let text = query.unwrap_or_default();
+        self.nvim.open(SEARCH, Some(&text), true, true);
+        // Matched now rather than when Neovim reports the text back.
+        self.update_search(Prompt { cursor: text.len(), text, ..Prompt::default() });
         cx.notify();
     }
 
@@ -22,11 +25,6 @@ impl Drawer {
             self.show_buffer(self.active);
             cx.notify();
         }
-    }
-
-    /// Ctrl+F and the search button: opens the search, or closes it.
-    pub(super) fn toggle_search(&mut self, cx: &mut Context<Self>) {
-        if self.search.is_some() { self.finish_search(cx) } else { self.start_search(cx) }
     }
 
     /// Goes `by` matches along, newer for positive, wrapping round.
@@ -74,12 +72,14 @@ impl Drawer {
     }
 
     /// Copies a whole message, and says so under it for a moment.
-    pub(super) fn copy_message(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(m) = self.active_chat().messages.get(index) else { return };
+    pub(super) fn copy_message(&mut self, id: usize, index: usize, cx: &mut Context<Self>) -> Result<(), String> {
+        let m = self.chat(id).and_then(|c| c.messages.get(index)).ok_or("no such message")?;
         cx.write_to_clipboard(ClipboardItem::new_string(copy_text(m)));
         self.show_toast("Copied to the clipboard", cx);
+        if id != self.active {
+            return Ok(());
+        }
         self.copied = Some(index);
-        self.context = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(1500)).await;
@@ -92,6 +92,7 @@ impl Drawer {
             .ok();
         })
         .detach();
+        Ok(())
     }
 
     /// Shows `text` over the composer for a moment.
@@ -122,7 +123,7 @@ impl Drawer {
             (false, n) => format!("{} of {n}", search.current + 1),
         };
         let step = |id: &'static str, glyph: &'static str, by: isize| {
-            ui::icon_button(id, glyph).size(px(22.)).on_click(cx.listener(move |d, _, _, cx| d.search_step(by, cx)))
+            ui::icon_button(id, glyph).size(px(22.)).on_click(cx.listener(move |d, _, _, cx| d.dispatch(Action::SearchStep { by }, cx)))
         };
         Some(
             div()
@@ -150,7 +151,7 @@ impl Drawer {
                 .child(div().flex_none().text_xs().text_color(rgb(MUTED)).child(count))
                 .child(step("search-older", "󰅃", -1))
                 .child(step("search-newer", "󰅀", 1))
-                .child(ui::icon_button("search-close", "󰅖").size(px(22.)).on_click(cx.listener(|d, _, _, cx| d.finish_search(cx))))
+                .child(ui::icon_button("search-close", "󰅖").size(px(22.)).on_click(cx.listener(|d, _, _, cx| d.dispatch(Action::CloseSearch, cx))))
                 .into_any_element(),
         )
     }

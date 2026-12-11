@@ -70,13 +70,14 @@ What the user wants from it, from their own requests:
 | Hide | `move scratchpad`. GPUI ends the app when its last window closes, so the window is never closed. |
 | Show | `scratchpad show, sticky enable`, then resize and move into place. |
 | Push mode | `$mod+Shift+a`: also sets `gaps right all set <width>` on all workspaces, so tiled windows make room. The gap is removed when it hides. If the drawer crashes while pushed, the gap stays (`i3-msg 'gaps right all set 0'`). |
-| Single instance | Unix socket `$XDG_RUNTIME_DIR/drawer.sock`. Later starts send one line: `toggle`, `toggle-push`, `new-chat` or `attend`, then exit. |
+| Single instance | Unix socket `$XDG_RUNTIME_DIR/drawer.sock`, mode 0600. Later starts send one line: `toggle`, `toggle-push`, `new-chat` or `attend`, then exit. The same socket takes JSON requests (section 11). |
 | Normal mode on show | Every show sends `<C-\><C-n>` to Neovim ("when i toggle the sidebar it should always go back to normal mode"). |
 | Reload | A header button saves, then re-executes `/proc/self/exe` in place. Sessions resume. A running turn is lost. |
 
 CLI: `drawer` (toggle), `drawer --push` (toggle with push), `drawer --new`
 (show, or new chat if shown), `drawer --attend` (show the chat that wants the
-user: the first waiting, else the first unread, else just show).
+user: the first waiting, else the first unread, else just show), `drawer
+ctl …` (any action or query on the running drawer, section 11).
 
 i3 bindings (`home/desktop/wm/i3.nix`): `$mod+a`, `$mod+Shift+a`, `$mod+n`.
 Launcher entry: "Drawer" (`makeDesktopItem`, icon `view-right-pane`).
@@ -722,13 +723,13 @@ Rex (section 8).
 ### 7.1 Layout
 
 A Cargo workspace (`packages/drawer`) with crates `drawer` (src/) and `ui`
-(ui/), on GPUI 0.2.2 from crates.io (X11, font-kit). About 5.5k lines in the
-app, 2.4k in ui, 170 lines of Lua, and 41 tests.
+(ui/), on GPUI 0.2.2 from crates.io (X11, font-kit). About 6.6k lines in the
+app, 2.4k in ui, 180 lines of Lua, and 49 tests.
 
 | File | Role |
 |---|---|
-| `src/main.rs` | Args, single-instance handoff, window options, the 50 ms tick (IPC requests, `keep_in_place`, `save_when_settled`, `write_status`). |
-| `src/instance.rs` | Socket server and client; the `Request` enum. |
+| `src/main.rs` | Args (`ctl` goes to instance.rs), single-instance handoff, window options, the 50 ms tick (socket requests, `keep_in_place`, `save_when_settled`, `write_status`, `check_waiters`). |
+| `src/instance.rs` | The socket: server (a thread per connection, a JSON answer per JSON line, bare words unanswered), the single-instance handoff, and the `drawer ctl` client and its argument parsing. |
 | `src/i3.rs` | `focused_area`, `drawer_rect`, `place`, `hide`, `show`. Shells out to `i3-msg` piped through `jq`. |
 | `src/store.rs` | `chats.json` load and save. |
 | `src/nvim.rs` | Spawns Neovim, a minimal hand-written msgpack codec, fire-and-forget notifications, events, and GPUI keystroke → Neovim notation. |
@@ -736,8 +737,25 @@ app, 2.4k in ui, 170 lines of Lua, and 41 tests.
 | `src/agent.rs` | The ACP client: `Session` (send, cancel, answer, reply, set, rewind), the `Reader` thread, the `Event` enum, `Form::parse`, `list_sessions`, `fit_image`. |
 | `src/chat.rs` | The data model (`Chat`, `Message`, `Meta`, `Prompt`), `apply(Event)`, turns, approvals, questions, cut, shell, markdown export, completions, file matching. |
 | `src/clipboard.rs` | xclip TARGETS, uri-list and image paste. |
-| `src/drawer/` | The `Drawer` view, split by concern: `mod.rs` (state, render), `window`, `chats`, `session`, `prompt`, `files`, `keys`, `search`, `tab_bar`, `conversation`, `history`, `composer`, `menus`, `footer`, `format`, `memo` (per-render caches for markdown and diff colours). |
+| `src/drawer/` | The `Drawer` view, split by concern: `mod.rs` (state, render), `action` (the `Action` enum and `Drawer::run`), `query` (the `Query` enum, state and message JSON, `wait`), `window`, `chats`, `session`, `prompt`, `files`, `keys`, `search`, `tab_bar`, `conversation`, `history`, `composer`, `menus`, `footer`, `format`, `memo` (per-render caches for markdown and diff colours). |
 | `ui/src/` | Components: button (chip, icon_button, meter, pill, segmented, thumbnail), composer, history row, list (scroll_list, scrollbar), menu (menu, context_menu, toast), message (bubbles, thought, plan, copyable, audio_chip), question card, resize handle, selectable text, slide-in, tabs, text field, tool card, theme, highlight (syntect), markdown (pulldown-cmark parser and renderer). |
+
+**One dispatch point.** Everything the user can do is an `Action`
+(`src/drawer/action.rs`), and `Drawer::run(action, cx) -> Result<Value,
+String>` is the one place each is done. Key handlers (`keys.rs`), click
+handlers (tabs, header, history rows, composer, cards, pills, footer) and
+menu items build an Action and run it, through `Drawer::act(cx, action)`
+(a click handler, next to `Drawer::on`) or `dispatch` (run, logging a
+failure). The keys use `run`'s result where a failure means "not mine":
+1–9 and Enter answer a permission only if `run(Answer)` succeeds, else
+Neovim gets the key. Neovim's events go the same way (`Submit` → `Send`,
+`:q` → `Hide`, the rename field's Enter/Esc → `Rename`/`CancelRename`), and
+keys left over go to Neovim as `Keys`. The control socket calls the same
+`run`. Left out, as pointer geometry or highlight state rather than
+actions: opening the right-click menu at a point, mouse text selection,
+the completion menu's highlight (Up/Down), the tab strip's wheel scroll,
+the scrollbar, link clicks and the code block copy button (inside the ui
+crate's markdown renderer).
 
 ### 7.2 Data model (persisted unless marked)
 
@@ -765,7 +783,11 @@ app, 2.4k in ui, 170 lines of Lua, and 41 tests.
 ### 7.3 Threads and processes
 
 - **GPUI main thread**: the `Drawer` entity. All state lives here.
-- **Socket listener thread** → `std::mpsc` → drained by the 50 ms tick.
+- **Socket listener thread**, plus one thread per connection, each line →
+  `std::mpsc` (with a reply `Sender`) → drained by the 50 ms tick, which
+  calls `Drawer::handle`; the answer goes back on the reply channel and the
+  connection's thread writes it. `wait` keeps its reply in
+  `Drawer.waiters` until `check_waiters` (on the tick) answers it.
 - **Neovim**: a child process. A reader thread decodes msgpack →
   `smol::channel` → a GPUI task → `on_nvim`. The drawer never waits on
   Neovim, because a half-typed command (`"`, `d`) blocks Neovim's
@@ -793,7 +815,8 @@ app, 2.4k in ui, 170 lines of Lua, and 41 tests.
 |---|---|
 | Chats and settings | `$XDG_STATE_HOME/drawer/chats.json` (`.bad`, `.tmp`) |
 | Pasted images | `$XDG_STATE_HOME/drawer/pasted/<ms>.<ext>` |
-| Single-instance socket | `$XDG_RUNTIME_DIR/drawer.sock` (fallback `/tmp`) |
+| Single-instance and control socket | `$XDG_RUNTIME_DIR/drawer.sock` (fallback `/tmp`), mode 0600 |
+| Agent skill | `packages/drawer/skill/SKILL.md`, linked to `~/.claude/skills/drawer/` and `~/.agents/skills/drawer/` |
 | Bar status | `$XDG_RUNTIME_DIR/drawer-status.json` |
 | Claude sessions | Claude Code's own store (via ACP) |
 
@@ -819,7 +842,8 @@ app, 2.4k in ui, 170 lines of Lua, and 41 tests.
   drawer to vendor and build its own deps (about 10–20 minutes for a cold
   GPUI build).
 - Desktop wiring:
-  - `home/desktop/wm/i3.nix`: package, bindings, `for_window` rule;
+  - `home/desktop/wm/i3.nix`: package, bindings, `for_window` rule, and
+    the skill (`home.file`, section 11.5);
   - `home/desktop/wm/picom.nix`: glx backend, `dual_kawase` blur, strength
     7, blur only `class_g = 'drawer'`;
   - `system/desktop/fonts.nix`: Inter;
@@ -874,7 +898,9 @@ app, 2.4k in ui, 170 lines of Lua, and 41 tests.
 9. **Verification gap.** Most UI was shipped on unit tests alone. The live
    screen belonged to the user, and the assistant repeatedly said it "hasn't
    clicked through" features. A v2 needs a headless UI test path from day
-   one.
+   one. (Since the control API, `drawer ctl` on an Xvfb display with a
+   scratch `HOME` and `XDG_RUNTIME_DIR` drives every action headless;
+   section 11.6.)
 10. **i3 process gotchas**:
     - `pkill -f` matched the agent's own shell;
     - use `pgrep -x drawer` and PIDs;
@@ -1201,3 +1227,127 @@ Other:
 - Older chats (before rewind support) can only retry their first message.
 - Memory: one Claude process (a few hundred MB) per chat shown since the
   start. They are released when the tab closes.
+
+---
+
+## 11. Control API (`drawer ctl`)
+
+Other agents and programs can do everything the user can, and read the
+drawer's state, over its socket. The UI and the API share one dispatch
+point (7.1), so they cannot drift apart.
+
+### 11.1 Protocol
+
+- The single-instance socket, `$XDG_RUNTIME_DIR/drawer.sock`, mode 0600:
+  only the user can connect, which matters since requests can run shell
+  commands.
+- One JSON object per line; one JSON line back per request, on the same
+  connection, in order. A connection may send several.
+- `{"action": "<name>", ...fields}` or `{"query": "<name>", ...fields}`,
+  snake_case, internally tagged (serde). Unknown names and unknown fields
+  are refused with serde's message, which lists the valid names.
+- Answers: `{"ok":true, ...}` with the result's fields, or
+  `{"ok":false,"error":"..."}`. Actions that make a chat answer
+  `{"ok":true,"chat":<id>}` (`new_chat`, `fork`, `import`, `send`).
+- `chat` is optional on most actions and queries and means the chat on
+  screen. Paths must be absolute.
+- The bare words `toggle`, `toggle-push`, `new-chat` and `attend` still
+  work (i3's bindings, the bar, notifications) and get no answer, as
+  before. They map to `toggle`, `toggle {push}`, `new_chat_or_show` and
+  `attend`.
+- Requests reach the GPUI thread the way the bare words always did: the
+  50 ms tick drains them (7.3).
+
+### 11.2 Actions
+
+`src/drawer/action.rs`. Where the UI asks with a dialog, the action takes
+the path instead (`export {path}`, `set_folder {folder}`); without one it
+opens the same dialog.
+
+- **Window**: `show {push?}`, `hide`, `toggle {push?}`, `new_chat_or_show`,
+  `attend`, `resize {percent}`, `text_size {size}`, `reload` (answers, then
+  re-executes 200 ms later).
+- **Tabs and chats**: `new_chat`, `open {chat}`, `step_tab {by}`, `close
+  {chat?}` (refused for a pinned tab), `delete`, `start_rename`, `rename
+  {title}`, `cancel_rename`, `fork`, `pin {pinned}`, `move_tab {chat, to}`,
+  `import {session}` (a session listed by `toggle_history`), `export
+  {path?}`, `set_folder {folder?}`, `toggle_history`.
+- **Prompt**: `set_prompt {text}`, `keys {keys}` (Neovim notation, into the
+  buffer being typed in), `send {text?, files?}` (without text: the prompt,
+  through Neovim as Ctrl+Enter; mid-turn it joins the turn, as in the UI;
+  `!cmd` runs a shell command), `stop`, `retry {message}`, `edit
+  {message}`, `shell {command}`, `attach {files}`, `remove_file {index}`,
+  `complete {index}`, `play {path}`.
+- **Answering**: `answer {message?, choice?}` (choice: its number from 1 or
+  its id; none: allow once), `pick {message?, field, option}`,
+  `answer_question {message?, text?}` (text, else the prompt's, for a
+  free-text field), `skip_question {message?}`, `cycle_mode`, `set
+  {setting, value}` (validated against the setting's options),
+  `toggle_menu {setting}`.
+- **Conversation**: `expand {message, expanded}`, `copy_message {message}`,
+  `copy_selection`, `note {message, noted}`, `focus {message?}`, `scroll
+  {by}`, `search {query?}`, `search_step {by}`, `close_search`,
+  `toggle_footer_menu {menu: mcp|notes}`, `close_menus`.
+
+Toggles in the UI are explicit in the API (`pin {pinned}`, `expand
+{expanded}`, `note {noted}`): the click handler computes the new value.
+
+### 11.3 Queries
+
+`src/drawer/query.rs`.
+
+- `state {chat?}`: window (visible, push, width, percent, text size,
+  view), active chat, tabs in order (title, pinned, busy, unread,
+  waiting), every chat with its folder, stored Claude Code sessions,
+  rename/search/focus/menu/footer/completion state, MCP servers, and the
+  chat's details: busy, waiting, queued prompts (`Session::queued`, the
+  prompts not yet answered), prompt text and mode, attached files, pending
+  `!` output, settings with options, the waiting permission (numbered
+  choices) and question (fields, options, picks), notes, expanded cards,
+  meta, message count, slash commands.
+- `messages {chat?, from?}`: index, kind and `copy_text` for each, plus a
+  tool's title, kind, status, parent and whether it waits; a question's
+  answer; a user message's files; `noted`.
+- `files {pattern, chat?, limit?}`: what `@pattern` lists (`match_files` on
+  the folder's list, built off the UI thread the first time; `browse` for
+  `/` and `~`).
+- `wait {chat?, timeout?}`: answered when the chat needs the user
+  (`permission`, `question`) or is not working (`done`), or after `timeout`
+  seconds (default 600; reason `timeout`), with the messages since the
+  last user message. A chat already idle answers at once.
+
+There is no prompt queue to show beyond `queued`: a prompt sent while
+Claude works joins the running turn (5.3).
+
+### 11.4 CLI
+
+`drawer ctl '<json>'`, or `drawer ctl <name> [<word>] [--field value]...
+[--wait [--timeout s]]`. A value that parses as JSON is sent as that,
+except text fields; a lone word fills the obvious field (`send "hi"`,
+`rename "Notes"`, `open 3`). `--wait` follows an action answering a `chat`
+with a `wait` on it. It prints one JSON line and exits 0 for ok, 1 for
+`ok:false` or no drawer running (it never starts one), 2 for bad
+arguments.
+
+### 11.5 Skill
+
+`packages/drawer/skill/SKILL.md` (`name: drawer`) documents every action
+and query with `drawer ctl` examples, the send-and-wait pattern, and the
+rule that agents never answer a chat's permission prompts or questions
+unless the user asked them to. Home Manager links it into
+`~/.claude/skills/drawer/` and `~/.agents/skills/drawer/`
+(`home/desktop/wm/i3.nix`).
+
+### 11.6 Testing
+
+- Unit tests: a serde round trip for every Action and Query, with the
+  variant list read from serde's own "unknown variant" error, so a new
+  variant without an example fails; the bare words; `respond`; `ctl`
+  argument parsing; message JSON; `wait` reasons.
+- End to end, headless: build, start Xvfb on a spare display, run the
+  drawer with `DISPLAY`, a scratch `HOME`, `XDG_STATE_HOME` and
+  `XDG_RUNTIME_DIR`, lavapipe's `VK_ICD_FILENAMES`, and `I3SOCK`,
+  `DBUS_SESSION_BUS_ADDRESS` and `CLAUDE*` unset; then drive it only with
+  `drawer ctl`. With no Claude login in the scratch `HOME`, a `send` ends at
+  once in "Authentication required", which exercises `wait` without
+  spending the subscription.

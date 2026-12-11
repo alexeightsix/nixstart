@@ -41,24 +41,26 @@ impl Drawer {
             ui::Tab::new(("tab", id), self.title(chat), current)
                 .when_some(status, |tab, (glyph, color, working)| tab.status(glyph, color, working))
                 .pinned(chat.pinned)
-                .on_select(Self::on(cx, move |d, cx| d.open(id, cx)))
-                .on_rename(Self::on(cx, move |d, cx| d.start_rename(id, cx)))
-                .on_close(Self::on(cx, move |d, cx| d.close(id, cx)))
-                .on_pin(Self::on(cx, move |d, cx| d.toggle_pin(id, cx)))
+                .on_select(Self::act(cx, Action::Open { chat: id }))
+                .on_rename(Self::act(cx, Action::StartRename { chat: Some(id) }))
+                .on_close(Self::act(cx, Action::Close { chat: Some(id) }))
+                .on_pin(Self::act(cx, Action::Pin { chat: Some(id), pinned: !chat.pinned }))
                 .on_menu(Self::on_value(&this, move |d, at, cx| {
                     d.context = Some((at, MenuFor::Tab(id)));
                     cx.notify();
                 }))
                 .draggable(
                     ui::DraggedTab { key: id, title: chat.title.clone() },
-                    Self::on_value(&this, move |d, dragged, cx| d.move_tab(dragged, id, cx)),
+                    Self::on_value(&this, move |d, dragged, cx| d.dispatch(Action::MoveTab { chat: dragged, to: id }, cx)),
                 )
         });
         let presets = PRESETS.map(|percent| {
-            let width = percent_of(self.area, percent);
-            ui::chip(("size", percent as usize), format!("{percent}%"), self.width == width)
-                .on_click(cx.listener(move |this, _, _, cx| this.resize(width, cx)))
+            let lit = self.width == percent_of(self.area, percent as f32);
+            ui::chip(("size", percent as usize), format!("{percent}%"), lit)
+                .on_click(cx.listener(move |d, _, _, cx| d.dispatch(Action::Resize { percent: percent as f32 }, cx)))
         });
+        let act = |action: Action| cx.listener(move |d: &mut Self, _, _, cx| d.dispatch(action.clone(), cx));
+        let search = if self.search.is_some() { Action::CloseSearch } else { Action::Search { query: None } };
         div()
             .flex()
             .items_center()
@@ -78,26 +80,16 @@ impl Drawer {
                     .track_scroll(&self.tab_scroll)
                     .children(tabs),
             )
-            .child(
-                ui::icon_toggle("search", "󰍉", self.search.is_some())
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_search(cx))),
-            )
-            .child(
-                ui::icon_button("new-chat", "󰐕")
-                    .on_click(cx.listener(|this, _, _, cx| this.new_chat(cx))),
-            )
-            .child(
-                ui::icon_toggle("history", "󰋚", self.view == View::History)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_history(cx))),
-            )
+            .child(ui::icon_toggle("search", "󰍉", self.search.is_some()).on_click(act(search)))
+            .child(ui::icon_button("new-chat", "󰐕").on_click(act(Action::NewChat)))
+            .child(ui::icon_toggle("history", "󰋚", self.view == View::History).on_click(act(Action::ToggleHistory)))
             .child(ui::segmented(presets))
             .child(ui::segmented(vec![
-                ui::chip("text-smaller", "A−", false).on_click(cx.listener(|d, _, _, cx| d.set_text_size(d.text_size - 1., cx))),
-                ui::chip("text-size", format!("{}", self.text_size as i32), false)
-                    .on_click(cx.listener(|d, _, _, cx| d.set_text_size(TEXT_SIZE, cx))),
-                ui::chip("text-larger", "A+", false).on_click(cx.listener(|d, _, _, cx| d.set_text_size(d.text_size + 1., cx))),
+                ui::chip("text-smaller", "A−", false).on_click(act(Action::TextSize { size: self.text_size - 1. })),
+                ui::chip("text-size", format!("{}", self.text_size as i32), false).on_click(act(Action::TextSize { size: TEXT_SIZE })),
+                ui::chip("text-larger", "A+", false).on_click(act(Action::TextSize { size: self.text_size + 1. })),
             ]))
-            .child(ui::icon_button("reload", "󰑓").on_click(cx.listener(|this, _, _, _| this.reload())))
-            .child(ui::icon_button("close-drawer", "󰅖").on_click(cx.listener(|this, _, _, cx| this.hide(cx))))
+            .child(ui::icon_button("reload", "󰑓").on_click(act(Action::Reload)))
+            .child(ui::icon_button("close-drawer", "󰅖").on_click(act(Action::Hide)))
     }
 }

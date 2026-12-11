@@ -3,6 +3,7 @@
 //! components, which only take plain values. Its `impl Drawer` is spread
 //! over the files below, by concern.
 
+mod action;
 mod chats;
 mod composer;
 mod conversation;
@@ -14,6 +15,7 @@ mod keys;
 mod memo;
 mod menus;
 mod prompt;
+mod query;
 mod search;
 mod session;
 mod tab_bar;
@@ -47,14 +49,18 @@ use memo::Memo;
 use prompt::start_nvim;
 use window::notify;
 
+use action::Action;
+pub use action::{Reply, Request, respond};
+pub use query::Query;
+
 /// The width it opens at and the widths it can be dragged between, as
 /// percentages of the workspace.
-const MIN_PERCENT: i32 = 25;
-const MAX_PERCENT: i32 = 75;
+const MIN_PERCENT: f32 = 25.;
+const MAX_PERCENT: f32 = 75.;
 /// The quick-size buttons.
 const PRESETS: [i32; 4] = [25, 33, 50, 75];
 /// What Ctrl+Left and Ctrl+Right change the width by.
-const STEP_PERCENT: i32 = 5;
+const STEP_PERCENT: f32 = 5.;
 /// The rem size, in px, and what Ctrl+= and Ctrl+- move between.
 const TEXT_SIZE: f32 = 16.;
 const TEXT_SIZES: std::ops::RangeInclusive<f32> = 12.0..=24.0;
@@ -70,15 +76,16 @@ const SEARCH: &str = "search";
 const PROMPT_HEIGHT: f32 = 6.;
 
 /// The width it opens at until it is resized, which is remembered.
-const OPEN_PERCENT: i32 = 50;
+const OPEN_PERCENT: f32 = 50.;
 
 /// Where the drawer opens on `area`.
 pub fn opening_rect(area: Rect) -> Rect {
     area.right_strip(percent_of(area, OPEN_PERCENT))
 }
 
-fn percent_of(area: Rect, percent: i32) -> i32 {
-    area.w * percent / 100
+/// Rounded, so a width in px survives the trip through a percentage.
+fn percent_of(area: Rect, percent: f32) -> i32 {
+    (area.w as f32 * percent / 100.).round() as i32
 }
 
 /// Neovim's buffer for a chat's prompt.
@@ -213,6 +220,8 @@ pub struct Drawer {
     stored: Vec<agent::StoredSession>,
     /// The completion picked in the menu over the composer.
     pick: usize,
+    /// `wait` requests from the control socket, answered by `check_waiters`.
+    waiters: Vec<query::Waiter>,
     /// Where those processes' events go, tagged with their chat.
     agent_events: smol::channel::Sender<(usize, agent::Event)>,
     _moves: Subscription,
@@ -286,6 +295,7 @@ impl Drawer {
             playing: Default::default(),
             stored: Vec::new(),
             pick: 0,
+            waiters: Vec::new(),
             agent_events,
             _moves: moves,
             _nvim_events: nvim_events,
@@ -323,8 +333,9 @@ impl Drawer {
 }
 
 /// The lists the footer opens.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum FooterMenu {
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FooterMenu {
     Mcp,
     Notes,
 }
@@ -370,7 +381,7 @@ impl Render for Drawer {
                 |this, event: &DragMoveEvent<ui::Resizing>, window, cx| {
                     // The left edge follows the pointer; the right edge stays put.
                     let width = f32::from(window.viewport_size().width - event.event.position.x);
-                    this.resize(width as i32, cx);
+                    this.dispatch(Action::Resize { percent: width * 100. / this.area.w as f32 }, cx);
                 },
             )));
 
@@ -384,11 +395,7 @@ impl Render for Drawer {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key(event, cx)))
             // Files dropped anywhere on it go with the next message.
             .on_drop(cx.listener(|d, paths: &gpui::ExternalPaths, _, cx| {
-                let id = d.active;
-                if let Some(chat) = d.chat_mut(id) {
-                    chat.files.extend(paths.paths().iter().cloned());
-                }
-                cx.notify();
+                d.dispatch(Action::Attach { chat: None, files: paths.paths().to_vec() }, cx)
             }))
             .child(ui::slide_in_from_right(("slide-in", self.shown), panel))
             .children(self.context_menu(cx))

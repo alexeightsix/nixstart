@@ -124,48 +124,30 @@ impl Drawer {
                     .id("mcp")
                     .cursor_pointer()
                     .hover(|d| d.opacity(0.8))
-                    .on_click(cx.listener(|d, _, _, cx| d.toggle_footer_menu(FooterMenu::Mcp, cx)))
+                    .on_click(cx.listener(|d, _, _, cx| d.dispatch(Action::ToggleFooterMenu { menu: FooterMenu::Mcp }, cx)))
                     .into_any_element(),
             );
         }
-        let notes = self.notes().len();
+        let notes = notes(chat).len();
         if notes > 0 {
             items.push(
                 item("󰃀", IRIS, count(notes, "note"))
                     .id("notes")
                     .cursor_pointer()
                     .hover(|d| d.opacity(0.8))
-                    .on_click(cx.listener(|d, _, _, cx| d.toggle_footer_menu(FooterMenu::Notes, cx)))
+                    .on_click(cx.listener(|d, _, _, cx| d.dispatch(Action::ToggleFooterMenu { menu: FooterMenu::Notes }, cx)))
                     .into_any_element(),
             );
         }
         (!items.is_empty()).then(|| line().children(items).into_any_element())
     }
 
-    /// Checks Claude Code's MCP servers now and every few minutes, for the footer.
-    fn toggle_footer_menu(&mut self, menu: FooterMenu, cx: &mut Context<Self>) {
-        self.footer_menu = if self.footer_menu == Some(menu) { None } else { Some(menu) };
-        cx.notify();
-    }
-
-    /// The active chat's bookmarked messages that still exist, in order.
-    pub(super) fn notes(&self) -> Vec<usize> {
-        let chat = self.active_chat();
-        let mut notes: Vec<usize> = chat.bookmarks.iter().copied().filter(|&i| i < chat.messages.len()).collect();
-        notes.sort();
-        notes
-    }
-
     /// The footer's open list: every MCP server and how it is, or the
     /// chat's notes, each going to its message.
     pub(super) fn footer_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let close = |d: &mut Self| d.footer_menu = None;
         match self.footer_menu? {
             FooterMenu::Mcp => {
-                let done = Self::on(cx, move |d, cx| {
-                    close(d);
-                    cx.notify();
-                });
+                let done = Self::act(cx, Action::CloseMenus);
                 let items = self
                     .mcp
                     .iter()
@@ -181,18 +163,15 @@ impl Drawer {
                 Some(ui::menu("MCP servers (󰄬 connected)", items).into_any_element())
             }
             FooterMenu::Notes => {
-                let messages = &self.active_chat().messages;
-                let items = self
-                    .notes()
+                let chat = self.active_chat();
+                let items = notes(chat)
                     .into_iter()
                     .map(|i| {
-                        let text = super::search::copy_text(&messages[i]);
+                        let text = super::search::copy_text(&chat.messages[i]);
                         let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
                         let label: String = first.chars().take(90).collect();
-                        let go = Self::on(cx, move |d, cx| {
-                            close(d);
-                            d.focus_message(i, cx);
-                        });
+                        // Picking a message closes the list.
+                        let go = Self::act(cx, Action::Focus { message: Some(i) });
                         (SharedString::from(label), false, go)
                     })
                     .collect();
@@ -229,6 +208,13 @@ impl Drawer {
         })
         .detach();
     }
+}
+
+/// A chat's bookmarked messages that still exist, in order: its notes.
+pub(super) fn notes(chat: &Chat) -> Vec<usize> {
+    let mut notes: Vec<usize> = chat.bookmarks.iter().copied().filter(|&i| i < chat.messages.len()).collect();
+    notes.sort();
+    notes
 }
 
 /// One of the lines, its parts wrapping onto more on a narrow drawer.

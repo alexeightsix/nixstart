@@ -17,7 +17,11 @@ impl Drawer {
 
     /// $mod+n: show the drawer, or start another chat if it is showing.
     pub fn new_chat_or_show(&mut self, cx: &mut Context<Self>) {
-        if self.visible { self.new_chat(cx) } else { self.show(self.push, cx) }
+        if self.visible {
+            self.new_chat(cx);
+        } else {
+            self.show(self.push, cx)
+        }
     }
 
     /// Closing only hides: the chats are still there when it comes back.
@@ -172,7 +176,7 @@ pub(super) fn notify(title: &str, body: &str, urgent: bool) {
         if let Ok(out) = command.output()
             && String::from_utf8_lossy(&out.stdout).trim() == "default"
         {
-            crate::instance::send(crate::instance::Request::Attend);
+            crate::instance::send("attend");
         }
     });
 }

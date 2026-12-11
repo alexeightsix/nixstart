@@ -81,6 +81,11 @@ impl Nvim {
         self.lua("Drawer.replace(...)", vec![text.into(), Value::Int(at as i64)]);
     }
 
+    /// Replaces the text of buffer `name`, which need not be the one shown.
+    pub fn set(&mut self, name: &str, text: &str) {
+        self.lua("Drawer.set(...)", vec![name.into(), text.into()]);
+    }
+
     /// Sends the shown buffer, as Ctrl+Enter does.
     pub fn submit(&mut self) {
         self.input("<C-\\><C-n>");

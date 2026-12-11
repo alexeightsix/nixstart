@@ -7,6 +7,7 @@
 //!   drawer --new     show, or start another chat in the shown one ($mod+n)
 //!   drawer --push    as `drawer`, with tiled windows pushed aside ($mod+Shift+a)
 //!   drawer --attend  show the chat waiting on you, else one with an unread answer
+//!   drawer ctl …     drive the running drawer: any action or query (instance.rs)
 //!
 //! The first start keeps running; hiding it (those keys, Ctrl+Q, i3's kill)
 //! keeps its chats. i3 floats it on every workspace (home/desktop/wm/i3.nix);
@@ -28,27 +29,33 @@ use gpui::{
     point, prelude::*, px, size,
 };
 
-use crate::{drawer::Drawer, instance::Request};
+use crate::drawer::Drawer;
 
-/// How often requests from later starts, and the window's position, are checked.
+/// How often requests from the socket, and the window's position, are checked.
 const TICK: Duration = Duration::from_millis(50);
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "ctl") {
+        std::process::exit(instance::ctl(&args[1..]));
+    }
     let flag = |name: &str| args.iter().any(|a| a == name);
     let push = flag("--push");
-    let request = if flag("--new") {
-        Request::NewChat
+    // The first protocol's words, which an older running drawer also takes.
+    let word = if flag("--new") {
+        "new-chat"
     } else if flag("--attend") {
-        Request::Attend
+        "attend"
+    } else if push {
+        "toggle-push"
     } else {
-        Request::Toggle { push }
+        "toggle"
     };
 
-    if instance::send(request) {
+    if instance::send(word) {
         return;
     }
-    let requests = instance::listen().expect("drawer: cannot listen on its socket");
+    let calls = instance::listen().expect("drawer: cannot listen on its socket");
     let area = i3::focused_area().unwrap_or(i3::Rect { x: 0, y: 0, w: 1920, h: 1080 });
     let start = drawer::opening_rect(area);
 
@@ -88,21 +95,14 @@ fn main() {
         cx.spawn(async move |cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
-                for request in requests.try_iter() {
-                    match request {
-                        Request::Toggle { push } => {
-                            window.update(cx, |d, _, cx| d.toggle(push, cx)).ok()
-                        }
-                        Request::NewChat => {
-                            window.update(cx, |d, _, cx| d.new_chat_or_show(cx)).ok()
-                        }
-                        Request::Attend => window.update(cx, |d, _, cx| d.attend(cx)).ok(),
-                    };
+                for call in calls.try_iter() {
+                    window.update(cx, |d, _, cx| d.handle(call.request, call.reply, cx)).ok();
                 }
                 let checked = window.update(cx, |d, _, cx| {
                     d.keep_in_place(cx);
                     d.save_when_settled();
                     d.write_status();
+                    d.check_waiters();
                 });
                 if checked.is_err() {
                     break;
