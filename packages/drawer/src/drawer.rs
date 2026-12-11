@@ -769,8 +769,9 @@ impl Drawer {
         }
         let Some(chat) = self.chat_mut(id) else { return };
         let fork = chat.fork_of.take();
-        let mut options =
-            agent::Options { fork: fork.is_some(), load: chat.load, resume: fork.or(chat.session.clone()), ..Default::default() };
+        // Claude Code keeps a session only once it has a message: an empty one is started afresh.
+        let resume = if chat.messages.is_empty() && !chat.load { None } else { chat.session.clone() };
+        let mut options = agent::Options { fork: fork.is_some(), load: chat.load, resume: fork.or(resume), ..Default::default() };
         if let Some(cwd) = chat.cwd.clone() {
             options.cwd = cwd;
         }
