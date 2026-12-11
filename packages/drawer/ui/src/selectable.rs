@@ -1,7 +1,7 @@
 use std::{ops::Range, rc::Rc};
 
 use gpui::{
-    App, CursorStyle, ElementId, HighlightStyle, MouseButton, SharedString, StyledText, UnderlineStyle, Window,
+    App, CursorStyle, ElementId, HighlightStyle, InteractiveText, MouseButton, SharedString, StyledText, UnderlineStyle, Window,
     div, prelude::*, px, rgb,
 };
 
@@ -61,6 +61,7 @@ impl RenderOnce for SelectableText {
         };
         let mut layers = self.styles;
         layers.extend(links.iter().map(|(r, _)| (r.clone(), link)));
+        let link_ranges: Vec<Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
         if let Some(r) = &self.selected {
             layers.push((r.clone(), HighlightStyle { background_color: Some(iris(0x55).into()), ..Default::default() }));
         }
@@ -100,7 +101,9 @@ impl RenderOnce for SelectableText {
                     cx.open_url(url);
                 }
             })
-            .child(styled)
+            // Only for the pointing hand over links: opening one is the
+            // mouse-up handler's, which knows whether a selection was made.
+            .child(InteractiveText::new("links", styled).on_click(link_ranges, |_, _, _| {}))
     }
 }
 

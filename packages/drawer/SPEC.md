@@ -158,7 +158,6 @@ Launcher entry: "Drawer" (`makeDesktopItem`, icon `view-right-pane`).
 |---|---|
 | Enter | New line. It never sends. |
 | Ctrl+Enter (normal or insert) | Send. |
-| `:w`, `:wq`, `:x`, `:wa`, `:wqa`, `:xa` | Send. These only apply to the exact command, so `:w file` and `:%s/q/x/` behave normally. |
 | `:q`, `:qa`, `:quit`, `:qall` | Hide the drawer. |
 | Ctrl+V (insert) | Paste the clipboard text (`<C-r><C-o>+`). The drawer intercepts it first when the clipboard holds files or an image (3.8). |
 | Everything else | Neovim, unmodified (counts, operators, text objects, undo, registers, macros, visual mode). |
@@ -196,8 +195,8 @@ could not be extracted: it is tied to Zed's editor and a newer GPUI.
     two-face, in Rosé Pine colours), a language label and a copy button. 23
     languages are covered by a test, including TS, JS, Rust, PHP, Go, Python,
     Nix, shell, SQL, Java, C/C++, Kotlin and Swift.
-  - Bare `http(s)://` URLs are linked too. Links are underlined and open on
-    click.
+  - Bare `http(s)://` URLs are linked too. Links are underlined, show a
+    pointing-hand cursor on hover, and open on a click that selected nothing.
 - **Thinking**: one line, "Thinking" plus the first line in italics. A click
   expands it.
 - **Plans** (ACP `plan`): a checklist with pending, in-progress and
@@ -690,10 +689,10 @@ Rex (section 8).
 | 3 | Ctrl+Q, i3 kill and `$mod+a` must hide, not quit, and keep the chats. | GPUI exits when its last window closes, so the window goes to the scratchpad. `on_window_should_close` returns false. |
 | 4 | Must not be movable by i3 drags. | It snaps back after `SETTLE`. |
 | 5 | Must float above all windows on every workspace. | Notification window type, i3 floating and sticky. |
-| 6 | Enter must not send. Ctrl+Enter sends, and so do Esc then `:w`. | Neovim keymaps and command abbreviations. |
+| 6 | Enter must not send. Ctrl+Enter sends. `:w` used to send too; the user later asked to remove that ("remove :w thing alias to submit"). | Neovim keymaps. |
 | 7 | Must show no Vim chrome (no buffer line, no INSERT text). | Neovim is headless. Only the text is drawn. The mode is a colour. |
 | 8 | Leaving insert mode must not lag. | `ttimeoutlen = 0`. |
-| 9 | Sent messages must not end in a stray `:` ("hey\n:"). | Not reproduced with Ctrl+Enter or Esc then `:w`, slow or fast. Probably cured by the `ttimeoutlen` change (inferred, unconfirmed). |
+| 9 | Sent messages must not end in a stray `:` ("hey\n:"). | Not reproduced with Ctrl+Enter or Esc then `:w`, slow or fast. Probably cured by the `ttimeoutlen` change (inferred, unconfirmed). `:w` no longer sends, which also removes that path. |
 | 10 | Closing the only tab must not just swap an empty chat for a new empty "Chat N+1"; a lone tab with a conversation must still close ("if theres only 1 tab i should still b able to close it"). | An empty lone tab ignores close; any other lone tab closes to history and a fresh chat replaces it. |
 | 11 | Text must wrap and nothing may overflow at any width: approval commands, long tool titles, footer chips and usage, tab icons. | `min_w_0`, wrapping rows and footer lines. Each was a user screenshot. |
 | 12 | Icons need padding. Tab icons and chips were "too tight". | The icon and label are a flex row with a gap. |
@@ -733,7 +732,7 @@ app, 2.4k in ui, 170 lines of Lua, and 41 tests.
 | `src/i3.rs` | `focused_area`, `drawer_rect`, `place`, `hide`, `show`. Shells out to `i3-msg` piped through `jq`. |
 | `src/store.rs` | `chats.json` load and save. |
 | `src/nvim.rs` | Spawns Neovim, a minimal hand-written msgpack codec, fire-and-forget notifications, events, and GPUI keystroke → Neovim notation. |
-| `src/nvim.lua` | Runs in Neovim: buffers, keymaps, `:w`/`:q` aliases, and pushes `state`/`submit`/`cancel`/`hide` with `rpcnotify` from autocmds. The channel is found as the `stdio` entry of `nvim_list_chans()`. |
+| `src/nvim.lua` | Runs in Neovim: buffers, keymaps, `:q` aliases, and pushes `state`/`submit`/`cancel`/`hide` with `rpcnotify` from autocmds. The channel is found as the `stdio` entry of `nvim_list_chans()`. |
 | `src/agent.rs` | The ACP client: `Session` (send, cancel, answer, reply, set, rewind), the `Reader` thread, the `Event` enum, `Form::parse`, `list_sessions`, `fit_image`. |
 | `src/chat.rs` | The data model (`Chat`, `Message`, `Meta`, `Prompt`), `apply(Event)`, turns, approvals, questions, cut, shell, markdown export, completions, file matching. |
 | `src/clipboard.rs` | xclip TARGETS, uri-list and image paste. |
