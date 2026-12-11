@@ -854,9 +854,8 @@ app, 2.4k in ui, 170 lines of Lua, and 41 tests.
      The first attempt rendered black.
 3. **UI state keyed by message index is fragile.**
    - Hidden subagent steps broke search scrolling.
-   - Retry/Edit truncates a chat. Notes past the cut are now dropped
-     (fixed after 5e204aa); selection and expanded cards are still not
-     remapped.
+   - Retry/Edit truncates a chat. v1 drops the notes, expanded cards and
+     selection past the cut rather than remapping them.
    - Use stable message ids.
 4. **Stringly-typed protocol values** (`kind`, `status`, mode ids) are
    compared as strings across layers (inferred).
@@ -1170,9 +1169,8 @@ Open bugs and questions:
   confirmation it is gone.
 - Retry/Edit sends `_session/rewind` and then the prompt back to back.
   Ordering under load is unverified.
-- Selection and expanded state are keyed by message index and not
-  remapped after a rewind truncates the chat (inferred). Notes past the
-  cut are dropped.
+- Notes, selection and expanded state are keyed by message index; a
+  rewind drops the ones past the cut rather than remapping them.
 
 Shortcuts marked in code (`shortcut:`):
 - search tints whole messages, not the matched words;

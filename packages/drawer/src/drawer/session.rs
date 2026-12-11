@@ -194,7 +194,10 @@ impl Drawer {
         if let Some(chat) = self.chat_mut(id) {
             chat.cut(index);
         }
+        // What was kept by position past the cut belongs to messages now gone.
         self.focused = None;
+        self.selection = None;
+        self.expanded.retain(|&(chat, i)| chat != id || i < index);
         match cursor {
             Some(cursor) => {
                 if let Some(Err(e)) = self.sessions.get_mut(&id).map(|s| s.rewind(&cursor)) {
