@@ -326,6 +326,12 @@ impl Session {
         self.out.lock().unwrap().session_call("session/prompt", json!({ "prompt": prompt }), false)
     }
 
+    /// Prompts sent and not answered yet: more than one when some joined a
+    /// running turn.
+    pub fn queued(&self) -> usize {
+        self.out.lock().unwrap().prompts.len()
+    }
+
     /// Stops the turn; it ends with `TurnDone { stop_reason: "cancelled", .. }`.
     pub fn cancel(&mut self) -> io::Result<()> {
         self.out.lock().unwrap().session_call("session/cancel", json!({}), true)

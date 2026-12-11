@@ -13,15 +13,17 @@ impl Drawer {
         chats.sort_by_key(|c| (!c.pinned, std::cmp::Reverse(c.updated)));
         let rows = chats.into_iter().map(|chat| {
             let id = chat.id;
+            let chat_id = Some(id);
             let detail = format!("{} · {}", count(chat.user_messages(), "message"), ago(chat.updated));
+            let act = |action| Self::act(cx, action);
             ui::HistoryRow::new(("history", id), self.title(chat), detail)
                 .current(id == self.active)
-                .on_open(Self::on(cx, move |d, cx| d.open(id, cx)))
-                .action("pin", "󰐃", chat.pinned, Self::on(cx, move |d, cx| d.toggle_pin(id, cx)))
-                .action("fork", "󰘬", false, Self::on(cx, move |d, cx| d.fork(id, cx)))
-                .action("rename", "󰏫", false, Self::on(cx, move |d, cx| d.start_rename(id, cx)))
-                .action("export", "󰈔", false, Self::on(cx, move |d, cx| d.export(id, cx)))
-                .action("delete", "󰆴", false, Self::on(cx, move |d, cx| d.delete(id, cx)))
+                .on_open(act(Action::Open { chat: id }))
+                .action("pin", "󰐃", chat.pinned, act(Action::Pin { chat: chat_id, pinned: !chat.pinned }))
+                .action("fork", "󰘬", false, act(Action::Fork { chat: chat_id }))
+                .action("rename", "󰏫", false, act(Action::StartRename { chat: chat_id }))
+                .action("export", "󰈔", false, act(Action::Export { chat: chat_id, path: None }))
+                .action("delete", "󰆴", false, act(Action::Delete { chat: chat_id }))
                 .into_any_element()
         });
         let mut rows: Vec<AnyElement> = rows.collect();
@@ -36,9 +38,8 @@ impl Drawer {
                 let title = if s.title.is_empty() { "Untitled".to_string() } else { s.title.clone() };
                 let when = s.updated.get(..10).unwrap_or("");
                 let detail = format!("{} · {when}", tilde(&s.cwd));
-                let picked = s.clone();
                 ui::HistoryRow::new(("stored", i), title, detail)
-                    .on_open(Self::on(cx, move |d, cx| d.import(picked.clone(), cx)))
+                    .on_open(Self::act(cx, Action::Import { session: s.id.clone() }))
                     .into_any_element()
             })
             .collect();

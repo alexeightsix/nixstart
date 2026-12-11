@@ -1,0 +1,377 @@
+//! What the control socket can ask without changing anything: the drawer's
+//! state, a chat's messages, the files "@" would offer, and waiting for a
+//! turn to end.
+
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use gpui::Context;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::action::{Reply, respond};
+use super::footer::notes;
+use super::prompt::{COMPLETIONS, browse};
+use super::search::copy_text;
+use super::*;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "query", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Query {
+    /// The window, the tabs, every chat, and `chat`'s details.
+    State { chat: Option<usize> },
+    /// A chat's messages, from index `from`.
+    Messages { chat: Option<usize>, from: Option<usize> },
+    /// The files "@`pattern`" offers in the chat's folder.
+    Files { chat: Option<usize>, pattern: String, limit: Option<usize> },
+    /// Until the chat's turn ends or it needs the user, or `timeout`
+    /// seconds (600 by default): why, and the turn's messages.
+    Wait { chat: Option<usize>, timeout: Option<f64> },
+}
+
+impl Query {
+    /// For `drawer ctl <name>`, which must tell queries from actions.
+    pub const NAMES: [&str; 4] = ["state", "messages", "files", "wait"];
+}
+
+/// A `wait` not answered yet.
+pub(super) struct Waiter {
+    chat: usize,
+    until: Instant,
+    reply: Reply,
+}
+
+impl Drawer {
+    pub(super) fn query(&mut self, query: Query, reply: Reply, cx: &mut Context<Self>) {
+        let answer = |result| {
+            reply.send(respond(result)).ok();
+        };
+        match query {
+            Query::State { chat } => answer(self.chat_id(chat).map(|id| self.state(id))),
+            Query::Messages { chat, from } => answer(self.chat_id(chat).map(|id| {
+                let chat = self.chat(id).expect("checked");
+                json!({ "chat": id, "messages": messages(chat, from.unwrap_or(0)) })
+            })),
+            Query::Files { chat, pattern, limit } => match self.chat_id(chat) {
+                Ok(id) => self.files(id, pattern, limit.unwrap_or(COMPLETIONS), reply, cx),
+                Err(e) => answer(Err(e)),
+            },
+            Query::Wait { chat, timeout } => match self.chat_id(chat) {
+                Ok(id) => {
+                    // Nothing running (or already waiting on the user) answers at once.
+                    match wait_reason(self.chat(id).expect("checked")) {
+                        Some(reason) => answer(Ok(self.waited(id, reason))),
+                        None => {
+                            let until = Instant::now() + Duration::from_secs_f64(timeout.unwrap_or(600.).clamp(0., 86_400.));
+                            self.waiters.push(Waiter { chat: id, until, reply });
+                        }
+                    }
+                }
+                Err(e) => answer(Err(e)),
+            },
+        }
+    }
+
+    /// Answers the waits whose chat stopped or needs the user, or whose
+    /// time is up. Called on a timer.
+    pub fn check_waiters(&mut self) {
+        let now = Instant::now();
+        for waiter in std::mem::take(&mut self.waiters) {
+            let reason = match self.chat(waiter.chat) {
+                None => {
+                    waiter.reply.send(respond(Err(format!("chat {} was deleted", waiter.chat)))).ok();
+                    continue;
+                }
+                Some(chat) => wait_reason(chat).or((now >= waiter.until).then_some("timeout")),
+            };
+            match reason {
+                Some(reason) => {
+                    waiter.reply.send(respond(Ok(self.waited(waiter.chat, reason)))).ok();
+                }
+                None => self.waiters.push(waiter),
+            }
+        }
+    }
+
+    /// A wait's answer: why it ended, what waits on the user, and the
+    /// messages since the last of the user's.
+    fn waited(&self, id: usize, reason: &str) -> Value {
+        let chat = self.chat(id).expect("checked");
+        let from = chat.messages.iter().rposition(|m| matches!(m, Message::User { .. })).unwrap_or(0);
+        json!({
+            "chat": id,
+            "reason": reason,
+            "permission": permission(chat),
+            "question": question(chat),
+            "messages": messages(chat, from),
+        })
+    }
+
+    /// The files "@`query`" lists: from / or ~ any folder's, else the
+    /// chat's folder's, listed off the UI thread the first time.
+    fn files(&mut self, id: usize, query: String, limit: usize, reply: Reply, cx: &mut Context<Self>) {
+        let send = move |files: Vec<String>| {
+            reply.send(respond(Ok(json!({ "files": files })))).ok();
+        };
+        if query.starts_with('/') || query.starts_with('~') {
+            return send(browse(&query).into_iter().take(limit).collect());
+        }
+        let folder = self.folder(self.chat(id).expect("checked"));
+        if let Some(files) = self.file_lists.get(&folder).filter(|f| !f.is_empty()) {
+            return send(chat::match_files(files, &query, limit).into_iter().cloned().collect());
+        }
+        cx.spawn(async move |this, cx| {
+            let listed = {
+                let folder = folder.clone();
+                cx.background_executor().spawn(async move { files::files_in(&folder) }).await
+            };
+            send(chat::match_files(&listed, &query, limit).into_iter().cloned().collect());
+            this.update(cx, |d, _| d.file_lists.insert(folder, Rc::new(listed))).ok();
+        })
+        .detach();
+    }
+
+    fn state(&self, id: usize) -> Value {
+        let chat = self.chat(id).expect("checked");
+        let tabs: Vec<Value> = self
+            .tab_order()
+            .into_iter()
+            .filter_map(|id| self.chat(id))
+            .map(|c| {
+                json!({ "chat": c.id, "title": c.title, "pinned": c.pinned, "busy": c.busy, "unread": c.unread, "waiting": c.waiting() })
+            })
+            .collect();
+        let chats: Vec<Value> = self
+            .chats
+            .iter()
+            .map(|c| {
+                let updated = c.updated.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                json!({
+                    "chat": c.id, "title": c.title, "open": c.open, "pinned": c.pinned,
+                    "folder": self.folder(c), "messages": c.messages.len(), "updated": updated,
+                })
+            })
+            .collect();
+        let stored: Vec<Value> = self
+            .stored
+            .iter()
+            .map(|s| json!({ "session": s.id, "title": s.title, "folder": s.cwd, "updated": s.updated }))
+            .collect();
+        let settings: Vec<Value> = chat
+            .settings
+            .iter()
+            .map(|s| {
+                let options: Vec<Value> = s.options.iter().map(|(value, name)| json!({ "value": value, "name": name })).collect();
+                json!({ "id": s.id, "name": s.name, "current": s.current, "options": options })
+            })
+            .collect();
+        let completion = (id == self.active).then(|| self.completion()).flatten().map(|c| {
+            let items: Vec<&str> = c.items.iter().map(|(label, _)| label.as_str()).collect();
+            json!({ "title": c.title, "items": items, "pick": self.pick.min(c.items.len() - 1) })
+        });
+        let footer_menu = self.footer_menu.map(|m| serde_json::to_value(m).unwrap_or_default());
+        let mcp: Vec<Value> = self.mcp.iter().map(|(name, status)| json!({ "name": name, "status": status })).collect();
+        json!({
+            "visible": self.visible,
+            "push": self.push,
+            "width": self.width,
+            "percent": self.width as f32 * 100. / self.area.w as f32,
+            "text_size": self.text_size,
+            "view": if self.view == View::History { "history" } else { "chat" },
+            "active": self.active,
+            "tabs": tabs,
+            "chats": chats,
+            "stored": stored,
+            "renaming": self.renaming.as_ref().map(|(id, p)| json!({ "chat": id, "text": p.text })),
+            "search": self.search.as_ref().map(|s| json!({ "query": s.prompt.text, "matches": s.matches, "current": s.current })),
+            "focused": self.focused,
+            "menu": self.menu,
+            "footer_menu": footer_menu,
+            "completion": completion,
+            "mcp": mcp,
+            "chat": {
+                "chat": id,
+                "title": chat.title,
+                "folder": self.folder(chat),
+                "busy": chat.busy,
+                "waiting": chat.waiting(),
+                "unread": chat.unread,
+                "queued": self.sessions.get(&id).map_or(0, |s| s.queued()),
+                "prompt": { "text": chat.prompt.text, "mode": chat.prompt.mode },
+                "files": chat.files,
+                "shell_output_pending": !chat.shell_context.is_empty(),
+                "settings": settings,
+                "permission": permission(chat),
+                "question": question(chat),
+                "notes": notes(chat),
+                "expanded": self.expanded.iter().filter(|(c, _)| *c == id).map(|(_, i)| i).collect::<Vec<_>>(),
+                "meta": chat.meta,
+                "messages": chat.messages.len(),
+                "commands": chat.commands.iter().map(|c| &c.name).collect::<Vec<_>>(),
+            },
+        })
+    }
+}
+
+/// Why a wait on `chat` would end now: it needs the user, or it is not working.
+pub(super) fn wait_reason(chat: &Chat) -> Option<&'static str> {
+    if permission(chat).is_some() {
+        Some("permission")
+    } else if question(chat).is_some() {
+        Some("question")
+    } else if !chat.busy {
+        Some("done")
+    } else {
+        None
+    }
+}
+
+/// Messages from `from` on, as JSON.
+pub(super) fn messages(chat: &Chat, from: usize) -> Vec<Value> {
+    chat.messages.iter().enumerate().skip(from).map(|(i, m)| message(i, m, chat.bookmarks.contains(&i))).collect()
+}
+
+/// A message as JSON: its index, kind and text (what its copy button copies),
+/// with what else a reader needs to act on it.
+pub(super) fn message(index: usize, m: &Message, noted: bool) -> Value {
+    let kind = match m {
+        Message::User { .. } => "user",
+        Message::Agent(_) => "agent",
+        Message::Thought(_) => "thought",
+        Message::Plan(_) => "plan",
+        Message::Question { .. } => "question",
+        Message::Tool { .. } => "tool",
+        Message::Error(_) => "error",
+    };
+    let mut json = json!({ "index": index, "kind": kind, "text": copy_text(m) });
+    if noted {
+        json["noted"] = true.into();
+    }
+    match m {
+        Message::User { files, .. } if !files.is_empty() => json["files"] = json!(files),
+        Message::Tool { title, kind, status, parent, approval, .. } => {
+            json["title"] = json!(chat::tool_title(title, kind));
+            json["tool_kind"] = json!(kind);
+            json["status"] = json!(status);
+            if parent.is_some() {
+                json["parent"] = json!(parent);
+            }
+            json["waiting"] = approval.is_some().into();
+        }
+        Message::Question { answer, request, .. } => {
+            json["answer"] = json!(answer);
+            json["waiting"] = request.is_some().into();
+        }
+        _ => {}
+    }
+    json
+}
+
+/// The permission request waiting in `chat`, with its numbered choices.
+fn permission(chat: &Chat) -> Option<Value> {
+    chat.messages.iter().enumerate().rev().find_map(|(i, m)| match m {
+        Message::Tool { approval: Some(a), title, kind, input, .. } => {
+            let choices: Vec<Value> = a
+                .choices
+                .iter()
+                .enumerate()
+                .map(|(n, c)| json!({ "n": n + 1, "id": c.id, "name": c.name, "kind": c.kind }))
+                .collect();
+            Some(json!({ "message": i, "title": chat::tool_title(title, kind), "input": input, "choices": choices }))
+        }
+        _ => None,
+    })
+}
+
+/// The question waiting in `chat`: its fields, options and picks.
+fn question(chat: &Chat) -> Option<Value> {
+    chat.messages.iter().enumerate().rev().find_map(|(i, m)| match m {
+        Message::Question { form, picked, request: Some(_), .. } => {
+            let fields: Vec<Value> = form
+                .fields
+                .iter()
+                .enumerate()
+                .map(|(f, field)| {
+                    let options: Vec<Value> =
+                        field.options.iter().map(|(value, about)| json!({ "value": value, "description": about })).collect();
+                    json!({
+                        "field": f, "key": field.key, "title": field.title, "description": field.description,
+                        "multi": field.multi, "free_text": field.options.is_empty(),
+                        "options": options, "picked": picked.get(f),
+                    })
+                })
+                .collect();
+            Some(json!({ "message": i, "text": form.message, "fields": fields }))
+        }
+        _ => None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::{self, Event::*};
+
+    fn examples() -> Vec<Query> {
+        vec![
+            Query::State { chat: Some(1) },
+            Query::Messages { chat: None, from: Some(3) },
+            Query::Files { chat: None, pattern: "src/ma".into(), limit: Some(5) },
+            Query::Wait { chat: Some(2), timeout: Some(30.) },
+        ]
+    }
+
+    #[test]
+    fn every_query_round_trips() {
+        use super::super::action::Request;
+        let examples = examples();
+        for query in &examples {
+            let json = serde_json::to_string(query).unwrap();
+            assert_eq!(Request::parse(&json), Ok(Request::Query(query.clone())), "{json}");
+        }
+        let named: Vec<String> = examples.iter().map(|q| serde_json::to_value(q).unwrap()["query"].as_str().unwrap().into()).collect();
+        let all = super::super::action::tests::variants::<Query>("query");
+        assert_eq!(named, all, "every query needs an example, in order");
+        assert_eq!(Query::NAMES.map(String::from).to_vec(), all);
+    }
+
+    #[test]
+    fn waits_end_when_the_turn_does_or_the_user_is_needed() {
+        let mut chat = Chat::new(1);
+        chat.send("hi".into());
+        chat.busy = true;
+        assert_eq!(wait_reason(&chat), None);
+        let ask = Permission {
+            request: json!(1),
+            tool: agent::ToolCall { id: "t".into(), title: Some("Bash".into()), ..Default::default() },
+            choices: vec![agent::Choice { id: "allow".into(), name: "Yes".into(), kind: "allow_once".into() }],
+        };
+        chat.apply(ask);
+        assert_eq!(wait_reason(&chat), Some("permission"));
+        assert_eq!(permission(&chat).unwrap()["choices"][0], json!({ "n": 1, "id": "allow", "name": "Yes", "kind": "allow_once" }));
+        chat.apply(TextDelta("Done.".into()));
+        chat.apply(TurnDone { stop_reason: "end_turn".into(), input: 1, output: 1 });
+        assert_eq!(wait_reason(&chat), Some("done"));
+    }
+
+    #[test]
+    fn messages_are_json() {
+        let mut chat = Chat::new(1);
+        chat.send("hi".into());
+        chat.apply(Tool(agent::ToolCall {
+            id: "t".into(),
+            kind: Some("execute".into()),
+            input: Some("ls".into()),
+            output: Some("a".into()),
+            status: Some("completed".into()),
+            ..Default::default()
+        }));
+        chat.bookmarks = vec![0];
+        let all = messages(&chat, 0);
+        assert_eq!(all[0], json!({ "index": 0, "kind": "user", "text": "hi", "noted": true }));
+        assert_eq!(
+            all[1],
+            json!({ "index": 1, "kind": "tool", "text": "ls\na", "title": "execute", "tool_kind": "execute", "status": "completed", "waiting": false })
+        );
+        assert_eq!(messages(&chat, 1).len(), 1);
+    }
+}

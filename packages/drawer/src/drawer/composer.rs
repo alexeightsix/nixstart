@@ -8,7 +8,7 @@ impl Drawer {
     pub(super) fn composer(&self, cx: &Context<Self>) -> impl IntoElement {
         let chat = self.active_chat();
         let files = chat.files.iter().enumerate().map(|(i, path)| {
-            let remove = Some(Self::on(cx, move |d, cx| d.remove_file(i, cx)));
+            let remove = Some(Self::act(cx, Action::RemoveFile { chat: None, index: i }));
             attachment(("file", i), path, px(56.), remove, self.player(path, cx))
         });
         ui::Composer::new(
@@ -25,10 +25,14 @@ impl Drawer {
             chips.into_iter().fold(composer, |composer, chip| composer.tool(chip))
         })
         // While it works, a written prompt is sent (it joins the turn); an empty one stops it.
-        .on_send(Self::on(cx, |d, _| {
-            let chat = d.active_chat();
-            if chat.busy && chat.prompt.text.trim().is_empty() && chat.files.is_empty() { d.stop() } else { d.nvim.submit() }
-        }))
+        .on_send(Self::act(
+            cx,
+            if chat.busy && chat.prompt.text.trim().is_empty() && chat.files.is_empty() {
+                Action::Stop { chat: None }
+            } else {
+                Action::Send { chat: None, text: None, files: Vec::new() }
+            },
+        ))
     }
 
     /// The model, effort and mode, as chips that open their menus.
@@ -42,7 +46,7 @@ impl Drawer {
                 _ => name.clone(),
             };
             let open = self.menu.as_deref() == Some(id);
-            let toggle = setting.id.clone();
+            let toggle = Action::ToggleMenu { setting: setting.id.clone() };
             let icon = match *id {
                 "model" => "󰧑",
                 "effort" => "󰓅",
@@ -50,7 +54,7 @@ impl Drawer {
             };
             Some(
                 ui::menu_chip(SharedString::from(format!("setting-{id}")), icon, label, open, true)
-                    .on_click(cx.listener(move |d, _, _, cx| d.toggle_menu(toggle.clone(), cx))),
+                    .on_click(cx.listener(move |d, _, _, cx| d.dispatch(toggle.clone(), cx))),
             )
         });
         // The folder Claude works in; chosen before the first message.
@@ -58,7 +62,9 @@ impl Drawer {
         let id = chat.id;
         let fresh = chat.messages.is_empty();
         let folder = ui::menu_chip("setting-folder", "󰉋", folder, false, fresh)
-            .when(fresh, |c| c.on_click(cx.listener(move |d, _, _, cx| d.pick_folder(id, cx))));
+            .when(fresh, |c| {
+                c.on_click(cx.listener(move |d, _, _, cx| d.dispatch(Action::SetFolder { chat: Some(id), folder: None }, cx)))
+            });
         Some(std::iter::once(folder).chain(chips).collect())
     }
 }

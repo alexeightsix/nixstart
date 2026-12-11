@@ -14,7 +14,7 @@ impl Drawer {
             .items
             .into_iter()
             .enumerate()
-            .map(|(i, (label, _))| (SharedString::from(label), i == picked, Self::on(cx, move |d, cx| d.complete(i, cx))))
+            .map(|(i, (label, _))| (SharedString::from(label), i == picked, Self::act(cx, Action::Complete { index: i })))
             .collect();
         Some(ui::menu(completion.title, items).into_any_element())
     }
@@ -27,9 +27,8 @@ impl Drawer {
             .options
             .iter()
             .map(|(value, name)| {
-                let (id, value) = (setting.id.clone(), value.clone());
-                let current = value == setting.current;
-                (SharedString::from(name.clone()), current, Self::on(cx, move |d, cx| d.set(id.clone(), value.clone(), cx)))
+                let set = Action::Set { chat: None, setting: setting.id.clone(), value: value.clone() };
+                (SharedString::from(name.clone()), *value == setting.current, Self::act(cx, set))
             })
             .collect();
         Some(ui::menu(setting.name.clone(), items).into_any_element())
@@ -39,41 +38,41 @@ impl Drawer {
     pub(super) fn context_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (position, target) = self.context?;
         // Every item closes the menu, then does its thing.
-        let item = |label: &str, hint: &'static str, f: Rc<dyn Fn(&mut Self, &mut Context<Self>)>| {
+        let item = |label: &str, hint: &'static str, action: Action| {
             let run = Self::on(cx, move |d, cx| {
-                d.context = None;
-                f(d, cx);
-                cx.notify();
+                d.dispatch(Action::CloseMenus, cx);
+                d.dispatch(action.clone(), cx);
             });
             (SharedString::from(label.to_string()), hint, run)
         };
         let mut items: Vec<(SharedString, &'static str, ui::OnClick)> = Vec::new();
         match target {
-            MenuFor::Message(index) => {
+            MenuFor::Message(message) => {
                 if self.selected_text().is_some() {
-                    items.push(item("Copy", "Ctrl+C", Rc::new(|d, cx| d.copy_selection(cx))));
+                    items.push(item("Copy", "Ctrl+C", Action::CopySelection));
                 }
-                items.push(item("Copy message", "", Rc::new(move |d, cx| d.copy_message(index, cx))));
-                if matches!(self.active_chat().messages.get(index), Some(Message::User { .. })) {
-                    items.push(item("Retry", "", Rc::new(move |d, cx| d.redo(index, false, cx))));
-                    items.push(item("Edit", "", Rc::new(move |d, cx| d.redo(index, true, cx))));
+                items.push(item("Copy message", "", Action::CopyMessage { chat: None, message }));
+                if matches!(self.active_chat().messages.get(message), Some(Message::User { .. })) {
+                    items.push(item("Retry", "", Action::Retry { chat: None, message }));
+                    items.push(item("Edit", "", Action::Edit { chat: None, message }));
                 }
-                items.push(item("Search in chat", "Ctrl+F", Rc::new(|d, cx| d.start_search(cx))));
+                items.push(item("Search in chat", "Ctrl+F", Action::Search { query: None }));
             }
             MenuFor::Tab(id) => {
                 let Some(chat) = self.chat(id) else { return None };
-                items.push(item("Rename", "Ctrl+R", Rc::new(move |d, cx| d.start_rename(id, cx))));
-                items.push(item("Fork", "", Rc::new(move |d, cx| d.fork(id, cx))));
-                items.push(item(if chat.pinned { "Unpin" } else { "Pin" }, "", Rc::new(move |d, cx| d.toggle_pin(id, cx))));
-                items.push(item("Export as markdown…", "", Rc::new(move |d, cx| d.export(id, cx))));
+                let chat_id = Some(id);
+                items.push(item("Rename", "Ctrl+R", Action::StartRename { chat: chat_id }));
+                items.push(item("Fork", "", Action::Fork { chat: chat_id }));
+                let pin = Action::Pin { chat: chat_id, pinned: !chat.pinned };
+                items.push(item(if chat.pinned { "Unpin" } else { "Pin" }, "", pin));
+                items.push(item("Export as markdown…", "", Action::Export { chat: chat_id, path: None }));
                 if !chat.pinned {
-                    items.push(item("Close", "Ctrl+W", Rc::new(move |d, cx| d.close(id, cx))));
+                    items.push(item("Close", "Ctrl+W", Action::Close { chat: chat_id }));
                 }
             }
         }
         let close = |d: &mut Self, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
-            d.context = None;
-            cx.notify();
+            d.dispatch(Action::CloseMenus, cx);
         };
         Some(
             div()

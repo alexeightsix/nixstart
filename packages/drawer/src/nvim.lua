@@ -138,6 +138,14 @@ function Drawer.replace(text, at)
   push()
 end
 
+-- Replaces the text of the buffer called `name`, shown or not.
+function Drawer.set(name, text)
+  local buf = bufs[name]
+  if buf and vim.api.nvim_buf_is_valid(buf) then
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text, '\n'))
+  end
+end
+
 -- Sends the current buffer, as Ctrl+Enter does.
 Drawer.submit = submit
 

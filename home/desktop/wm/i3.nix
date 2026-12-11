@@ -121,6 +121,9 @@ in
 {
   # In the launcher too (AGENTS.md); $mod+a below is the usual way.
   home.packages = [ pkgs.drawer ];
+  # How agents drive the drawer (`drawer ctl`), for Claude Code and the rest.
+  home.file.".claude/skills/drawer/SKILL.md".source = ../../../packages/drawer/skill/SKILL.md;
+  home.file.".agents/skills/drawer/SKILL.md".source = ../../../packages/drawer/skill/SKILL.md;
 
   xdg.configFile."i3/config".text = ''
     set $mod Mod4

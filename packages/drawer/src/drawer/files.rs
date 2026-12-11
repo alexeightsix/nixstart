@@ -4,34 +4,9 @@ use std::{path::PathBuf, time::Duration};
 
 use gpui::{AnyElement, Context};
 
-use crate::clipboard;
-
 use super::*;
 
 impl Drawer {
-    /// Attaches the clipboard's files or image. False if it holds neither,
-    /// so Neovim pastes the text.
-    pub(super) fn paste_files(&mut self, cx: &mut Context<Self>) -> bool {
-        let files = clipboard::files(&store::dir());
-        if files.is_empty() {
-            return false;
-        }
-        let active = self.active;
-        if let Some(chat) = self.chat_mut(active) {
-            chat.files.extend(files);
-        }
-        cx.notify();
-        true
-    }
-
-    pub(super) fn remove_file(&mut self, index: usize, cx: &mut Context<Self>) {
-        let active = self.active;
-        if let Some(chat) = self.chat_mut(active).filter(|c| index < c.files.len()) {
-            chat.files.remove(index);
-            cx.notify();
-        }
-    }
-
     /// Lists the files of the active chat's folder for "@", once, off the UI thread.
     pub(super) fn list_files(&mut self, cx: &mut Context<Self>) {
         let folder = self.folder(self.active_chat());
@@ -91,8 +66,7 @@ impl Drawer {
     /// Whether the sound at `path` is playing, and what plays or stops it.
     pub(super) fn player(&self, path: &std::path::Path, cx: &Context<Self>) -> (bool, ui::OnClick) {
         let playing = self.playing.borrow().as_ref().is_some_and(|(p, _)| p == path);
-        let path = path.to_path_buf();
-        (playing, Self::on(cx, move |d, cx| d.play(path.clone(), cx)))
+        (playing, Self::act(cx, Action::Play { path: path.to_path_buf() }))
     }
 }
 

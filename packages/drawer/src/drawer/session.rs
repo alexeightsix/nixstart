@@ -72,26 +72,31 @@ impl Drawer {
         cx.notify();
     }
 
-    /// Stops the answer being written in the chat on screen.
-    pub(super) fn stop(&mut self) {
-        if let Some(Err(e)) = self.sessions.get_mut(&self.active).map(|s| s.cancel()) {
+    /// Stops the answer being written in the chat.
+    pub(super) fn stop(&mut self, id: usize) {
+        if let Some(Err(e)) = self.sessions.get_mut(&id).map(|s| s.cancel()) {
             eprintln!("drawer: cannot cancel: {e}");
         }
     }
 
-    pub(super) fn toggle_menu(&mut self, setting: String, cx: &mut Context<Self>) {
-        self.menu = if self.menu.as_ref() == Some(&setting) { None } else { Some(setting) };
-        cx.notify();
-    }
-
-    /// Changes a setting of the chat on screen; the session confirms it
-    /// with new settings.
-    pub(super) fn set(&mut self, setting: String, value: String, cx: &mut Context<Self>) {
-        self.menu = None;
-        if let Some(Err(e)) = self.sessions.get_mut(&self.active).map(|s| s.set(&setting, &value)) {
-            eprintln!("drawer: cannot set {setting}: {e}");
+    /// Changes one of the chat's settings to one of its values; the
+    /// session confirms it with new settings.
+    pub(super) fn set(&mut self, id: usize, setting: String, value: String, cx: &mut Context<Self>) -> Result<(), String> {
+        let chat = self.chat(id).ok_or("no such chat")?;
+        let Some(known) = chat.settings.iter().find(|s| s.id == setting) else {
+            let ids: Vec<&str> = chat.settings.iter().map(|s| s.id.as_str()).collect();
+            return Err(format!("no setting {setting:?}; there are {ids:?} (none until the session starts)"));
+        };
+        if !known.options.iter().any(|(v, _)| *v == value) {
+            let values: Vec<&str> = known.options.iter().map(|(v, _)| v.as_str()).collect();
+            return Err(format!("{setting} cannot be {value:?}; it can be {values:?}"));
         }
+        self.menu = None;
         cx.notify();
+        match self.sessions.get_mut(&id).map(|s| s.set(&setting, &value)) {
+            Some(Err(e)) => Err(format!("cannot set {setting}: {e}")),
+            _ => Ok(()),
+        }
     }
 
     pub(super) fn on_agent(&mut self, id: usize, event: agent::Event, cx: &mut Context<Self>) {
@@ -125,22 +130,21 @@ impl Drawer {
         cx.notify();
     }
 
-    /// Answers question `index` of the chat on screen with what is picked
-    /// (and typed in the prompt), or skips it.
-    pub(super) fn reply_question(&mut self, index: usize, answer: bool, cx: &mut Context<Self>) {
-        let id = self.active;
-        let typed = self.active_chat().prompt.text.clone();
-        let free_text = matches!(self.active_chat().messages.get(index),
+    /// Answers question `index` of chat `id` with what is picked and `typed`
+    /// for its free-text field (the prompt's text if None), or skips it
+    /// (`answer` None).
+    pub(super) fn reply_question(&mut self, id: usize, index: usize, answer: Option<Option<String>>, cx: &mut Context<Self>) {
+        let Some(chat) = self.chat(id) else { return };
+        let from_prompt = matches!(answer, Some(None));
+        let typed = answer.map(|typed| typed.unwrap_or_else(|| chat.prompt.text.clone()));
+        let free_text = matches!(chat.messages.get(index),
             Some(Message::Question { form, .. }) if form.fields.iter().any(|f| f.options.is_empty()));
-        let Some((request, answers)) = self.chat_mut(id).and_then(|c| c.answer_question(index, answer.then_some(typed.as_str()))) else {
+        let Some((request, answers)) = self.chat_mut(id).and_then(|c| c.answer_question(index, typed.as_deref())) else {
             return;
         };
-        // What was typed went into the answer.
-        if answer && free_text && !typed.trim().is_empty() {
-            if let Some(chat) = self.chat_mut(id) {
-                chat.prompt.text.clear();
-            }
-            self.nvim.replace("", 0);
+        // What was typed in the prompt went into the answer.
+        if from_prompt && free_text && typed.is_some_and(|t| !t.trim().is_empty()) {
+            self.set_prompt(id, String::new(), cx);
         }
         if let Some(Err(e)) = self.sessions.get_mut(&id).map(|s| s.reply(&request, answers)) {
             self.fail(id, format!("Claude Code stopped: {e}"));
@@ -148,55 +152,41 @@ impl Drawer {
         cx.notify();
     }
 
-    /// Answers the permission waiting in the chat on screen with its choice
-    /// `n` (from 0), or its first "allow once" for None; whether one waited.
-    pub(super) fn answer_by_key(&mut self, n: Option<usize>, cx: &mut Context<Self>) -> bool {
-        let chat = self.active_chat();
-        let waiting = chat.messages.iter().enumerate().rev().find_map(|(i, m)| match m {
-            Message::Tool { approval: Some(a), .. } => Some((i, a)),
-            _ => None,
-        });
-        let Some((index, approval)) = waiting else { return false };
-        let choice = match n {
-            Some(n) => approval.choices.get(n),
-            None => approval.choices.iter().find(|c| c.kind == "allow_once").or(approval.choices.first()),
-        };
-        let Some(choice) = choice.map(|c| c.id.clone()) else { return false };
-        let id = self.active;
-        self.answer(id, index, choice, cx);
-        true
-    }
-
     /// Alt+M: the next permission mode, as Claude Code's Shift+Tab.
-    pub(super) fn cycle_mode(&mut self, cx: &mut Context<Self>) {
-        let Some(mode) = self.active_chat().settings.iter().find(|s| s.id == "mode") else { return };
+    pub(super) fn cycle_mode(&mut self, id: usize, cx: &mut Context<Self>) -> Result<(), String> {
+        let chat = self.chat(id).ok_or("no such chat")?;
+        let mode = chat.settings.iter().find(|s| s.id == "mode").ok_or("no modes until the session starts")?;
         let at = mode.options.iter().position(|(v, _)| *v == mode.current).unwrap_or(0);
-        let Some((next, _)) = mode.options.get((at + 1) % mode.options.len().max(1)).cloned() else { return };
-        self.set("mode".into(), next, cx);
+        let (next, _) = mode.options.get((at + 1) % mode.options.len().max(1)).cloned().ok_or("no modes")?;
+        self.set(id, "mode".into(), next, cx)
     }
 
     /// Sends user message `index` again, or puts it back in the prompt to
     /// change (`edit`): the session is rewound to before it either way.
-    pub(super) fn redo(&mut self, index: usize, edit: bool, cx: &mut Context<Self>) {
-        self.context = None;
-        let id = self.active;
-        let chat = self.active_chat();
-        let Some(Message::User { text, files, cursor }) = chat.messages.get(index) else { return };
+    pub(super) fn redo(&mut self, id: usize, index: usize, edit: bool, cx: &mut Context<Self>) -> Result<(), String> {
+        let chat = self.chat(id).ok_or("no such chat")?;
+        let Some(Message::User { text, files, cursor }) = chat.messages.get(index) else {
+            return Err(format!("message {index} is not one of the user's"));
+        };
         let (text, files, cursor) = (text.clone(), files.clone(), cursor.clone());
         let first = !chat.messages[..index].iter().any(|m| matches!(m, Message::User { .. }));
         if cursor.is_none() && !first {
-            self.fail(id, "This message cannot be sent again: it has no point to rewind the session to.".into());
-            return cx.notify();
+            let why = "This message cannot be sent again: it has no point to rewind the session to.";
+            self.fail(id, why.into());
+            cx.notify();
+            return Err(why.into());
         }
         if chat.busy {
-            self.stop();
+            self.stop(id);
         }
         if let Some(chat) = self.chat_mut(id) {
             chat.cut(index);
         }
         // What was kept by position past the cut belongs to messages now gone.
-        self.focused = None;
-        self.selection = None;
+        if id == self.active {
+            self.focused = None;
+            self.selection = None;
+        }
         self.expanded.retain(|&(chat, i)| chat != id || i < index);
         match cursor {
             Some(cursor) => {
@@ -215,15 +205,13 @@ impl Drawer {
         let text = text.to_string();
         if let Some(chat) = self.chat_mut(id) {
             chat.files = files;
-            if edit {
-                chat.prompt.text = text.clone();
-            }
         }
         if edit {
-            self.nvim.open(&buffer(id), Some(&text), true, false);
+            self.set_prompt(id, text, cx);
         } else if let Some((text, files)) = self.chat_mut(id).and_then(|c| c.send(text)) {
             self.ask(id, text, files);
         }
         cx.notify();
+        Ok(())
     }
 }
