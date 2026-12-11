@@ -20,6 +20,7 @@ impl Drawer {
         if let Some(cwd) = chat.cwd.clone() {
             options.cwd = cwd;
         }
+        options.instructions = instructions(id);
         match agent::Session::start(&options) {
             Ok((session, events)) => {
                 let tx = self.agent_events.clone();
@@ -213,5 +214,36 @@ impl Drawer {
         }
         cx.notify();
         Ok(())
+    }
+}
+
+/// The drawer skill (skill/SKILL.md), built in: every chat's Claude can drive
+/// the drawer it runs in, as other agents do with the skill installed.
+const SKILL: &str = include_str!("../../skill/SKILL.md");
+
+/// What chat `id`'s Claude is told about the drawer: which chat it is, and
+/// the skill without its frontmatter.
+fn instructions(id: usize) -> String {
+    let body = SKILL.strip_prefix("---\n").and_then(|s| s.split_once("\n---\n")).map_or(SKILL, |(_, body)| body);
+    format!(
+        "You are drawer chat {id}, one of several chats in the drawer. With `drawer ctl` you can read \
+         and drive every chat, not only this one: `drawer ctl state` lists them all, `drawer ctl messages \
+         --chat N` reads one, `drawer ctl send \"…\" --chat N --wait` hands it a task and returns its reply, \
+         and every other action takes `--chat N` too. Use this when the user asks about or for something \
+         in another chat or in the drawer itself. Never `wait` on, or `send` to, chat {id}: that is you, \
+         mid-turn, so it would only wait on itself.\n\n{}",
+        body.trim()
+    )
+}
+
+#[cfg(test)]
+mod instruction_tests {
+    #[test]
+    fn the_skill_goes_in_without_its_frontmatter() {
+        let text = super::instructions(7);
+        assert!(text.starts_with("You are drawer chat 7,"));
+        assert!(text.contains("Never `wait` on, or `send` to, chat 7"));
+        assert!(!text.contains("name: drawer"));
+        assert!(text.contains("drawer ctl"));
     }
 }

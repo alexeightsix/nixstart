@@ -36,6 +36,7 @@ let
       ./Cargo.lock
       ./src
       ./ui
+      ./skill # compiled into the drawer: every chat's Claude gets it
     ];
   };
 

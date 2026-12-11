@@ -35,11 +35,19 @@ pub struct Options {
     /// Load `resume` with its whole history replayed as events, as for a
     /// session started elsewhere (a terminal) and shown here first.
     pub load: bool,
+    /// More for Claude's system prompt, after the drawer's own lines.
+    pub instructions: String,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { cwd: std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from), resume: None, fork: false, load: false }
+        Self {
+            cwd: std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from),
+            resume: None,
+            fork: false,
+            load: false,
+            instructions: String::new(),
+        }
     }
 }
 
@@ -292,6 +300,7 @@ impl Session {
             resume: opts.resume.clone(),
             fork: opts.fork,
             load: opts.load,
+            instructions: opts.instructions.clone(),
             init,
             opening: None,
         };
@@ -444,6 +453,7 @@ struct Reader {
     resume: Option<String>,
     fork: bool,
     load: bool,
+    instructions: String,
     init: u64,
     /// The `session/new` or `session/resume` request, and whether it resumes.
     opening: Option<(u64, bool)>,
@@ -470,7 +480,7 @@ impl Reader {
             // Claude Code loads the MCP servers of the user's settings, plugins and
             // claude.ai account itself; Chrome's needs its flag, as on the command line.
             "_meta": {
-                "systemPrompt": { "append": SYSTEM_PROMPT },
+                "systemPrompt": { "append": format!("{SYSTEM_PROMPT}\n\n{}", self.instructions).trim_end() },
                 "claudeCode": { "options": { "extraArgs": { "chrome": null } } },
             },
         });

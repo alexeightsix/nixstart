@@ -1338,6 +1338,19 @@ unless the user asked them to. Home Manager links it into
 `~/.claude/skills/drawer/` and `~/.agents/skills/drawer/`
 (`home/desktop/wm/i3.nix`).
 
+Every drawer chat's Claude also gets the skill in its system prompt
+("whenever using it"; "it should be able to control other chats, read their
+data etc"). The skill is compiled in (`include_str!`, `skill/` is in the
+Nix source set) and appended through ACP's `_meta.systemPrompt.append`
+after the drawer's own lines, on new, resumed, loaded and forked sessions.
+It is preceded by the chat's own id and a paragraph saying Claude can read
+and drive every chat (`state`, `messages --chat N`, `send … --chat N
+--wait`), and must never `wait` on or `send` to its own chat, since that
+would only wait on itself mid-turn. About 2.7k tokens per session.
+Verified live: one chat read another's messages and renamed it through
+`drawer ctl`, with no extra setup (the Claude process has `drawer` on PATH
+and the user's `XDG_RUNTIME_DIR`).
+
 ### 11.6 Testing
 
 - Unit tests: a serde round trip for every Action and Query, with the
