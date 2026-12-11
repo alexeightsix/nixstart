@@ -42,14 +42,14 @@ use crate::{
     nvim::Nvim,
     store,
 };
-use composer::text_field;
+use composer::{mode_color, text_field};
 use files::attachment;
 use format::{ago, count, model_name, tilde, tokens};
 use memo::Memo;
 use prompt::start_nvim;
 use window::notify;
 
-use action::Action;
+use action::{Action, Side};
 pub use action::{Reply, Request, respond};
 pub use query::Query;
 
@@ -174,6 +174,8 @@ pub struct Drawer {
     focused: Option<usize>,
     /// "y" was pressed on a picked message: another copies it.
     yank: bool,
+    /// The action being run came over the control socket, not from the user.
+    from_api: bool,
     /// A right-click menu: where, and what it is for.
     context: Option<(gpui::Point<gpui::Pixels>, MenuFor)>,
     /// The files of each folder chats work in, for "@" mentions.
@@ -267,6 +269,7 @@ impl Drawer {
             footer_menu: None,
             focused: None,
             yank: false,
+            from_api: false,
             context: None,
             file_lists: HashMap::new(),
             shells: 0,

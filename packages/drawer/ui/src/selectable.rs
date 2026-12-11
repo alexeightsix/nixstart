@@ -10,6 +10,9 @@ use crate::theme::*;
 /// A handler given a byte offset into the text.
 pub type OnIndex = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
+/// A handler given a clicked link's address.
+pub type OnLink = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
 /// Text the mouse can select, with its links underlined and clickable:
 /// those given, and any bare web address. The selection is the caller's:
 /// a press reports where it started, a drag where it has got to.
@@ -23,11 +26,13 @@ pub struct SelectableText {
     selected: Option<Range<usize>>,
     on_press: OnIndex,
     on_drag: OnIndex,
+    /// Opens a clicked link; without one, the system opens it.
+    on_link: Option<OnLink>,
 }
 
 impl SelectableText {
     pub fn new(id: impl Into<ElementId>, text: SharedString, on_press: OnIndex, on_drag: OnIndex) -> Self {
-        Self { id: id.into(), text, styles: Vec::new(), links: Vec::new(), selected: None, on_press, on_drag }
+        Self { id: id.into(), text, styles: Vec::new(), links: Vec::new(), selected: None, on_press, on_drag, on_link: None }
     }
 
     pub fn styles(mut self, styles: Vec<(Range<usize>, HighlightStyle)>) -> Self {
@@ -37,6 +42,11 @@ impl SelectableText {
 
     pub fn links(mut self, links: Vec<(Range<usize>, String)>) -> Self {
         self.links = links;
+        self
+    }
+
+    pub fn on_link(mut self, on_link: OnLink) -> Self {
+        self.on_link = Some(on_link);
         self
     }
 
@@ -75,6 +85,7 @@ impl RenderOnce for SelectableText {
         let select_all = on_drag.clone();
         let nothing_selected = self.selected.is_none();
         let len = self.text.len();
+        let on_link = self.on_link;
         div()
             .id(self.id)
             .cursor(CursorStyle::IBeam)
@@ -95,10 +106,13 @@ impl RenderOnce for SelectableText {
                 }
             })
             // A click that selected nothing opens the link under it.
-            .on_mouse_up(MouseButton::Left, move |e, _, cx| {
+            .on_mouse_up(MouseButton::Left, move |e, window, cx| {
                 let at = click_at(e.position);
                 if nothing_selected && let Some((_, url)) = links.iter().find(|(r, _)| r.contains(&at)) {
-                    cx.open_url(url);
+                    match &on_link {
+                        Some(on_link) => on_link(url.clone(), window, cx),
+                        None => cx.open_url(url),
+                    }
                 }
             })
             // Only for the pointing hand over links: opening one is the

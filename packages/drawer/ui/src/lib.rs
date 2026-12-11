@@ -29,7 +29,7 @@ pub use menu::{context_menu, menu, toast};
 pub use message::{OnPoint, PlanStatus, agent_text, audio_chip, copyable, error_text, plan, thinking, thought, user_bubble};
 pub use question::{QuestionCard, QuestionField};
 pub use resize_handle::{ResizeHandle, Resizing};
-pub use selectable::{OnIndex, SelectableText};
+pub use selectable::{OnIndex, OnLink, SelectableText};
 pub use slide::slide_in_from_right;
 pub use tabs::{DraggedTab, Tab};
 pub use text_field::{Caret, TextField};

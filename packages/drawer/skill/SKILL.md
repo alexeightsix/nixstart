@@ -95,6 +95,7 @@ it first). Actions that make a chat answer with its id: `{"ok":true,"chat":5}`.
 | `open` | `chat` | Shows a chat, giving it a tab again if it was in history |
 | `step_tab` | `by` | The tab `by` places along (wraps) |
 | `close` | `chat?` | Closes the tab; the chat stays in history (an empty one is deleted). Pinned tabs refuse |
+| `close_tabs` | `chat?`, `side` (`right`, `left`, `all`) | Closes the tabs to the right or left of the chat's tab, or all tabs; pinned ones stay |
 | `delete` | `chat?` | Deletes the chat and its session |
 | `start_rename` / `cancel_rename` | `chat?` / | Opens / closes the in-place title editor |
 | `rename` | `chat?`, `title` | Sets the title (whitespace collapsed; blank refused) |

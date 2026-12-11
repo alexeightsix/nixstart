@@ -97,6 +97,8 @@ function Drawer.open(name, text, insert, single_line)
     -- Ctrl+V pastes in insert mode, as in other text fields; <C-q> is
     -- vim's own literal insert, if needed.
     map('i', '<C-v>', '<C-r><C-o>+')
+    -- Ctrl+A selects all, as in other text fields, not vim's insert-the-last-text.
+    map('i', '<C-a>', '<Esc>ggVG')
   end
   if text ~= vim.NIL and text ~= nil then
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text, '\n'))

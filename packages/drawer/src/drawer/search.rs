@@ -138,7 +138,8 @@ impl Drawer {
                 .rounded_xl()
                 .bg(white(0x0a))
                 .border_1()
-                .border_color(iris(0x55))
+                // Neovim's mode, as the composer's border shows it.
+                .border_color(rgb(mode_color(&search.prompt.mode)))
                 .child(div().font_family(MONO).text_color(rgb(MUTED)).child("󰍉"))
                 .child(
                     div()

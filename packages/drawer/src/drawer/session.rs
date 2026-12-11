@@ -107,7 +107,8 @@ impl Drawer {
                 return;
             }
         }
-        let on_screen = self.visible && self.active == id && matches!(self.view, View::Chat);
+        let visible = self.visible;
+        let on_screen = visible && self.active == id && matches!(self.view, View::Chat);
         let asks = match &event {
             agent::Event::Permission { tool, .. } => tool.input.clone().or(tool.title.clone()).map(|c| format!("Wants to run: {c}")),
             agent::Event::Question { form, .. } => Some(form.message.clone()),
@@ -120,12 +121,19 @@ impl Drawer {
         }
         let Some(chat) = self.chat_mut(id) else { return };
         chat.apply(event);
+        // While the drawer is open its tabs show what wants the user, so only a
+        // hidden drawer notifies, and never for a turn an agent started.
+        let notifies = !visible && !chat.quiet;
         if !on_screen {
             if let Some(asks) = asks {
-                notify(&chat.title, &asks, true);
+                if notifies {
+                    notify(&chat.title, &asks, true);
+                }
             } else if done {
                 chat.unread = true;
-                notify(&chat.title, chat.last_answer().unwrap_or("Done."), false);
+                if notifies {
+                    notify(&chat.title, chat.last_answer().unwrap_or("Done."), false);
+                }
             }
         }
         cx.notify();
@@ -231,7 +239,8 @@ fn instructions(id: usize) -> String {
          --chat N` reads one, `drawer ctl send \"…\" --chat N --wait` hands it a task and returns its reply, \
          and every other action takes `--chat N` too. Use this when the user asks about or for something \
          in another chat or in the drawer itself. Never `wait` on, or `send` to, chat {id}: that is you, \
-         mid-turn, so it would only wait on itself.\n\n{}",
+         mid-turn, so it would only wait on itself. When a reply names a chat, write it as a link, \
+         `[title](drawer://chat/N)`: clicking it opens that tab.\n\n{}",
         body.trim()
     )
 }

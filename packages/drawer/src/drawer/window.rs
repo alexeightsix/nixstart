@@ -121,8 +121,11 @@ impl Drawer {
         use std::os::unix::process::CommandExt;
         self.save();
         let args: Vec<String> = std::env::args().skip(1).collect();
-        // The wrapper's environment (PATH, SUDO_ASKPASS) is still this one.
-        let error = std::process::Command::new("/proc/self/exe").args(args).exec();
+        // The wrapper's environment (PATH, SUDO_ASKPASS) is still this one. The
+        // binary's own path, not /proc/self/exe, so the process keeps its name
+        // ("drawer", not "exe") for pgrep and the like.
+        let exe = std::env::current_exe().unwrap_or_else(|_| "/proc/self/exe".into());
+        let error = std::process::Command::new(exe).args(args).exec();
         eprintln!("drawer: cannot reload: {error}");
     }
 

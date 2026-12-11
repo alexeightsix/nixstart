@@ -109,7 +109,9 @@ Launcher entry: "Drawer" (`makeDesktopItem`, icon `view-right-pane`).
 - **Reorder**: drag a tab onto another.
 - **Pin**: tab menu or history. Pinned chats sort first in tabs and history.
 - **Tab context menu** (right-click): Rename (Ctrl+R), Fork, Pin/Unpin,
-  Export as markdown…, Close (Ctrl+W; hidden when pinned).
+  Export as markdown…, Close (Ctrl+W; hidden when pinned), Close tabs to
+  the right / to the left (shown when there is an unpinned tab there), Close
+  all tabs. Pinned tabs never close this way.
 - **Fork**: copies the chat as "<title> (fork)", unpinned, with its own copy
   of the session (ACP `session/fork`). The original continues untouched.
   Verified: the fork remembered the earlier context.
@@ -399,8 +401,11 @@ and Ctrl+- change it by 1. Ctrl+0 resets it. It is saved.
 ### 3.15 Notifications and the status bar
 
 - **Notifications** (`notify-send --app-name=Drawer --action=default=Open
-  --wait`) fire only for chats not on screen (drawer hidden, another tab, or
-  the history view):
+  --wait`) fire only while the drawer is hidden, and never for a turn an
+  agent started through the control API (a `send`, `retry` or `edit` over the
+  socket marks the chat quiet; one from the user clears it). While the
+  drawer is open, a chat off screen (another tab, the history) only gets its
+  tab's unread or waiting mark:
   - a permission request or question: urgency critical, title = chat title,
     body "Wants to run: <cmd>" or the question;
   - a finished turn: urgency normal, body = the last answer (200 chars). The
@@ -715,6 +720,9 @@ Rex (section 8).
 | 28 | No bloat (assistant logo and the like). | Removed in v1. |
 | 29 | Must not drive the user's live screen in tests (xdotool clicks landed in the user's session). Restarting the drawer kills running turns, so only restart when the user is not mid-turn. | Process rules. Use Xvfb for UI tests (7.6). |
 | 30 | "nothing happens" when sending must never happen silently. | The first UI had no backend. Errors now show in the chat. |
+| 31 | Esc must not close the drawer. A second Esc in plain normal mode hid it for a while ("if im in normal mode and do esc again then close the drawer"); the user then asked to revert that ("remove the last \"Esc\" request revert it"). | Esc leaves insert mode, closes an open footer list, and stops a busy chat; nothing more. `:q` and Ctrl+Q hide. |
+| 32 | No desktop notification for anything done through the API ("actions through API = no notification"). A chat asked to open a new tab notified, because the new tab took it off screen. | Notifications only while the drawer is hidden, and never for a turn started over the control socket (`Chat.quiet`). |
+| 33 | Reload must keep the process recognisable. Re-exec through `/proc/self/exe` renamed it `exe`, so `pgrep -x drawer` missed it and a restart handed off to the old build. | Reload execs `current_exe()`, the binary's own path. |
 
 ---
 
@@ -1268,7 +1276,8 @@ opens the same dialog.
   `attend`, `resize {percent}`, `text_size {size}`, `reload` (answers, then
   re-executes 200 ms later).
 - **Tabs and chats**: `new_chat`, `open {chat}`, `step_tab {by}`, `close
-  {chat?}` (refused for a pinned tab), `delete`, `start_rename`, `rename
+  {chat?}` (refused for a pinned tab), `close_tabs {chat?, side:
+  right|left|all}` (pinned tabs stay), `delete`, `start_rename`, `rename
   {title}`, `cancel_rename`, `fork`, `pin {pinned}`, `move_tab {chat, to}`,
   `import {session}` (a session listed by `toggle_history`), `export
   {path?}`, `set_folder {folder?}`, `toggle_history`.

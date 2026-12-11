@@ -22,6 +22,10 @@ impl Drawer {
             }
         }
         let bookmarked = notes(chat);
+        let on_link: ui::OnLink = Self::on_value(&this, |d, url: String, cx| match chat_link(&url) {
+            Some(chat) => d.dispatch(Action::Open { chat }, cx),
+            None => cx.open_url(&url),
+        });
         let messages = chat.shown().into_iter().map(|i| (i, &chat.messages[i]));
         let messages = messages.map(|(i, m)| {
             // A block of text the mouse can select: a press starts a selection, a drag extends it.
@@ -43,6 +47,7 @@ impl Drawer {
                 ui::SelectableText::new(("text", i * 1000 + block), text, on_press, on_drag)
                     .styles(styles)
                     .links(links)
+                    .on_link(on_link.clone())
                     .selected(selected)
                     .into_any_element()
             };
@@ -300,6 +305,12 @@ fn split_colors(colors: &[(std::ops::Range<usize>, u32)], lines: &[String]) -> V
         .collect()
 }
 
+/// The chat a `drawer://chat/N` link names, as Claude writes them to point
+/// at a tab.
+fn chat_link(url: &str) -> Option<usize> {
+    url.strip_prefix("drawer://chat/")?.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,5 +322,12 @@ mod tests {
         let colors = vec![(0..3, 1), (4..8, 2), (7..9, 3)];
         let split = split_colors(&colors, &lines);
         assert_eq!(split, vec![vec![(0..3, 1), (4..5, 2)], vec![], vec![(0..1, 2), (0..2, 3)]]);
+    }
+
+    #[test]
+    fn only_drawer_chat_links_name_a_chat() {
+        assert_eq!(chat_link("drawer://chat/84"), Some(84));
+        assert_eq!(chat_link("drawer://chat/x"), None);
+        assert_eq!(chat_link("https://chat/84"), None);
     }
 }

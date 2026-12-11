@@ -57,13 +57,10 @@ impl Drawer {
                 return self.dispatch(action, cx);
             }
         }
-        // The search field's Enter and Escape are the drawer's, not Neovim's.
-        if self.search.is_some() && !m.control && !m.alt {
-            match key.key.as_str() {
-                "enter" => return self.dispatch(Action::SearchStep { by: if m.shift { 1 } else { -1 } }, cx),
-                "escape" => return self.dispatch(Action::CloseSearch, cx),
-                _ => {}
-            }
+        // The search field's Enter is the drawer's. Escape is Neovim's, as in the
+        // prompt: the first leaves insert mode, one in normal mode closes it.
+        if self.search.is_some() && !m.control && !m.alt && key.key == "enter" {
+            return self.dispatch(Action::SearchStep { by: if m.shift { 1 } else { -1 } }, cx);
         }
         if m.alt && !m.control && key.key == "m" {
             return self.dispatch(Action::CycleMode { chat: None }, cx);
@@ -79,10 +76,6 @@ impl Drawer {
             }
             if chat.busy && !chat.prompt.inserting() {
                 return self.dispatch(Action::Stop { chat: None }, cx);
-            }
-            // Esc in plain normal mode, where Neovim has nothing left to cancel, closes the drawer.
-            if chat.prompt.mode == "n" {
-                return self.dispatch(Action::Hide, cx);
             }
         }
         // A permission waiting, with nothing typed: 1-9 pick a choice, Enter allows once.

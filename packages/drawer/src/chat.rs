@@ -147,6 +147,10 @@ pub struct Chat {
     /// What `!` commands printed since the last message, for the next one.
     #[serde(default)]
     pub shell_context: String,
+    /// Its turn was started through the control API, by an agent rather
+    /// than the user: it ends without a desktop notification.
+    #[serde(skip)]
+    pub quiet: bool,
     /// The messages bookmarked with "b", by index: the chat's notes.
     #[serde(default)]
     pub bookmarks: Vec<usize>,
@@ -185,6 +189,7 @@ impl Chat {
             load: false,
             shell_context: String::new(),
             bookmarks: Vec::new(),
+            quiet: false,
             settings: Vec::new(),
             busy: false,
             unread: false,

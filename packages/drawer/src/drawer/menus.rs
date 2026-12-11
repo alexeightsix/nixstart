@@ -69,6 +69,17 @@ impl Drawer {
                 if !chat.pinned {
                     items.push(item("Close", "Ctrl+W", Action::Close { chat: chat_id }));
                 }
+                // Only offered when there is something there to close.
+                let order = self.tab_order();
+                let at = order.iter().position(|&c| c == id).unwrap_or(0);
+                let unpinned = |tabs: &[usize]| tabs.iter().any(|&t| self.chat(t).is_some_and(|c| !c.pinned));
+                if unpinned(&order[at + 1..]) {
+                    items.push(item("Close tabs to the right", "", Action::CloseTabs { chat: chat_id, side: Side::Right }));
+                }
+                if unpinned(&order[..at]) {
+                    items.push(item("Close tabs to the left", "", Action::CloseTabs { chat: chat_id, side: Side::Left }));
+                }
+                items.push(item("Close all tabs", "", Action::CloseTabs { chat: chat_id, side: Side::All }));
             }
         }
         let close = |d: &mut Self, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {

@@ -47,6 +47,9 @@ pub enum Action {
     StepTab { by: isize },
     /// Closes the tab; the chat stays in history. Pinned tabs do not close.
     Close { chat: Option<usize> },
+    /// Closes the tabs to the right or left of a tab, or all of them; pinned
+    /// tabs stay.
+    CloseTabs { chat: Option<usize>, side: Side },
     Delete { chat: Option<usize> },
     /// Edits the title in place, as Ctrl+R does.
     StartRename { chat: Option<usize> },
@@ -132,6 +135,15 @@ pub enum Action {
     CloseMenus,
 }
 
+/// Which tabs `close_tabs` closes, by where they are from its tab.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Right,
+    Left,
+    All,
+}
+
 /// A permission choice: its number as shown (from 1), or its id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -195,7 +207,10 @@ impl Drawer {
     pub fn handle(&mut self, request: Request, reply: Reply, cx: &mut Context<Self>) {
         match request {
             Request::Action(action) => {
-                reply.send(respond(self.run(action, cx))).ok();
+                self.from_api = true;
+                let result = self.run(action, cx);
+                self.from_api = false;
+                reply.send(respond(result)).ok();
             }
             Request::Query(query) => self.query(query, reply, cx),
         }
@@ -223,6 +238,15 @@ impl Drawer {
     /// Some return what they made, such as `{"chat": id}`.
     pub fn run(&mut self, action: Action, cx: &mut Context<Self>) -> Result<Value, String> {
         use Action::*;
+        // A turn an agent starts is the agent's to watch: no notification at its end.
+        if let Send { chat, .. } | Retry { chat, .. } | Edit { chat, .. } = &action
+            && let Ok(id) = self.chat_id(*chat)
+        {
+            let quiet = self.from_api;
+            if let Some(c) = self.chat_mut(id) {
+                c.quiet = quiet;
+            }
+        }
         let made = |id: usize| Ok(json!({ "chat": id }));
         match action {
             Show { push } => {
@@ -254,6 +278,21 @@ impl Drawer {
                     return Err(format!("chat {id} is pinned: unpin it to close it"));
                 }
                 self.close(id, cx);
+            }
+            CloseTabs { chat, side } => {
+                let id = self.chat_id(chat)?;
+                let order = self.tab_order();
+                let at = order.iter().position(|&c| c == id).ok_or_else(|| format!("chat {id} has no tab"))?;
+                let closing = match side {
+                    Side::Right => &order[at + 1..],
+                    Side::Left => &order[..at],
+                    Side::All => &order[..],
+                };
+                for &tab in closing {
+                    if !self.chat(tab).is_some_and(|c| c.pinned) {
+                        self.close(tab, cx);
+                    }
+                }
             }
             Delete { chat } => self.delete(self.chat_id(chat)?, cx),
             StartRename { chat } => self.start_rename(self.chat_id(chat)?, cx),
@@ -525,6 +564,8 @@ pub(super) mod tests {
             Open { chat: 2 },
             StepTab { by: -1 },
             Close { chat: None },
+            CloseTabs { chat: Some(2), side: Side::Right },
+            CloseTabs { chat: None, side: Side::All },
             Delete { chat: Some(3) },
             StartRename { chat: None },
             Rename { chat: Some(1), title: "Mine".into() },
