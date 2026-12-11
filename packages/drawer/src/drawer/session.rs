@@ -194,6 +194,7 @@ impl Drawer {
         if let Some(chat) = self.chat_mut(id) {
             chat.cut(index);
         }
+        self.focused = None;
         match cursor {
             Some(cursor) => {
                 if let Some(Err(e)) = self.sessions.get_mut(&id).map(|s| s.rewind(&cursor)) {

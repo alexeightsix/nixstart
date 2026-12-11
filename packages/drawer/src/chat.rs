@@ -402,6 +402,8 @@ impl Chat {
             _ => None,
         };
         self.messages.truncate(index);
+        // Notes are kept by position: the new messages must not inherit them.
+        self.bookmarks.retain(|&i| i < index);
         self.busy = false;
         self.touch();
         cursor
@@ -694,7 +696,9 @@ mod tests {
         assert!(matches!(&chat.messages[1], Message::Thought(t) if t == "hmm"));
         assert!(matches!(&chat.messages[2], Message::Plan(p) if p[0].status == "completed"));
         assert_eq!(chat.messages.len(), 4);
+        chat.bookmarks = vec![1, 3, 4];
         assert_eq!(chat.cut(3), Some("before:u2".into()));
+        assert_eq!(chat.bookmarks, [1]);
         assert_eq!(chat.messages.len(), 3);
     }
 
