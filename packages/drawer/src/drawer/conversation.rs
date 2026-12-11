@@ -20,7 +20,8 @@ impl Drawer {
                 steps.entry(parent.as_str()).or_default().push((tool_glyph(kind), title, status == "failed"));
             }
         }
-        let messages = chat.messages.iter().enumerate().filter(|(_, m)| !matches!(m, Message::Tool { parent: Some(_), .. }));
+        let bookmarked = self.notes();
+        let messages = chat.shown().into_iter().map(|i| (i, &chat.messages[i]));
         let messages = messages.map(|(i, m)| {
             // A block of text the mouse can select: a press starts a selection, a drag extends it.
             let selectable = |block: usize, text: SharedString, styles, links| -> AnyElement {
@@ -114,6 +115,13 @@ impl Drawer {
                 .my(px(-4.))
                 .rounded_2xl()
                 .when_some(found, |d, current| d.bg(iris(if current { 0x30 } else { 0x12 })))
+                // Picked with j and k: outlined, as Neovim's cursor would be; a note faintly.
+                .border_1()
+                .border_color(match (self.focused == Some(i), bookmarked.contains(&i)) {
+                    (true, _) => rgb(IRIS),
+                    (false, true) => iris(0x40),
+                    _ => gpui::transparent_black().into(),
+                })
                 .child(ui::copyable(("message", i), body, self.copied == Some(i), copy, on_menu))
                 .into_any_element()
         });

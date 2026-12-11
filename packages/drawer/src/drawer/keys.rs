@@ -1,6 +1,6 @@
 //! The drawer's keys; the rest go to Neovim.
 
-use gpui::{ClipboardItem, Context, KeyDownEvent, px};
+use gpui::{Context, KeyDownEvent, px};
 
 use crate::nvim;
 
@@ -31,9 +31,7 @@ impl Drawer {
                     return;
                 }
                 // Copies the text selected with the mouse; without one, it is Neovim's.
-                "c" if !m.shift && let Some(text) = self.selected_text() => {
-                    return cx.write_to_clipboard(ClipboardItem::new_string(text));
-                }
+                "c" if !m.shift && self.selected_text().is_some() => return self.copy_selection(cx),
                 "f" if self.renaming.is_none() => return self.toggle_search(cx),
                 // Like a browser tab; a pinned one stays, as it has no close button.
                 "w" => {
@@ -89,6 +87,9 @@ impl Drawer {
                 return;
             }
         }
+        if in_chat && plain && self.message_keys(key.key.as_str(), m.shift, cx) {
+            return;
+        }
         // Shift+Tab: the next tab.
         if key.key == "tab" && m.shift && !m.control && !m.alt && self.renaming.is_none() {
             return self.step_tab(1, cx);
@@ -135,6 +136,71 @@ impl Drawer {
         if let Some(keys) = nvim::notation(key) {
             self.nvim.input(&keys);
         }
+    }
+
+    /// Moving between messages, as in Neovim: k on the prompt's first line
+    /// (normal mode) picks the last message; then k and j step, yy copies,
+    /// b bookmarks it as a note, and Esc, i or j past the last goes back to
+    /// the prompt. Whether it took the key.
+    fn message_keys(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
+        let chat = self.active_chat();
+        let shown = chat.shown();
+        let Some(index) = self.focused else {
+            let prompt = &chat.prompt;
+            let first_line = !prompt.text.get(..prompt.cursor).unwrap_or("").contains('\n');
+            if (key == "k" && !shift) && !prompt.inserting() && first_line && let Some(&last) = shown.last() {
+                self.focus_message(last, cx);
+                return true;
+            }
+            return false;
+        };
+        let yank = std::mem::take(&mut self.yank);
+        let at = shown.iter().position(|&i| i == index).unwrap_or(0);
+        match (key, shift) {
+            ("k" | "up", false) => self.focus_message(shown[at.saturating_sub(1)], cx),
+            ("j" | "down", false) if at + 1 < shown.len() => self.focus_message(shown[at + 1], cx),
+            ("j" | "down" | "escape", false) => {
+                self.focused = None;
+                cx.notify();
+            }
+            // Back to the prompt, and on to Neovim's insert mode.
+            ("i" | "a" | "o", false) => {
+                self.focused = None;
+                cx.notify();
+                return false;
+            }
+            ("g", false) => self.focus_message(shown[0], cx),
+            ("g", true) => self.focus_message(shown[shown.len() - 1], cx),
+            ("y", false) if yank => self.copy_message(index, cx),
+            ("y", false) => self.yank = true,
+            ("b", false) => {
+                let id = self.active;
+                let Some(chat) = self.chat_mut(id) else { return true };
+                let added = !chat.bookmarks.contains(&index);
+                chat.bookmarks.retain(|&i| i != index);
+                if added {
+                    chat.bookmarks.push(index);
+                }
+                self.show_toast(if added { "Saved to notes" } else { "Removed from notes" }, cx);
+            }
+            // Other keys do nothing while a message is picked.
+            _ => {}
+        }
+        true
+    }
+
+    /// Picks message `index` of the chat on screen and scrolls to it.
+    pub(super) fn focus_message(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.focused = Some(index);
+        self.scroll_to_message(index);
+        cx.notify();
+    }
+
+    /// Scrolls to message `index`, by its place among the messages drawn.
+    pub(super) fn scroll_to_message(&self, index: usize) {
+        let chat = self.active_chat();
+        let place = chat.shown().iter().position(|&i| i >= index).unwrap_or(0);
+        chat.scroll.scroll_to_item(place);
     }
 
     /// Scrolls the conversation `by` pixels, down for positive.

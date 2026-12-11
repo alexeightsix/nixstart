@@ -158,6 +158,15 @@ pub struct Drawer {
     selection: Option<Selection>,
     /// The message just copied, marked "Copied" for a moment.
     copied: Option<usize>,
+    /// A short note over the composer, such as "Copied", gone after a moment.
+    toast: Option<SharedString>,
+    /// The footer's list that is open, if any.
+    footer_menu: Option<FooterMenu>,
+    /// The message picked with j and k, when the keys move between messages
+    /// instead of in the prompt.
+    focused: Option<usize>,
+    /// "y" was pressed on a picked message: another copies it.
+    yank: bool,
     /// A right-click menu: where, and what it is for.
     context: Option<(gpui::Point<gpui::Pixels>, MenuFor)>,
     /// The files of each folder chats work in, for "@" mentions.
@@ -245,6 +254,10 @@ impl Drawer {
             search: None,
             selection: None,
             copied: None,
+            toast: None,
+            footer_menu: None,
+            focused: None,
+            yank: false,
             context: None,
             file_lists: HashMap::new(),
             shells: 0,
@@ -309,6 +322,13 @@ impl Drawer {
     }
 }
 
+/// The lists the footer opens.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum FooterMenu {
+    Mcp,
+    Notes,
+}
+
 impl Render for Drawer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Anything that re-renders may have changed what is saved.
@@ -324,9 +344,10 @@ impl Render for Drawer {
                 .child(self.conversation(cx))
                 .children(self.settings_menu(cx))
                 .children(self.completion_menu(cx))
+                .children(self.footer_menu(cx))
                 .child(self.composer(cx))
                 .children(self.usage_line())
-                .children(self.activity_line()),
+                .children(self.activity_line(cx)),
             View::History => div().flex_1().flex().flex_col().overflow_hidden().child(self.history(cx)),
         };
         let panel = div()
@@ -342,6 +363,9 @@ impl Render for Drawer {
             .text_color(rgb(TEXT))
             .child(self.tab_bar(cx))
             .child(body)
+            .children(self.toast.clone().map(|text| {
+                div().absolute().bottom_32().w_full().flex().justify_center().child(ui::toast(text))
+            }))
             .child(ui::ResizeHandle::new(cx.listener(
                 |this, event: &DragMoveEvent<ui::Resizing>, window, cx| {
                     // The left edge follows the pointer; the right edge stays put.

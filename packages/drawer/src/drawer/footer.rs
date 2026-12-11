@@ -3,7 +3,7 @@
 
 use std::{collections::HashSet, time::Duration};
 
-use gpui::{AnyElement, Context, Div, div, prelude::*, rgb};
+use gpui::{AnyElement, Context, Div, SharedString, div, prelude::*, rgb};
 
 use super::*;
 
@@ -63,7 +63,7 @@ impl Drawer {
     /// What runs besides the conversation, as Claude Code's status line
     /// shows it: the mode when it is not the default, shells and subagents
     /// at work, and the MCP servers.
-    pub(super) fn activity_line(&self) -> Option<AnyElement> {
+    pub(super) fn activity_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let chat = self.active_chat();
         let running = |status: &str| matches!(status, "pending" | "in_progress");
         let parents: HashSet<&str> = chat
@@ -101,29 +101,106 @@ impl Drawer {
                 .child(div().font_family(MONO).text_color(rgb(color)).child(icon))
                 .child(div().text_color(rgb(SUBTLE)).child(text))
         };
-        let mut items: Vec<gpui::Div> = Vec::new();
+        let mut items: Vec<AnyElement> = Vec::new();
         if let Some(mode) = mode {
-            items.push(item("󰕥", GOLD, format!("{mode} mode on")));
+            items.push(item("󰕥", GOLD, format!("{mode} mode on")).into_any_element());
         }
         if shells > 0 {
-            items.push(item("󰆍", GOLD, count(shells, "shell")));
+            items.push(item("󰆍", GOLD, count(shells, "shell")).into_any_element());
         }
         if !subagents.is_empty() {
-            items.push(item("󰚩", IRIS, format!("{}: {}", count(subagents.len(), "subagent"), subagents.join(", "))));
+            items.push(
+                item("󰚩", IRIS, format!("{}: {}", count(subagents.len(), "subagent"), subagents.join(", ")))
+                    .into_any_element(),
+            );
         }
-        if !self.mcp.is_empty() {
-            let connected: Vec<&str> =
-                self.mcp.iter().filter(|(_, s)| s.contains("Connected")).map(|(n, _)| mcp_name(n)).collect();
-            items.push(item("󰒍", FOAM, connected.join(", ")));
-            for (name, status) in self.mcp.iter().filter(|(_, s)| !s.contains("Connected")) {
-                let status = if status.contains("auth") { "sign in with /mcp in a terminal" } else { status.as_str() };
-                items.push(item("󰒍", GOLD, format!("{}: {status}", mcp_name(name))));
-            }
+        // The first server and a count; a click lists them all.
+        if let Some((first, _)) = self.mcp.first() {
+            let more = self.mcp.len() - 1;
+            let text = if more == 0 { mcp_name(first).to_string() } else { format!("{}, +{more} more", mcp_name(first)) };
+            let trouble = self.mcp.iter().any(|(_, s)| !connected(s));
+            items.push(
+                item("󰒍", if trouble { GOLD } else { FOAM }, text)
+                    .id("mcp")
+                    .cursor_pointer()
+                    .hover(|d| d.opacity(0.8))
+                    .on_click(cx.listener(|d, _, _, cx| d.toggle_footer_menu(FooterMenu::Mcp, cx)))
+                    .into_any_element(),
+            );
+        }
+        let notes = self.notes().len();
+        if notes > 0 {
+            items.push(
+                item("󰃀", IRIS, count(notes, "note"))
+                    .id("notes")
+                    .cursor_pointer()
+                    .hover(|d| d.opacity(0.8))
+                    .on_click(cx.listener(|d, _, _, cx| d.toggle_footer_menu(FooterMenu::Notes, cx)))
+                    .into_any_element(),
+            );
         }
         (!items.is_empty()).then(|| line().children(items).into_any_element())
     }
 
     /// Checks Claude Code's MCP servers now and every few minutes, for the footer.
+    fn toggle_footer_menu(&mut self, menu: FooterMenu, cx: &mut Context<Self>) {
+        self.footer_menu = if self.footer_menu == Some(menu) { None } else { Some(menu) };
+        cx.notify();
+    }
+
+    /// The active chat's bookmarked messages that still exist, in order.
+    pub(super) fn notes(&self) -> Vec<usize> {
+        let chat = self.active_chat();
+        let mut notes: Vec<usize> = chat.bookmarks.iter().copied().filter(|&i| i < chat.messages.len()).collect();
+        notes.sort();
+        notes
+    }
+
+    /// The footer's open list: every MCP server and how it is, or the
+    /// chat's notes, each going to its message.
+    pub(super) fn footer_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let close = |d: &mut Self| d.footer_menu = None;
+        match self.footer_menu? {
+            FooterMenu::Mcp => {
+                let done = Self::on(cx, move |d, cx| {
+                    close(d);
+                    cx.notify();
+                });
+                let items = self
+                    .mcp
+                    .iter()
+                    .map(|(name, status)| {
+                        let label = match status.as_str() {
+                            s if connected(s) => mcp_name(name).to_string(),
+                            s if s.contains("auth") => format!("{}: sign in with /mcp in a terminal", mcp_name(name)),
+                            s => format!("{}: {s}", mcp_name(name)),
+                        };
+                        (SharedString::from(label), connected(status), done.clone())
+                    })
+                    .collect();
+                Some(ui::menu("MCP servers (󰄬 connected)", items).into_any_element())
+            }
+            FooterMenu::Notes => {
+                let messages = &self.active_chat().messages;
+                let items = self
+                    .notes()
+                    .into_iter()
+                    .map(|i| {
+                        let text = super::search::copy_text(&messages[i]);
+                        let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+                        let label: String = first.chars().take(90).collect();
+                        let go = Self::on(cx, move |d, cx| {
+                            close(d);
+                            d.focus_message(i, cx);
+                        });
+                        (SharedString::from(label), false, go)
+                    })
+                    .collect();
+                Some(ui::menu("Notes  ·  b on a message adds or removes one", items).into_any_element())
+            }
+        }
+    }
+
     pub(super) fn watch_mcp(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
@@ -157,6 +234,10 @@ impl Drawer {
 /// One of the lines, its parts wrapping onto more on a narrow drawer.
 fn line() -> Div {
     div().flex().flex_wrap().items_center().gap_x_3().gap_y_1().px_5().pb_2().text_xs()
+}
+
+fn connected(status: &str) -> bool {
+    status.contains("Connected")
 }
 
 /// How often the MCP servers' state is checked again.

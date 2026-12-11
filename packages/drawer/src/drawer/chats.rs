@@ -169,6 +169,7 @@ impl Drawer {
         self.renaming = None;
         self.search = None;
         self.selection = None;
+        self.focused = None;
         self.menu = None;
         self.show_buffer(id);
         self.ensure_session(id);

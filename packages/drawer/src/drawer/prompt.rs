@@ -85,6 +85,15 @@ impl Drawer {
                 });
                 Some(Completion { range: 0..text.len(), items: items.collect(), title: "Commands  ·  Tab to complete" })
             }
+            // A path from / or ~ lists that folder, so all of the disk is in reach.
+            chat::Completing::File { start, query } if query.starts_with('/') || query.starts_with('~') => {
+                let items = browse(query).into_iter().take(COMPLETIONS).map(|path| {
+                    // A folder stays open for its own entries; a file ends the mention.
+                    let insert = if path.ends_with('/') { format!("@{path}") } else { format!("@{path} ") };
+                    (path, insert)
+                });
+                Some(Completion { range: start..cursor, items: items.collect(), title: "Files  ·  Tab to complete" })
+            }
             chat::Completing::File { start, query } => {
                 let files = self.file_lists.get(&self.folder(chat))?;
                 let items = chat::match_files(files, query, COMPLETIONS).into_iter().map(|f| (f.clone(), format!("@{f} ")));
@@ -163,3 +172,50 @@ pub(super) fn start_nvim(cx: &mut Context<Drawer>) -> (Nvim, Task<()>) {
 
 /// How many completions the menu over the composer lists.
 const COMPLETIONS: usize = 8;
+
+/// The entries of the folder a typed path is in that start with its last
+/// part, as paths written the way it was typed ("~/" stays "~/"). Folders
+/// end in "/"; hidden ones show once the part starts with ".".
+// shortcut: reads the folder on every render while the menu is up, fine for one folder; cache it if a huge one lags.
+fn browse(typed: &str) -> Vec<String> {
+    let (folder, part) = typed.rsplit_once('/').map_or((typed, ""), |(f, p)| (f, p));
+    let folder = format!("{folder}/");
+    let on_disk = match folder.strip_prefix('~') {
+        Some(rest) => format!("{}{rest}", std::env::var("HOME").unwrap_or_default()),
+        None => folder.clone(),
+    };
+    let part = part.to_lowercase();
+    let Ok(entries) = std::fs::read_dir(&on_disk) else { return Vec::new() };
+    let mut found: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let lower = name.to_lowercase();
+            let shown = lower.starts_with(&part) && (part.starts_with('.') || !name.starts_with('.'));
+            let dir = std::fs::metadata(e.path()).is_ok_and(|m| m.is_dir());
+            shown.then(|| format!("{folder}{name}{}", if dir { "/" } else { "" }))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_list_their_folder() {
+        let dir = std::env::temp_dir().join(format!("drawer-browse-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        for f in ["main.rs", "Makefile", ".hidden"] {
+            std::fs::write(dir.join(f), "").unwrap();
+        }
+        let base = dir.display().to_string();
+        let names = |typed: &str| browse(typed).into_iter().map(|p| p[base.len()..].to_string()).collect::<Vec<_>>();
+        assert_eq!(names(&format!("{base}/")), ["/Makefile", "/main.rs", "/src/"]);
+        assert_eq!(names(&format!("{base}/m")), ["/Makefile", "/main.rs"]);
+        assert_eq!(names(&format!("{base}/.")), ["/.hidden"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

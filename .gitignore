@@ -13,3 +13,6 @@ result-*
 *.key
 *.pem
 .direnv/
+
+# Claude Code subagents' git worktrees: never part of the flake.
+/.claude/worktrees/

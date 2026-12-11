@@ -147,6 +147,9 @@ pub struct Chat {
     /// What `!` commands printed since the last message, for the next one.
     #[serde(default)]
     pub shell_context: String,
+    /// The messages bookmarked with "b", by index: the chat's notes.
+    #[serde(default)]
+    pub bookmarks: Vec<usize>,
     /// The session's settings (model, effort, mode), once it has started.
     #[serde(skip)]
     pub settings: Vec<agent::Setting>,
@@ -181,12 +184,19 @@ impl Chat {
             commands: Vec::new(),
             load: false,
             shell_context: String::new(),
+            bookmarks: Vec::new(),
             settings: Vec::new(),
             busy: false,
             unread: false,
             fork_of: None,
             scroll: ScrollHandle::new(),
         }
+    }
+
+    /// The messages drawn as items of the conversation, by index: a
+    /// subagent's steps are drawn inside its card instead.
+    pub fn shown(&self) -> Vec<usize> {
+        (0..self.messages.len()).filter(|&i| !matches!(self.messages[i], Message::Tool { parent: Some(_), .. })).collect()
     }
 
     pub fn rename(&mut self, title: String) {

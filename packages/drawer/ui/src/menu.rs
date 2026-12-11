@@ -74,3 +74,20 @@ pub fn context_menu(items: Vec<(SharedString, &'static str, OnClick)>) -> impl I
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .children(items)
 }
+
+/// A short note floating over the window, such as "Copied".
+pub fn toast(text: impl Into<SharedString>) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .py_1p5()
+        .rounded_xl()
+        .border_1()
+        .border_color(white(0x14))
+        .bg(glass())
+        .text_sm()
+        .child(div().font_family(MONO).text_color(rgb(FOAM)).child("󰄬"))
+        .child(text.into())
+}

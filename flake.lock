@@ -114,22 +114,6 @@
         "type": "github"
       }
     },
-    "glow-rose-pine": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1786033709,
-        "narHash": "sha256-fHhz+86uxBTFGz8n33j037kX27+a4CA6HSZd3pOrm4U=",
-        "owner": "upbeatdevelopment",
-        "repo": "glow-rose-pine",
-        "rev": "139d2fb427a76a5e8128a77271dcd7e795ea8524",
-        "type": "github"
-      },
-      "original": {
-        "owner": "upbeatdevelopment",
-        "repo": "glow-rose-pine",
-        "type": "github"
-      }
-    },
     "hermes-agent": {
       "inputs": {
         "flake-parts": "flake-parts",
@@ -448,7 +432,6 @@
         "coding-agents": "coding-agents",
         "crane": "crane",
         "ghostty": "ghostty",
-        "glow-rose-pine": "glow-rose-pine",
         "home-manager": "home-manager_2",
         "neovim-src": "neovim-src",
         "nixpkgs": "nixpkgs_4",

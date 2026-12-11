@@ -37,6 +37,8 @@ impl Drawer {
         i3::place(self.rect(), push);
         self.visible = true;
         self.shown += 1;
+        // It always opens in normal mode, whatever mode it was hidden in.
+        self.nvim.input("<C-\\><C-n>");
         let active = self.active;
         if let Some(chat) = self.chat_mut(active) {
             chat.unread = false;

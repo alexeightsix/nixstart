@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use gpui::{AnyElement, ClipboardItem, Context, div, prelude::*, px, rgb};
+use gpui::{AnyElement, ClipboardItem, Context, SharedString, div, prelude::*, px, rgb};
 
 use super::*;
 
@@ -55,7 +55,7 @@ impl Drawer {
 
     pub(super) fn show_match(&self) {
         if let Some(index) = self.search.as_ref().and_then(|s| s.matches.get(s.current)) {
-            self.active_chat().scroll.scroll_to_item(*index);
+            self.scroll_to_message(*index);
         }
     }
 
@@ -67,6 +67,7 @@ impl Drawer {
     pub(super) fn copy_selection(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.selected_text() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
+            self.show_toast("Copied to the clipboard", cx);
         }
         self.context = None;
         cx.notify();
@@ -76,6 +77,7 @@ impl Drawer {
     pub(super) fn copy_message(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(m) = self.active_chat().messages.get(index) else { return };
         cx.write_to_clipboard(ClipboardItem::new_string(copy_text(m)));
+        self.show_toast("Copied to the clipboard", cx);
         self.copied = Some(index);
         self.context = None;
         cx.notify();
@@ -84,6 +86,25 @@ impl Drawer {
             this.update(cx, |d, cx| {
                 if d.copied == Some(index) {
                     d.copied = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Shows `text` over the composer for a moment.
+    pub(super) fn show_toast(&mut self, text: &str, cx: &mut Context<Self>) {
+        let text = SharedString::from(text.to_string());
+        self.toast = Some(text.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(1500)).await;
+            this.update(cx, |d, cx| {
+                // A newer toast keeps its own time.
+                if d.toast.as_ref() == Some(&text) {
+                    d.toast = None;
                     cx.notify();
                 }
             })
