@@ -5,8 +5,7 @@
 }:
 {
   environment.systemPackages = with pkgs; [
-    # browsers
-    firefox
+    # browsers (Firefox comes from programs.firefox below)
     google-chrome
 
     # chat and meetings
@@ -54,6 +53,40 @@
   services.gvfs.enable = true;
   services.tumbler.enable = true;
   services.udisks2.enable = true;
+
+  # Chrome's extensions, as an enterprise policy. The module only writes
+  # /etc/opt/chrome/policies (it installs no Chromium). force_installed
+  # means Chrome fetches them from the Web Store and they can't be removed
+  # in the browser; default_pinned puts them on the toolbar once.
+  programs.chromium = {
+    enable = true;
+    # Use the system resolver, which is filtered (system/core/networking.nix).
+    extraOpts.DnsOverHttpsMode = "off";
+    extraOpts.ExtensionSettings =
+      builtins.mapAttrs
+        (_: _: {
+          installation_mode = "force_installed";
+          update_url = "https://clients2.google.com/service/update2/crx";
+          toolbar_pin = "default_pinned";
+        })
+        {
+          inmopeiepgfljkpkidclfgbgbmfcennb = "Responsive Viewer";
+          lmfdblomdpkcniknaenceeogpgepocmm = "Remove Cookies For Site";
+          liecbddmkiiihnedobmlmillhodjkdmb = "Loom";
+          fcoeoabgfenejglbffodgkkbkcdhcgfn = "Claude";
+        };
+  };
+
+  # Firefox turns on its own DNS-over-HTTPS to unfiltered Cloudflare by
+  # default in some regions; lock it off so lookups go through the filtered
+  # system resolver.
+  programs.firefox = {
+    enable = true;
+    policies.DNSOverHTTPS = {
+      Enabled = false;
+      Locked = true;
+    };
+  };
 
   services.ratbagd.enable = true;
   programs.dconf.enable = true;

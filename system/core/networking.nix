@@ -7,6 +7,14 @@
   networking.networkmanager.enable = true;
   networking.firewall.enable = true;
 
+  # DNS through Cloudflare for Families (malware and adult content blocked),
+  # on every network. Global DNS replaces whatever DHCP hands out, so the
+  # router's resolver isn't left behind as an unfiltered fallback. Tailscale's
+  # 100.100.100.100 still fronts resolv.conf and forwards here. Browsers'
+  # own DNS-over-HTTPS is off in system/desktop/apps.nix so they can't go around it.
+  networking.networkmanager.settings."global-dns-domain-*".servers =
+    "1.1.1.3,1.0.0.3,2606:4700:4700::1113,2606:4700:4700::1003";
+
   # Wired only: keep the wifi radio off on every boot. NetworkManager already
   # remembers `nmcli radio wifi off` in its state file, but that lives outside
   # this repo; this makes it part of the config. `nmcli radio wifi on` still
