@@ -7,6 +7,7 @@
   fetchFromGitHub,
   makeWrapper,
   glib,
+  gsettings-desktop-schemas,
   xdotool,
   xprop,
   wmctrl,
@@ -45,6 +46,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
           i3
         ]
       } \
+      --prefix XDG_DATA_DIRS : ${gsettings-desktop-schemas}/share/gsettings-schemas/${gsettings-desktop-schemas.name} \
       --set-default COMPUTER_USE_LINUX_INDICATOR_BIN $out/bin/computer-use-linux-indicator
   '';
 
