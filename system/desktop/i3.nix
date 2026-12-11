@@ -39,4 +39,9 @@
   };
 
   services.gnome.gnome-keyring.enable = true;
+
+  # The accessibility bus: apps describe their windows and buttons on it,
+  # which lets computer-use-linux (home/dev/agents.nix) find a button by
+  # name instead of by its pixels. Apps started before it don't join.
+  services.gnome.at-spi2-core.enable = true;
 }

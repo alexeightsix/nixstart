@@ -47,12 +47,22 @@ in
       pkgs.herdr
       pkgs.herdr-app
 
+      # Lets Claude Code see the screen and use the mouse and keyboard. It is
+      # an MCP server, added to Claude Code once by hand:
+      # ("computer-use" is reserved for Claude Code's macOS-only built-in):
+      #   claude mcp add --scope user desktop -- computer-use-linux mcp
+      (pkgs.callPackage ../../packages/computer-use-linux { })
+
       # Applying a nix change is part of an agent's work here, not something
       # handed back to be run by hand. See scripts/apply/agent-apply.sh for what it
       # does about the two things that otherwise stop it — the terminal dying
       # mid-rebuild, and a sudo prompt nothing can answer.
       agentApply
     ];
+
+    # GTK and Qt apps join the accessibility bus only with this on, so the
+    # desktop MCP server can read their buttons and fields by name.
+    dconf.settings."org/gnome/desktop/interface".toolkit-accessibility = true;
 
     # rose-pine is one of herdr's built-in themes, so naming it is enough.
     # The file becomes a read-only store symlink: herdr can no longer write
