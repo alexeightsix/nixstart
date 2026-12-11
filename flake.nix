@@ -41,13 +41,6 @@
     # packages/control-panel recompiles the panel and not GPUI's ~700 crates.
     crane.url = "github:ipetkov/crane";
 
-    # A fork of glow with a built-in rose-pine style, matching Ghostty, the
-    # bar, vicinae and Neovim. The `md` alias is glow.
-    glow-rose-pine = {
-      url = "github:upbeatdevelopment/glow-rose-pine";
-      flake = false;
-    };
-
     # Rose Pine for GTK, so Thunar and the other GTK applications match
     # Ghostty, the bar, vicinae and Neovim. nixpkgs had this and removed it —
     # see packages/rose-pine-gtk-theme for what that was about — so it is built

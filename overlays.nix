@@ -4,9 +4,7 @@ inputs: final: prev: {
   weather-wallpaper = final.callPackage ./packages/weather-wallpaper {
     craneLib = inputs.crane.mkLib final;
   };
-  glow-rose-pine = final.callPackage ./packages/glow-rose-pine {
-    src = inputs.glow-rose-pine;
-  };
+  glow-rose-pine = final.callPackage ./packages/glow-rose-pine { };
   rose-pine-gtk-theme = final.callPackage ./packages/rose-pine-gtk-theme {
     src = inputs.rose-pine-gtk-theme;
   };
