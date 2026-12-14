@@ -98,6 +98,15 @@ in
 
     security.sudo.execWheelOnly = true;
 
+    # A password typed once holds for sudo's timeout across all of the user's
+    # processes, not per terminal: agents and the drawer have no terminal, so
+    # per-tty caching asked again on every command ("if i already added my
+    # sudo pw dont re-prompt"). Any process of the user's can then use sudo
+    # for those minutes.
+    security.sudo.extraConfig = ''
+      Defaults:${cfg.user.name} timestamp_type=global
+    '';
+
     # No sudo password for the rebuild itself.
     #
     # A coding agent has no terminal to type a sudo password into, so without
