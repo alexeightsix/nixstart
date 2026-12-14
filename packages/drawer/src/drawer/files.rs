@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use gpui::{AnyElement, Context};
+use gpui::{AnyElement, Context, div, prelude::*};
 
 use super::*;
 
@@ -63,10 +63,39 @@ impl Drawer {
         .detach();
     }
 
-    /// Whether the sound at `path` is playing, and what plays or stops it.
+    /// What a click on the attachment at `path` does: a sound plays or stops
+    /// (and whether it is playing), an image opens whole.
     pub(super) fn player(&self, path: &std::path::Path, cx: &Context<Self>) -> (bool, ui::OnClick) {
+        if chat::is_image(path) {
+            return (false, Self::act(cx, Action::ViewImage { path: Some(path.to_path_buf()) }));
+        }
         let playing = self.playing.borrow().as_ref().is_some_and(|(p, _)| p == path);
         (playing, Self::act(cx, Action::Play { path: path.to_path_buf() }))
+    }
+
+    /// The image being looked at, whole, over the drawer: a click or Esc closes it.
+    pub(super) fn image_viewer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let path = self.viewing.clone()?;
+        let close = Self::act(cx, Action::ViewImage { path: None });
+        Some(
+            div()
+                .id("image-viewer")
+                .absolute()
+                .size_full()
+                .occlude()
+                .p_6()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .bg(gpui::black().opacity(0.75))
+                .cursor_pointer()
+                .on_click(move |_, window, cx| close(window, cx))
+                .child(gpui::img(path.clone()).flex_1().min_h_0().w_full().object_fit(gpui::ObjectFit::Contain).rounded_lg())
+                .child(div().flex_none().text_xs().text_color(rgb(SUBTLE)).child(chat::file_name(&path)))
+                .into_any_element(),
+        )
     }
 }
 
@@ -120,7 +149,11 @@ pub(super) fn attachment(
     if chat::is_audio(path) {
         ui::audio_chip(id, chat::file_name(path), playing, on_play, on_remove).into_any_element()
     } else if chat::is_image(path) {
-        ui::thumbnail(id, path.to_path_buf(), size, on_remove).into_any_element()
+        // A click shows it whole.
+        ui::thumbnail(id, path.to_path_buf(), size, on_remove)
+            .cursor_pointer()
+            .on_click(move |_, window, cx| on_play(window, cx))
+            .into_any_element()
     } else {
         ui::file_chip(id, chat::file_name(path), on_remove).into_any_element()
     }

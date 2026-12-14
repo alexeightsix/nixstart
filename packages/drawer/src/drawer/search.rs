@@ -13,7 +13,7 @@ impl Drawer {
     pub(super) fn start_search(&mut self, query: Option<String>, cx: &mut Context<Self>) {
         self.view = View::Chat;
         let text = query.unwrap_or_default();
-        self.nvim.open(SEARCH, Some(&text), true, true);
+        self.nvim.open(SEARCH, Some(&text), Editing::field(self.active_chat().vim));
         // Matched now rather than when Neovim reports the text back.
         self.update_search(Prompt { cursor: text.len(), text, ..Prompt::default() });
         cx.notify();

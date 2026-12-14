@@ -18,6 +18,12 @@ impl Drawer {
                     }
                     return cx.notify();
                 }
+                if name == TODO {
+                    if let Some((_, prompt)) = &mut self.todo_edit {
+                        *prompt = state;
+                    }
+                    return cx.notify();
+                }
                 let chat = chat_of_buffer(&name);
                 if chat == Some(self.active) {
                     // Keeps the caret's line in view.
@@ -40,6 +46,8 @@ impl Drawer {
                 }
             }
             Event::Cancel { name } if name == SEARCH => self.dispatch(Action::CloseSearch, cx),
+            Event::Submit { name, text } if name == TODO => self.finish_todo_edit(Some(text), cx),
+            Event::Cancel { name } if name == TODO => self.finish_todo_edit(None, cx),
             Event::Submit { name, text } if name == RENAME => {
                 let chat = self.renaming.as_ref().map(|(id, _)| *id);
                 self.dispatch(Action::Rename { chat, title: text }, cx);
@@ -110,6 +118,36 @@ impl Drawer {
             self.nvim.set(&buffer(id), &text);
         }
         cx.notify();
+    }
+
+    /// Steps through what the user sent in chat `id`, as a shell's history
+    /// does (Ctrl+Up older, `by` -1; Ctrl+Down newer, 1). Past the newest, the
+    /// draft typed before comes back. Editing a recalled message starts over
+    /// from it.
+    pub(super) fn recall(&mut self, id: usize, by: isize, cx: &mut Context<Self>) {
+        let Some(chat) = self.chat(id) else { return };
+        let mut sent: Vec<String> = chat
+            .messages
+            .iter()
+            .rev()
+            .filter_map(|m| match m {
+                Message::User { text, .. } if !text.trim().is_empty() => Some(text.to_string()),
+                _ => None,
+            })
+            .collect();
+        sent.dedup();
+        let text = chat.prompt.text.clone();
+        // (chat, steps back, the draft, what was put in the prompt)
+        let (back, draft) = match self.recalled.take() {
+            Some((chat, back, draft, put)) if chat == id && put == text => (back, draft),
+            _ => (0, text),
+        };
+        let back = (back as isize - by).clamp(0, sent.len() as isize) as usize;
+        let put = if back == 0 { draft.clone() } else { sent[back - 1].clone() };
+        if back > 0 {
+            self.recalled = Some((id, back, draft, put.clone()));
+        }
+        self.set_prompt(id, put, cx);
     }
 
     /// Writes completion `index` into the prompt.

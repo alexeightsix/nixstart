@@ -9,6 +9,8 @@ for _, c in ipairs(vim.api.nvim_list_chans()) do
   end
 end
 local bufs = {}
+-- Buffers edited without vim: always typing, as a plain text field.
+local novim = {}
 
 vim.o.clipboard = 'unnamedplus' -- y and p use the system clipboard (xclip)
 vim.o.undolevels = 1000
@@ -35,14 +37,16 @@ local function push()
   local mode = vim.api.nvim_get_mode().mode
   local at = offset(lines, cursor[1], cursor[2])
   local selection = vim.NIL
-  if mode == 'v' or mode == 'V' or mode == '\22' then
+  -- Select mode (Ctrl+A without vim) is drawn as visual mode is.
+  local kind = ({ s = 'v', S = 'V', ['\19'] = '\22' })[mode] or mode
+  if kind == 'v' or kind == 'V' or kind == '\22' then
     local v = vim.fn.getpos('v')
     local from, to = { v[2], v[3] - 1 }, { cursor[1], cursor[2] }
     if from[1] > to[1] or (from[1] == to[1] and from[2] > to[2]) then
       from, to = to, from
     end
     local a, b
-    if mode == 'V' then
+    if kind == 'V' then
       a, b = offset(lines, from[1], 0), offset(lines, to[1], math.huge)
     else
       -- shortcut: blockwise selections are drawn as charwise ones; draw
@@ -62,6 +66,18 @@ vim.api.nvim_create_autocmd(
   { callback = push }
 )
 
+-- Without vim, whatever ends in normal mode goes back to typing.
+vim.api.nvim_create_autocmd('ModeChanged', {
+  pattern = '*:n',
+  callback = function()
+    vim.schedule(function()
+      if novim[vim.api.nvim_get_current_buf()] and vim.api.nvim_get_mode().mode == 'n' then
+        vim.cmd('startinsert')
+      end
+    end)
+  end,
+})
+
 local function submit()
   local name = vim.b.drawer
   local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
@@ -76,30 +92,50 @@ Drawer = {}
 
 -- Shows the buffer called `name`, made on first use. `text` replaces its
 -- lines when given. A single-line buffer is a title: Enter saves it and
--- Escape in normal mode gives up; any other buffer sends on Ctrl+Enter.
-function Drawer.open(name, text, insert, single_line)
+-- `how` (nvim.rs's Editing): `insert` shows it typing; a `single_line`
+-- buffer is a title, which Enter sends, and any other sends on Ctrl+Enter;
+-- `cancels` makes Escape in normal mode give up; without `vim` it stays in
+-- insert mode, as a plain text field.
+function Drawer.open(name, text, how)
+  local insert, single_line, cancels = how.insert, how.single_line, how.cancels
   local buf = bufs[name]
   if not (buf and vim.api.nvim_buf_is_valid(buf)) then
     buf = vim.api.nvim_create_buf(true, true)
     vim.b[buf].drawer = name
     bufs[name] = buf
-    local map = function(modes, lhs, rhs)
-      vim.keymap.set(modes, lhs, rhs, { buffer = buf })
+    local map = function(modes, lhs, rhs, opts)
+      vim.keymap.set(modes, lhs, rhs, vim.tbl_extend('force', { buffer = buf }, opts or {}))
     end
     if single_line then
       map({ 'n', 'i' }, '<CR>', submit)
+    else
+      map({ 'n', 'i' }, '<C-CR>', submit)
+    end
+    if cancels then
       map('n', '<Esc>', function()
         vim.rpcnotify(chan, 'cancel', name)
       end)
-    else
-      map({ 'n', 'i' }, '<C-CR>', submit)
     end
     -- Ctrl+V pastes in insert mode, as in other text fields; <C-q> is
     -- vim's own literal insert, if needed.
     map('i', '<C-v>', '<C-r><C-o>+')
     -- Ctrl+A selects all, as in other text fields, not vim's insert-the-last-text.
-    map('i', '<C-a>', '<Esc>ggVG')
+    -- Without vim, in select mode, so typing replaces it.
+    map('i', '<C-a>', function()
+      return novim[buf] and '<Esc>ggVG<C-g>' or '<Esc>ggVG'
+    end, { expr = true })
+    -- Without vim, Esc keeps typing; in a title it gives up.
+    map('i', '<Esc>', function()
+      if not novim[buf] then
+        return '<Esc>'
+      end
+      if cancels then
+        vim.rpcnotify(chan, 'cancel', name)
+      end
+      return ''
+    end, { expr = true })
   end
+  novim[buf] = not how.vim or nil
   if text ~= vim.NIL and text ~= nil then
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text, '\n'))
   end
@@ -167,6 +203,9 @@ end
 function Drawer.drop(name)
   local buf = bufs[name]
   bufs[name] = nil
+  if buf then
+    novim[buf] = nil
+  end
   if buf and vim.api.nvim_buf_is_valid(buf) then
     vim.api.nvim_buf_delete(buf, { force = true })
   end

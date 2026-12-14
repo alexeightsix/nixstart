@@ -134,21 +134,23 @@ impl Drawer {
         let markdown = chat.to_markdown();
         let name: String = chat.title.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
         let home = std::env::var("HOME").unwrap_or_default();
-        cx.background_executor()
-            .spawn(async move {
+        cx.spawn(async move |this, cx| {
+            let failed = cx.background_executor().spawn(async move {
                 let out = std::process::Command::new("zenity")
                     .args(["--file-selection", "--save", "--confirm-overwrite", "--title=Export chat"])
                     .arg(format!("--filename={home}/{}.md", name.trim()))
                     .output();
                 let Some(path) = out.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
                 else {
-                    return;
+                    return None;
                 };
-                if let Err(e) = std::fs::write(&path, markdown) {
-                    notify("Cannot export the chat", &format!("{path}: {e}"), true);
-                }
-            })
-            .detach();
+                std::fs::write(&path, markdown).err().map(|e| format!("Cannot export the chat: {path}: {e}"))
+            });
+            if let Some(failed) = failed.await {
+                this.update(cx, |d, cx| d.show_toast(&failed, cx)).ok();
+            }
+        })
+        .detach();
     }
 
     /// A copy of a chat to go another way from, with its own copy of the
@@ -169,16 +171,30 @@ impl Drawer {
         let Some(chat) = self.chat_mut(id) else { return };
         chat.open = true;
         chat.unread = false;
+        self.place(id);
         self.active = id;
         self.view = View::Chat;
         self.renaming = None;
         self.search = None;
+        self.todo_edit = None;
         self.selection = None;
         self.focused = None;
         self.menu = None;
         self.show_buffer(id);
         self.ensure_session(id);
         cx.notify();
+    }
+
+    /// Focuses chat `id` if it is not the one on screen: a click in another pane.
+    pub(super) fn focus_chat(&mut self, id: usize, cx: &mut Context<Self>) {
+        if self.active != id {
+            self.open(id, cx);
+        }
+    }
+
+    /// Whether chat `id` edits as vim does (an unknown one does).
+    pub(super) fn vim(&self, id: usize) -> bool {
+        self.chat(id).is_none_or(|c| c.vim)
     }
 
     /// Puts Neovim on the chat's prompt, restoring a saved draft the first time.
@@ -188,7 +204,8 @@ impl Drawer {
         } else {
             None
         };
-        self.nvim.open(&buffer(id), draft.as_deref(), self.inserting, false);
+        let how = Editing { insert: self.inserting, single_line: false, cancels: false, vim: self.vim(id) };
+        self.nvim.open(&buffer(id), draft.as_deref(), how);
     }
 
     /// Closes a tab. The chat stays in history.
@@ -252,7 +269,7 @@ impl Drawer {
 
     pub(super) fn start_rename(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(title) = self.chat(id).map(|c| c.title.to_string()) else { return };
-        self.nvim.open(RENAME, Some(&title), true, true);
+        self.nvim.open(RENAME, Some(&title), Editing::field(self.vim(id)));
         let prompt = Prompt { cursor: title.len(), text: title, ..Prompt::default() };
         self.renaming = Some((id, prompt));
         cx.notify();

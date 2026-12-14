@@ -18,9 +18,20 @@ impl Rect {
     }
 }
 
-/// The focused workspace's area. Set before any drawer gap is added.
-pub fn focused_area() -> Option<Rect> {
-    rect("get_workspaces", ".[] | select(.focused) | .rect")
+/// Where the drawer goes: the area of the workspace shown on the primary
+/// output ("always shows in the primary monitor (not the laptop monitor)"),
+/// or the focused workspace's when no output is primary. Read before any
+/// drawer gap is added.
+pub fn drawer_area() -> Option<Rect> {
+    let primary = Command::new("sh")
+        .args(["-c", "i3-msg -t get_outputs | jq -r '.[] | select(.primary and .active) | .name' | head -1"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|name| !name.is_empty() && !name.contains('"'));
+    primary
+        .and_then(|name| rect("get_workspaces", &format!(r#".[] | select(.visible and .output == "{name}") | .rect"#)))
+        .or_else(|| rect("get_workspaces", ".[] | select(.focused) | .rect"))
 }
 
 /// Where the drawer window is now, or None before i3 has mapped it.
@@ -55,6 +66,16 @@ pub fn hide(push: bool) {
 /// `place` puts it in its strip.
 pub fn show() {
     run(r#"[class="^drawer$"] scratchpad show, sticky enable"#);
+}
+
+/// Moves the window titled `title` (a notification banner) to `x`, `y`, once
+/// i3 has it: in a thread, as the window maps after it is opened.
+pub fn place_window(title: &str, x: i32, y: i32) {
+    let command = format!(r#"[class="^drawer-notice$" title="^{title}$"] move position {x} px {y} px"#);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        run(&command);
+    });
 }
 
 fn run(command: &str) {

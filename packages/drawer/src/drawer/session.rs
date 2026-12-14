@@ -20,7 +20,7 @@ impl Drawer {
         if let Some(cwd) = chat.cwd.clone() {
             options.cwd = cwd;
         }
-        options.instructions = instructions(id);
+        options.instructions = instructions(id, &self.skills);
         match agent::Session::start(&options) {
             Ok((session, events)) => {
                 let tx = self.agent_events.clone();
@@ -121,20 +121,19 @@ impl Drawer {
         }
         let Some(chat) = self.chat_mut(id) else { return };
         chat.apply(event);
-        // While the drawer is open its tabs show what wants the user, so only a
-        // hidden drawer notifies, and never for a turn an agent started.
-        let notifies = !visible && !chat.quiet;
-        if !on_screen {
-            if let Some(asks) = asks {
-                if notifies {
-                    notify(&chat.title, &asks, true);
-                }
-            } else if done {
-                chat.unread = true;
-                if notifies {
-                    notify(&chat.title, chat.last_answer().unwrap_or("Done."), false);
-                }
-            }
+        if done && !on_screen && asks.is_none() {
+            chat.unread = true;
+        }
+        // A sound and the queue for every ask and every finished turn, never for
+        // a turn an agent started; a banner only while the drawer is hidden, as
+        // its tabs show the rest.
+        let said = match asks {
+            Some(asks) => Some((asks, true)),
+            None if done => Some((chat.last_answer().unwrap_or("Done.").to_string(), false)),
+            None => None,
+        };
+        if let Some((body, urgent)) = said.filter(|_| !chat.quiet) {
+            self.notify(id, &body, urgent, !visible, cx);
         }
         cx.notify();
     }
@@ -229,10 +228,62 @@ impl Drawer {
 /// the drawer it runs in, as other agents do with the skill installed.
 const SKILL: &str = include_str!("../../skill/SKILL.md");
 
-/// What chat `id`'s Claude is told about the drawer: which chat it is, and
-/// the skill without its frontmatter.
-fn instructions(id: usize) -> String {
-    let body = SKILL.strip_prefix("---\n").and_then(|s| s.split_once("\n---\n")).map_or(SKILL, |(_, body)| body);
+/// The skills loaded into a new chat's prompt when none are chosen yet.
+pub fn default_skills() -> Vec<String> {
+    vec!["drawer".into()]
+}
+
+/// A skill that can go into every chat's base prompt: the drawer's own,
+/// built in, or one under ~/.claude/skills.
+pub(super) struct Skill {
+    pub name: String,
+    pub description: String,
+    body: String,
+}
+
+/// A SKILL.md's name and description, from its frontmatter, and its body.
+// shortcut: reads one-line `name:` and `description:` only; parse YAML if a
+// skill's description spans lines.
+fn parse_skill(text: &str) -> Option<Skill> {
+    let (front, body) = text.strip_prefix("---\n")?.split_once("\n---\n")?;
+    let field = |key: &str| {
+        front.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':')).map(|v| v.trim().trim_matches('"').to_string())
+    };
+    Some(Skill { name: field("name")?, description: field("description").unwrap_or_default(), body: body.trim().to_string() })
+}
+
+/// The skills there are to load: the drawer's, then those under
+/// ~/.claude/skills (two folders deep at most), by name.
+pub(super) fn skills() -> Vec<Skill> {
+    let mut found: Vec<Skill> = parse_skill(SKILL).into_iter().collect();
+    let mut dirs: Vec<(std::path::PathBuf, usize)> =
+        std::env::var_os("HOME").map(|home| (std::path::PathBuf::from(home).join(".claude/skills"), 0)).into_iter().collect();
+    while let Some((dir, depth)) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for path in entries.flatten().map(|e| e.path()) {
+            if path.is_dir() && depth < 2 {
+                dirs.push((path, depth + 1));
+            } else if path.file_name().is_some_and(|n| n == "SKILL.md")
+                && let Some(skill) = std::fs::read_to_string(&path).ok().as_deref().and_then(parse_skill)
+                && !found.iter().any(|s| s.name == skill.name)
+            {
+                found.push(skill);
+            }
+        }
+    }
+    found[1..].sort_by(|a, b| a.name.cmp(&b.name));
+    found
+}
+
+/// What chat `id`'s Claude is told: which chat it is and how to use the
+/// drawer, then the bodies of the skills `loaded`.
+fn instructions(id: usize, loaded: &[String]) -> String {
+    let bodies: Vec<String> = skills()
+        .into_iter()
+        .filter(|s| loaded.contains(&s.name))
+        // The drawer skill takes the API reference generated from the code.
+        .map(|s| s.body.replace(super::api::MARK, &super::api::reference()))
+        .collect();
     format!(
         "You are drawer chat {id}, one of several chats in the drawer. With `drawer ctl` you can read \
          and drive every chat, not only this one: `drawer ctl state` lists them all, `drawer ctl messages \
@@ -240,8 +291,21 @@ fn instructions(id: usize) -> String {
          and every other action takes `--chat N` too. Use this when the user asks about or for something \
          in another chat or in the drawer itself. Never `wait` on, or `send` to, chat {id}: that is you, \
          mid-turn, so it would only wait on itself. When a reply names a chat, write it as a link, \
-         `[title](drawer://chat/N)`: clicking it opens that tab.\n\n{}",
-        body.trim()
+         `[title](drawer://chat/N)`: clicking it opens that tab.\n\n\
+         The todo list comes first, always: at the start of every turn, before any other tool call or \
+         reply, update your todo list with `drawer ctl todo --chat {id} --items \
+         '[{{\"content\":\"…\",\"status\":\"pending\"}}]'`, the whole list each time as it \
+         replaces the last (status `pending`, `in_progress` or `completed`): add what the user just \
+         asked for, and mark what you are starting. Then keep it current as you work: a step \
+         `in_progress` when you start it, `completed` as soon as it is done. Work on several steps \
+         at once where they are independent (subagents, background shells, parallel tool calls), \
+         and mark every one of them `in_progress` while it runs, so the list shows all that is \
+         going on. Read \
+         it back with `drawer ctl state --chat {id}` (`chat.todo`) when you resume or the user asks \
+         where things stand; the user can edit it too, and you are then sent only what changed. \
+         Another chat's list is read the same way with its id. It shows in a sidebar beside the \
+         conversation.\n\n{}",
+        bodies.join("\n\n")
     )
 }
 
@@ -249,10 +313,19 @@ fn instructions(id: usize) -> String {
 mod instruction_tests {
     #[test]
     fn the_skill_goes_in_without_its_frontmatter() {
-        let text = super::instructions(7);
+        let text = super::instructions(7, &super::default_skills());
         assert!(text.starts_with("You are drawer chat 7,"));
         assert!(text.contains("Never `wait` on, or `send` to, chat 7"));
         assert!(!text.contains("name: drawer"));
-        assert!(text.contains("drawer ctl"));
+        assert!(text.contains("# Driving the drawer"));
+        assert!(text.contains("| `send` |"), "the generated API reference is in");
+        assert!(!super::instructions(7, &[]).contains("# Driving the drawer"));
+    }
+
+    #[test]
+    fn a_skill_is_read_from_its_frontmatter() {
+        let skill = super::parse_skill("---\nname: nix\ndescription: \"Rebuilds\"\n---\n\n# Nix\n").unwrap();
+        assert_eq!((skill.name.as_str(), skill.description.as_str(), skill.body.as_str()), ("nix", "Rebuilds", "# Nix"));
+        assert!(super::parse_skill("no frontmatter").is_none());
     }
 }

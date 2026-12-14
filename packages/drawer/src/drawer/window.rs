@@ -104,6 +104,18 @@ impl Drawer {
             "active": self.active,
             "width": self.width as f32 / self.area.w as f32,
             "text_size": self.text_size,
+            "opacity": self.opacity,
+            "filter_order": self.filter_order,
+            "skills": self.skills,
+            "panes": self.panes,
+            "todo_left": self.todo_left,
+            "todo_collapsed": self.todo_collapsed,
+            "todo_width": self.todo_width,
+            "tab_side": self.tab_side,
+            "tabs_collapsed": self.tabs_collapsed,
+            "notifications": self.notifications,
+            "pane_widths": self.pane_widths,
+            "row_heights": self.row_heights,
         })
         .to_string();
         if json != self.saved {
@@ -121,10 +133,13 @@ impl Drawer {
         use std::os::unix::process::CommandExt;
         self.save();
         let args: Vec<String> = std::env::args().skip(1).collect();
-        // The wrapper's environment (PATH, SUDO_ASKPASS) is still this one. The
+        // The newest build: the profile's `drawer` on PATH, which a rebuild
+        // repoints; this process's own store path is the old build. Else the
         // binary's own path, not /proc/self/exe, so the process keeps its name
         // ("drawer", not "exe") for pgrep and the like.
-        let exe = std::env::current_exe().unwrap_or_else(|_| "/proc/self/exe".into());
+        let exe = newest_build(&std::env::var("PATH").unwrap_or_default())
+            .or_else(|| std::env::current_exe().ok())
+            .unwrap_or_else(|| "/proc/self/exe".into());
         let error = std::process::Command::new(exe).args(args).exec();
         eprintln!("drawer: cannot reload: {error}");
     }
@@ -166,20 +181,26 @@ pub(super) fn status_file() -> PathBuf {
     PathBuf::from(dir).join("drawer-status.json")
 }
 
-/// A desktop notification; clicking it shows the chat that wants the user.
-pub(super) fn notify(title: &str, body: &str, urgent: bool) {
-    let body: String = body.chars().take(200).collect();
-    let mut command = std::process::Command::new("notify-send");
-    command.args(["--app-name=Drawer", "--icon=dialog-question", "--action=default=Open", "--wait"]);
-    command.arg(format!("--urgency={}", if urgent { "critical" } else { "normal" }));
-    command.args([title, body.as_str()]);
-    std::thread::spawn(move || {
-        // shortcut: the click shows whichever chat most wants the user, not
-        // necessarily this one; pass the chat's id if that ever matters.
-        if let Ok(out) = command.output()
-            && String::from_utf8_lossy(&out.stdout).trim() == "default"
-        {
-            crate::instance::send("attend");
-        }
-    });
+/// The first `drawer` on `path` outside the Nix store: a profile's link,
+/// which points at the newest build. The wrapper's own store entries are
+/// skipped, as they are this build.
+fn newest_build(path: &str) -> Option<std::path::PathBuf> {
+    std::env::split_paths(path)
+        .filter(|dir| !dir.starts_with("/nix/store"))
+        .map(|dir| dir.join("drawer"))
+        .find(|exe| exe.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_reload_skips_store_paths() {
+        let dir = std::env::temp_dir().join(format!("drawer-reload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("drawer"), "").unwrap();
+        let path = format!("/nix/store/x-drawer/bin:/nonexistent:{}", dir.display());
+        assert_eq!(super::newest_build(&path), Some(dir.join("drawer")));
+        assert_eq!(super::newest_build("/nix/store/x/bin"), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

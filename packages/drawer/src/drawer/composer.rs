@@ -24,15 +24,9 @@ impl Drawer {
         .when_some(self.setting_chips(chat, cx), |composer, chips| {
             chips.into_iter().fold(composer, |composer, chip| composer.tool(chip))
         })
-        // While it works, a written prompt is sent (it joins the turn); an empty one stops it.
-        .on_send(Self::act(
-            cx,
-            if chat.busy && chat.prompt.text.trim().is_empty() && chat.files.is_empty() {
-                Action::Stop { chat: None }
-            } else {
-                Action::Send { chat: None, text: None, files: Vec::new() }
-            },
-        ))
+        // While it works, a written prompt is sent (it joins the turn); the stop button stops it.
+        .on_send(Self::act(cx, Action::Send { chat: None, text: None, files: Vec::new() }))
+        .on_stop(Self::act(cx, Action::Stop { chat: None }))
     }
 
     /// The model, effort and mode, as chips that open their menus.
@@ -65,7 +59,10 @@ impl Drawer {
             .when(fresh, |c| {
                 c.on_click(cx.listener(move |d, _, _, cx| d.dispatch(Action::SetFolder { chat: Some(id), folder: None }, cx)))
             });
-        Some(std::iter::once(folder).chain(chips).collect())
+        // Vim editing, on or off for this chat.
+        let vim = ui::chip("setting-vim", "vim", chat.vim)
+            .on_click(cx.listener(move |d, _, _, cx| d.dispatch(Action::Vim { chat: Some(id), on: !d.active_chat().vim }, cx)));
+        Some(std::iter::once(folder).chain(chips).chain(std::iter::once(vim)).collect())
     }
 }
 
@@ -82,7 +79,7 @@ pub(super) fn text_field(prompt: &Prompt) -> ui::TextField {
 pub(super) fn mode_color(mode: &str) -> u32 {
     match mode.chars().next() {
         None | Some('i') => IRIS,
-        Some('v' | 'V' | '\u{16}') => GOLD,
+        Some('v' | 'V' | '\u{16}' | 's' | 'S' | '\u{13}') => GOLD,
         Some('R') => LOVE,
         _ => FOAM,
     }

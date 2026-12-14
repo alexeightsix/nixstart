@@ -13,6 +13,9 @@
 //! keeps its chats. i3 floats it on every workspace (home/desktop/wm/i3.nix);
 //! i3.rs places it.
 
+// The state query's json! is deep enough to need more than the default 128.
+#![recursion_limit = "256"]
+
 mod agent;
 mod chat;
 mod clipboard;
@@ -39,6 +42,14 @@ fn main() {
     if args.first().is_some_and(|a| a == "ctl") {
         std::process::exit(instance::ctl(&args[1..]));
     }
+    // The control API's reference, generated from the code: markdown, or the JSON Schema.
+    if args.first().is_some_and(|a| a == "api") {
+        match args.get(1).map(String::as_str) {
+            Some("--json") => println!("{:#}", drawer::api::schema()),
+            _ => print!("{}", drawer::api::reference()),
+        }
+        return;
+    }
     let flag = |name: &str| args.iter().any(|a| a == name);
     let push = flag("--push");
     // The first protocol's words, which an older running drawer also takes.
@@ -56,7 +67,7 @@ fn main() {
         return;
     }
     let calls = instance::listen().expect("drawer: cannot listen on its socket");
-    let area = i3::focused_area().unwrap_or(i3::Rect { x: 0, y: 0, w: 1920, h: 1080 });
+    let area = i3::drawer_area().unwrap_or(i3::Rect { x: 0, y: 0, w: 1920, h: 1080 });
     let start = drawer::opening_rect(area);
 
     Application::new().run(move |cx: &mut App| {

@@ -65,13 +65,20 @@ impl Nvim {
         self.notify("nvim_input", vec![keys.into()]);
     }
 
-    /// Shows the buffer `name`, replacing its text if `text` is given. See
-    /// Drawer.open in nvim.lua.
-    pub fn open(&mut self, name: &str, text: Option<&str>, insert: bool, single_line: bool) {
+    /// Shows the buffer `name`, replacing its text if `text` is given, edited
+    /// as `how` says. See Drawer.open in nvim.lua.
+    pub fn open(&mut self, name: &str, text: Option<&str>, how: Editing) {
         // Out of any half-typed command first, so the open runs at once.
         self.input("<C-\\><C-n>");
         let text = text.map_or(Value::Nil, Value::from);
-        self.lua("Drawer.open(...)", vec![name.into(), text, insert.into(), single_line.into()]);
+        let how = Value::Map(vec![
+            // Without vim there is only insert mode.
+            ("insert".into(), (how.insert || !how.vim).into()),
+            ("single_line".into(), how.single_line.into()),
+            ("cancels".into(), how.cancels.into()),
+            ("vim".into(), how.vim.into()),
+        ]);
+        self.lua("Drawer.open(...)", vec![name.into(), text, how]);
     }
 
     /// Replaces the shown buffer's text and puts the caret at byte `at`, in
@@ -196,6 +203,26 @@ pub fn notation(key: &Keystroke) -> Option<String> {
     out.push_str(if named.is_empty() { &key.key } else { named });
     out.push('>');
     Some(out)
+}
+
+/// How a buffer is edited.
+#[derive(Clone, Copy, Debug)]
+pub struct Editing {
+    /// Shown in insert mode (else as it was left).
+    pub insert: bool,
+    /// One line, as a title: Enter submits it. Otherwise Ctrl+Enter does.
+    pub single_line: bool,
+    /// Escape in normal mode (any Escape without vim) gives up on it.
+    pub cancels: bool,
+    /// Vim editing; without it, a plain text field always in insert mode.
+    pub vim: bool,
+}
+
+impl Editing {
+    /// A field typed into at once that Escape gives up on: a title or the search.
+    pub fn field(vim: bool) -> Self {
+        Self { insert: true, single_line: true, cancels: true, vim }
+    }
 }
 
 /// The little of MessagePack that talking to Neovim needs.

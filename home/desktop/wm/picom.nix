@@ -14,6 +14,8 @@
     blur-background = false;
     rules = (
       { match = "class_g = 'drawer'"; blur-background = true; }
+      # Its notification banners (src/drawer/notice.rs).
+      { match = "class_g = 'drawer-notice'"; blur-background = true; shadow = false; }
     );
   '';
 }

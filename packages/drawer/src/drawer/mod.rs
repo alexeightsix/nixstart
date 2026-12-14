@@ -4,6 +4,7 @@
 //! over the files below, by concern.
 
 mod action;
+pub mod api;
 mod chats;
 mod composer;
 mod conversation;
@@ -13,12 +14,18 @@ mod format;
 mod history;
 mod keys;
 mod memo;
+mod notice;
+mod prefs;
 mod menus;
+mod panes;
 mod prompt;
 mod query;
 mod search;
 mod session;
 mod tab_bar;
+pub use tab_bar::TabSide;
+pub use notice::Notification;
+mod todo;
 mod window;
 
 use std::{
@@ -39,7 +46,7 @@ use crate::{
     agent,
     chat::{self, Chat, Message, Prompt},
     i3::{self, Rect},
-    nvim::Nvim,
+    nvim::{Editing, Nvim},
     store,
 };
 use composer::{mode_color, text_field};
@@ -47,21 +54,32 @@ use files::attachment;
 use format::{ago, count, model_name, tilde, tokens};
 use memo::Memo;
 use prompt::start_nvim;
-use window::notify;
 
 use action::{Action, Side};
+use panes::Direction;
 pub use action::{Reply, Request, respond};
 pub use query::Query;
+pub use session::default_skills;
 
 /// The width it opens at and the widths it can be dragged between, as
 /// percentages of the workspace.
 const MIN_PERCENT: f32 = 25.;
-const MAX_PERCENT: f32 = 75.;
+const MAX_PERCENT: f32 = 100.;
 /// The quick-size buttons.
-const PRESETS: [i32; 4] = [25, 33, 50, 75];
-/// What Ctrl+Left and Ctrl+Right change the width by.
+const PRESETS: [i32; 5] = [25, 33, 50, 75, 100];
+/// The background's opacity, in percent: its range, and the start (the glass look).
+const OPACITIES: std::ops::RangeInclusive<f32> = 25.0..=100.0;
+pub fn default_opacity() -> f32 {
+    85.
+}
+/// What Ctrl+Shift+Left and Ctrl+Shift+Right change the width by.
 const STEP_PERCENT: f32 = 5.;
 /// The rem size, in px, and what Ctrl+= and Ctrl+- move between.
+/// The todo sidebar's width in px, until it is dragged, and how far a drag
+/// can take it.
+const TODO_WIDTH: f32 = 240.;
+const TODO_WIDTHS: std::ops::RangeInclusive<f32> = 180.0..=480.0;
+
 const TEXT_SIZE: f32 = 16.;
 const TEXT_SIZES: std::ops::RangeInclusive<f32> = 12.0..=24.0;
 /// How long the window must sit still before its position is checked.
@@ -72,6 +90,8 @@ const SAVE_AFTER: Duration = Duration::from_secs(1);
 const RENAME: &str = "rename";
 /// The Neovim buffer of the search field (Ctrl+F).
 const SEARCH: &str = "search";
+/// The buffer the todo list is edited in.
+const TODO: &str = "todo";
 /// How tall the prompt is; longer text scrolls inside it.
 const PROMPT_HEIGHT: f32 = 6.;
 
@@ -143,6 +163,8 @@ struct Completion {
 enum View {
     Chat,
     History,
+    /// The drawer's settings page (prefs.rs).
+    Settings,
 }
 
 pub struct Drawer {
@@ -194,6 +216,44 @@ pub struct Drawer {
     /// Neovim was last in insert mode: switching chats keeps it there.
     inserting: bool,
     text_size: f32,
+    /// The background's opacity, in percent.
+    opacity: f32,
+    /// Ctrl+Up's place in a chat's sent messages: the chat, how far back, the
+    /// draft from before, and the text it put in the prompt (prompt.rs).
+    recalled: Option<(usize, usize, String, String)>,
+    /// The filter chips' order, by message kind (dragged; conversation.rs).
+    filter_order: Vec<String>,
+    /// The skills loaded into each new chat's base prompt, by name.
+    skills: Vec<String>,
+    /// The panes, row by row, by chat (see panes.rs).
+    panes: Vec<Vec<usize>>,
+    /// The focused pane alone fills the drawer (Ctrl+B z).
+    zoomed: bool,
+    /// Ctrl+B was pressed: the next key is a pane command.
+    prefix: bool,
+    /// The todo sidebar is on the left of the conversation, not the right.
+    todo_left: bool,
+    /// The todo sidebar is a strip showing only how far along it is.
+    todo_collapsed: bool,
+    /// The todo sidebar's width, in px, within `TODO_WIDTHS`.
+    todo_width: f32,
+    /// The todo list being edited: its chat, and the editor's text and caret.
+    todo_edit: Option<(usize, Prompt)>,
+    /// The edge the tab bar is on.
+    tab_side: TabSide,
+    /// The tab bar shows only each tab's mark.
+    tabs_collapsed: bool,
+    /// Every notification, oldest first (notice.rs), and the banners on screen.
+    notifications: Vec<notice::Notification>,
+    banners: Vec<gpui::AnyWindowHandle>,
+    /// Each pane's share of its row's width, and each row's share of the
+    /// height (by the row's first chat), as weights; 1 when unset.
+    pane_widths: HashMap<usize, f32>,
+    row_heights: HashMap<usize, f32>,
+    /// The image shown whole over the drawer.
+    viewing: Option<PathBuf>,
+    /// Ctrl+B x asked to close this chat's pane: waiting on y or n.
+    confirm_close: Option<usize>,
     focus: FocusHandle,
     area: Rect,
     width: i32,
@@ -248,6 +308,17 @@ impl Drawer {
         let saved = store::load();
         let width = saved.as_ref().map_or(percent_of(area, OPEN_PERCENT), |s| (s.width * area.w as f32) as i32);
         let text_size = saved.as_ref().map_or(TEXT_SIZE, |s| s.text_size);
+        let saved_opacity = saved.as_ref().map_or_else(default_opacity, |s| s.opacity);
+        let filter_order = saved.as_ref().map(|s| s.filter_order.clone()).unwrap_or_default();
+        let skills = saved.as_ref().map_or_else(session::default_skills, |s| s.skills.clone());
+        let panes = saved.as_ref().map(|s| s.panes.clone()).unwrap_or_default();
+        let (todo_left, todo_collapsed) = saved.as_ref().map_or((false, false), |s| (s.todo_left, s.todo_collapsed));
+        let todo_width = saved.as_ref().and_then(|s| s.todo_width).unwrap_or(TODO_WIDTH).clamp(*TODO_WIDTHS.start(), *TODO_WIDTHS.end());
+        let tab_side = saved.as_ref().map(|s| s.tab_side).unwrap_or_default();
+        let tabs_collapsed = saved.as_ref().is_some_and(|s| s.tabs_collapsed);
+        let notifications = saved.as_ref().map(|s| s.notifications.clone()).unwrap_or_default();
+        let (pane_widths, row_heights) =
+            saved.as_ref().map(|s| (s.pane_widths.clone(), s.row_heights.clone())).unwrap_or_default();
         let (mut chats, mut active) = saved.map_or((Vec::new(), 0), |s| (s.chats, s.active));
         if !chats.iter().any(|c| c.id == active && c.open) {
             active = chats.iter().map(|c| c.id).max().unwrap_or(0) + 1;
@@ -280,6 +351,25 @@ impl Drawer {
             buffered: HashSet::new(),
             inserting: true,
             text_size: text_size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end()),
+            opacity: saved_opacity.clamp(*OPACITIES.start(), *OPACITIES.end()),
+            filter_order,
+            recalled: None,
+            skills,
+            panes,
+            zoomed: false,
+            prefix: false,
+            todo_left,
+            todo_collapsed,
+            todo_width,
+            todo_edit: None,
+            tab_side,
+            tabs_collapsed,
+            notifications,
+            banners: Vec::new(),
+            pane_widths,
+            row_heights,
+            confirm_close: None,
+            viewing: None,
             focus: cx.focus_handle(),
             area,
             width: width.clamp(percent_of(area, MIN_PERCENT), percent_of(area, MAX_PERCENT)),
@@ -336,11 +426,13 @@ impl Drawer {
 }
 
 /// The lists the footer opens.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FooterMenu {
     Mcp,
     Notes,
+    /// The skills there are, ticked if loaded into new chats' prompts.
+    Skills,
 }
 
 impl Render for Drawer {
@@ -349,34 +441,63 @@ impl Render for Drawer {
         self.changed_at.get_or_insert_with(Instant::now);
         window.set_rem_size(px(self.text_size));
         let body = match self.view {
-            View::Chat => div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .children(self.search_bar(cx))
-                .child(self.conversation(cx))
-                .children(self.settings_menu(cx))
-                .children(self.completion_menu(cx))
-                .children(self.footer_menu(cx))
-                .child(self.composer(cx))
-                .children(self.usage_line())
-                .children(self.activity_line(cx)),
-            View::History => div().flex_1().flex().flex_col().overflow_hidden().child(self.history(cx)),
+            View::Chat => {
+                // The focused pane: the chat on screen, with the prompt.
+                // The todo sidebar runs beside all of it, prompt included.
+                let main = div()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .relative()
+                    .children(self.search_bar(cx))
+                    .children(self.filter_bar(cx))
+                    .child(self.conversation(self.active, cx))
+                    .children(self.settings_menu(cx))
+                    .children(self.completion_menu(cx))
+                    .children(self.footer_menu(cx))
+                    .child(self.composer(cx))
+                    .children(self.usage_line())
+                    .children(self.activity_line(cx))
+                    .into_any_element();
+                let focused = div().flex_1().min_h_0().flex().overflow_hidden().child(self.with_todo(self.active, main, cx)).into_any_element();
+                let panes = self.panes_view(focused, cx);
+                div().flex_1().min_h_0().min_w_0().flex().flex_col().overflow_hidden().child(panes)
+            }
+            View::History => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.history(cx)),
+            View::Settings => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.prefs(cx)),
         };
+        // Once a frame, after every pane: each keeps what any pane drew.
+        self.markdown.sweep();
+        self.diff_colors.sweep();
         let panel = div()
             .absolute()
             .top_0()
             .size_full()
             .flex()
             .flex_col()
-            .bg(glass())
+            .bg(gpui::rgba(BASE << 8 | (self.opacity * 2.55).round() as u32))
             .border_l_1()
             .border_color(white(0x14))
             .font_family(FONT)
             .text_color(rgb(TEXT))
-            .child(self.tab_bar(cx))
-            .child(body)
+            .map(|d| {
+                let bar = self.tab_bar(cx).into_any_element();
+                let body = body.into_any_element();
+                match self.tab_side {
+                    TabSide::Top => d.child(bar).child(body),
+                    TabSide::Bottom => d.child(body).child(bar),
+                    // Side by side, in a row of their own.
+                    TabSide::Left | TabSide::Right => {
+                        let (first, second) = if self.tab_side == TabSide::Left { (bar, body) } else { (body, bar) };
+                        d.child(div().flex_1().min_h_0().flex().child(first).child(second))
+                    }
+                }
+            })
+            .children(self.close_confirm(cx))
+            .children(self.image_viewer(cx))
             .children(self.toast.clone().map(|text| {
                 div().absolute().bottom_32().w_full().flex().justify_center().child(ui::toast(text))
             }))

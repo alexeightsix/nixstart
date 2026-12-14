@@ -34,6 +34,17 @@ impl Render for DraggedTab {
 /// What a tab calls when another is dropped on it, with that tab's key.
 pub type OnDrop = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
+/// How a tab is drawn: a pill in a row of tabs, a full-width row in a
+/// sidebar (a mark on its left, as herdr has), or the mark alone in a
+/// collapsed sidebar.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum TabStyle {
+    #[default]
+    Pill,
+    Row,
+    Dot,
+}
+
 /// One tab: a label (a title, or a text field while renaming) and a close
 /// button, or a pin while pinned. A double click asks to rename it and a
 /// right click opens its menu.
@@ -51,6 +62,9 @@ pub struct Tab {
     drag: Option<(DraggedTab, OnDrop)>,
     /// A mark before the title, and whether it pulses.
     status: Option<(&'static str, u32, bool)>,
+    style: TabStyle,
+    /// The plan's steps done, of how many.
+    progress: Option<(usize, usize)>,
 }
 
 impl Tab {
@@ -67,7 +81,20 @@ impl Tab {
             on_pin: None,
             on_menu: None,
             drag: None,
+            style: TabStyle::Pill,
+            progress: None,
         }
+    }
+
+    pub fn style(mut self, style: TabStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Shows `done` of `total` plan steps after the title.
+    pub fn progress(mut self, done: usize, total: usize) -> Self {
+        self.progress = Some((done, total));
+        self
     }
 
     /// Lets the tab be dragged as `dragged`, and calls `on_drop` when
@@ -132,19 +159,36 @@ impl RenderOnce for Tab {
                 })
         });
         let (on_select, on_rename, on_menu) = (self.on_select, self.on_rename, self.on_menu);
+        let style = self.style;
+        // In a sidebar every tab has its mark; an idle one is a dim dot.
+        let status = self.status.or((style != TabStyle::Pill).then_some(("󰝥", MUTED, false)));
+        // A collapsed sidebar has room for the mark alone.
+        let end = end.filter(|_| style != TabStyle::Dot);
+        let progress = self.progress.filter(|_| style != TabStyle::Dot).map(|(done, total)| {
+            div()
+                .flex_none()
+                .font_family(MONO)
+                .text_color(rgb(if done == total { FOAM } else { MUTED }))
+                .child(format!("{done}/{total}"))
+        });
         div()
             .id(self.id)
             .flex()
             .flex_none()
-            .max_w(px(160.))
             .items_center()
             .gap_2()
             // The height of a tab with its 18px button, with or without one.
-            .h(px(26.))
-            .pl_3()
-            .when(end.is_some(), |t| t.pr_1())
-            .when(end.is_none(), |t| t.pr_3())
-            .rounded_full()
+            .h(px(if style == TabStyle::Pill { 26. } else { 28. }))
+            .map(|t| match style {
+                TabStyle::Pill => t
+                    .max_w(px(160.))
+                    .pl_3()
+                    .when(end.is_some(), |t| t.pr_1())
+                    .when(end.is_none(), |t| t.pr_3())
+                    .rounded_full(),
+                TabStyle::Row => t.w_full().pl_2().pr_1().rounded_lg(),
+                TabStyle::Dot => t.w(px(28.)).justify_center().rounded_lg(),
+            })
             .when(self.active, |t| t.bg(white(0x16)))
             .text_xs()
             .text_color(rgb(if self.active { TEXT } else { SUBTLE }))
@@ -164,7 +208,7 @@ impl RenderOnce for Tab {
                     .drag_over::<DraggedTab>(|s, _, _, _| s.bg(iris(0x33)))
                     .on_drop(move |dragged: &DraggedTab, window, cx| on_drop(dragged.key, window, cx))
             })
-            .children(self.status.map(|(glyph, color, working)| {
+            .children(status.map(|(glyph, color, working)| {
                 let mark = div().flex_none().font_family(MONO).text_color(rgb(color)).child(glyph);
                 if working {
                     let pulse = gpui::Animation::new(std::time::Duration::from_secs(2))
@@ -175,7 +219,7 @@ impl RenderOnce for Tab {
                     mark.into_any_element()
                 }
             }))
-            .child(div().truncate().child(self.label))
+            .when(style != TabStyle::Dot, |t| t.child(div().flex_1().min_w_0().truncate().child(self.label)).children(progress))
             .children(end)
     }
 }

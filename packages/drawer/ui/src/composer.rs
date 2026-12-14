@@ -3,8 +3,9 @@ use gpui::{AnyElement, App, Window, div, prelude::*, px, rgb};
 use crate::{OnClick, TextField, theme::*};
 
 /// The message box: attached files, a text field, tool buttons on the left
-/// and a send button on the right, lit while `ready`. Its border takes the
-/// `accent` color (the editor's mode, say).
+/// and a send button on the right, lit while `ready`, with a stop button
+/// beside it while the agent works. Its border takes the `accent` color
+/// (the editor's mode, say).
 #[derive(IntoElement)]
 pub struct Composer {
     field: TextField,
@@ -14,6 +15,7 @@ pub struct Composer {
     accent: Option<u32>,
     tools: Vec<AnyElement>,
     on_send: Option<OnClick>,
+    on_stop: Option<OnClick>,
 }
 
 impl Composer {
@@ -26,11 +28,11 @@ impl Composer {
             accent: None,
             tools: Vec::new(),
             on_send: None,
+            on_stop: None,
         }
     }
 
-    /// The agent is answering: the send button becomes a stop button and
-    /// `on_send` is the stop.
+    /// The agent is answering: a stop button shows beside send.
     pub fn busy(mut self, busy: bool) -> Self {
         self.busy = busy;
         self
@@ -55,28 +57,37 @@ impl Composer {
         self.on_send = Some(handler);
         self
     }
+
+    pub fn on_stop(mut self, handler: OnClick) -> Self {
+        self.on_stop = Some(handler);
+        self
+    }
 }
 
 impl RenderOnce for Composer {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        // While the agent works, a written prompt is sent (it joins the turn); an empty one stops it.
-        let stops = self.busy && !self.ready;
-        let lit = self.ready || self.busy;
-        let send = div()
-            .id("send")
-            .size(px(26.))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .font_family(MONO)
-            .bg(if lit { rgb(IRIS).into() } else { white(0x12) })
-            .text_color(rgb(if lit { BASE } else { MUTED }))
-            .when(lit, |s| s.cursor_pointer())
-            .when_some(self.on_send, |s, on_send| s.on_click(move |_, window, cx| on_send(window, cx)))
-            .child(if stops { "󰓛" } else { "󰁝" });
+        let button = |id: &'static str, glyph: &'static str, color: Option<u32>, on_click: Option<OnClick>| {
+            div()
+                .id(id)
+                .size(px(26.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(MONO)
+                .bg(color.map_or(white(0x12), |c| rgb(c).into()))
+                .text_color(rgb(if color.is_some() { BASE } else { MUTED }))
+                .when(color.is_some(), |s| s.cursor_pointer())
+                .when_some(on_click.filter(|_| color.is_some()), |s, on_click| {
+                    s.on_click(move |_, window, cx| on_click(window, cx))
+                })
+                .child(glyph)
+        };
+        // While the agent works, a written prompt is sent (it joins the turn); stop is its own button.
+        let send = button("send", "󰁝", self.ready.then_some(IRIS), self.on_send);
+        let stop = self.busy.then(|| button("stop", "󰓛", Some(LOVE), self.on_stop));
 
-        div().px_3().pb_3().pt_1().child(
+        div().px_3().pb_3().pt_3().child(
             div()
                 .flex()
                 .flex_col()
@@ -98,7 +109,7 @@ impl RenderOnce for Composer {
                         .gap_1()
                         // A narrow drawer wraps the tools onto more lines rather than overflowing.
                         .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap_1().children(self.tools))
-                        .child(div().flex_none().child(send)),
+                        .child(div().flex_none().flex().gap_1().children(stop).child(send)),
                 ),
         )
     }

@@ -149,8 +149,9 @@ pub enum PlanStatus {
 }
 
 /// The agent's to-do list, each entry ticked, running or waiting.
-pub fn plan(entries: &[(SharedString, PlanStatus)]) -> impl IntoElement {
-    let done = entries.iter().filter(|(_, status)| *status == PlanStatus::Completed).count();
+/// The plan: each step's text, status, and when it last changed (as "5m ago").
+pub fn plan(entries: &[(SharedString, PlanStatus, Option<SharedString>)]) -> impl IntoElement {
+    let done = entries.iter().filter(|(_, status, _)| *status == PlanStatus::Completed).count();
     div()
         .flex()
         .flex_col()
@@ -169,7 +170,7 @@ pub fn plan(entries: &[(SharedString, PlanStatus)]) -> impl IntoElement {
                 .child("Plan")
                 .child(format!("{done} of {}", entries.len())),
         )
-        .children(entries.iter().map(|(content, status)| {
+        .children(entries.iter().map(|(content, status, ago)| {
             let completed = *status == PlanStatus::Completed;
             let (glyph, color) = match status {
                 PlanStatus::Completed => ("󰄵", FOAM),
@@ -182,10 +183,13 @@ pub fn plan(entries: &[(SharedString, PlanStatus)]) -> impl IntoElement {
                 .child(div().flex_none().font_family(MONO).text_color(rgb(color)).child(glyph))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .text_color(rgb(if completed { MUTED } else { TEXT }))
                         .when(completed, |d| d.line_through())
                         .child(content.clone()),
                 )
+                .children(ago.clone().map(|ago| div().flex_none().pt_0p5().text_xs().text_color(rgb(MUTED)).child(ago)))
         }))
 }
 

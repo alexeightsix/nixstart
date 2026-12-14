@@ -56,103 +56,15 @@ drawer ctl '{"action":"set","chat":3,"setting":"model","value":"opus"}'
 The socket is `$XDG_RUNTIME_DIR/drawer.sock` (user-only). Any client can
 write one JSON object per line and read one JSON line back per request.
 
-## Queries
+## Queries and actions
 
-| Query | Fields | Answer |
-|---|---|---|
-| `state` | `chat?` | The window (`visible`, `push`, `width`, `percent`, `text_size`, `view`), `active`, `tabs` in order (`chat`, `title`, `pinned`, `busy`, `unread`, `waiting`), every chat in `chats` (open or in history, with `folder`), `stored` Claude Code sessions (after `toggle_history`), `renaming`, `search`, `focused`, `menu`, `footer_menu`, `completion`, `mcp`; and `chat`: that chat's `busy`, `waiting`, `queued` (prompts not answered yet), `prompt` (text, Neovim mode), `files`, `settings` (id, current, options), `permission`, `question`, `notes`, `expanded`, `meta` (model, context, tokens, limits), `messages` (count), `commands` |
-| `messages` | `chat?`, `from?` | `messages`: each with `index`, `kind` (user, agent, thought, plan, question, tool, error) and `text` (what its copy button copies); tools add `title`, `tool_kind`, `status`, `waiting`, `parent`; questions add `answer`, `waiting`; user messages `files`; notes `noted` |
-| `files` | `pattern`, `chat?`, `limit?` | `files`: what `@pattern` would offer: the chat folder's files, or any folder's entries for a path from `/` or `~` |
-| `wait` | `chat?`, `timeout?` (s, default 600) | Blocks until the chat's turn ends or it needs the user. `reason`: `done`, `permission`, `question` or `timeout`; `permission`, `question`; `messages` since the last user message |
+Every query and action, with its fields and what it does, comes from the
+drawer's code, so it is never out of date: `drawer api` prints it as the
+tables below, `drawer api --json` as JSON Schema (`queries` and `actions`,
+each a `oneOf` with the code's descriptions). In a drawer chat the tables
+follow here; elsewhere, run `drawer api` before driving the drawer.
 
-`wait` on a chat that is not working answers at once with `done` and the
-last turn's messages.
-
-## Actions
-
-`chat` is optional where shown as `chat?`: it defaults to the chat on
-screen. Actions marked *on screen* work on the chat on screen only (`open`
-it first). Actions that make a chat answer with its id: `{"ok":true,"chat":5}`.
-
-**Window**
-
-| Action | Fields | Does |
-|---|---|---|
-| `show` | `push?` | Shows the drawer (`push`: tiled windows make room) |
-| `hide` | | Hides it (it keeps running) |
-| `toggle` | `push?` | Shows or hides, as $mod+a |
-| `new_chat_or_show` | | Shows it, or starts a chat if shown, as $mod+n |
-| `attend` | | Shows the chat waiting on the user, else one with an unread answer |
-| `resize` | `percent` | Width, 25 to 75 % of the workspace |
-| `text_size` | `size` | Text size in px, 12 to 24 (16 default) |
-| `reload` | | Saves and restarts the drawer in place; running turns are lost |
-
-**Tabs and chats**
-
-| Action | Fields | Does |
-|---|---|---|
-| `new_chat` | | A new chat in the folder of the one on screen; answers `chat` |
-| `open` | `chat` | Shows a chat, giving it a tab again if it was in history |
-| `step_tab` | `by` | The tab `by` places along (wraps) |
-| `close` | `chat?` | Closes the tab; the chat stays in history (an empty one is deleted). Pinned tabs refuse |
-| `close_tabs` | `chat?`, `side` (`right`, `left`, `all`) | Closes the tabs to the right or left of the chat's tab, or all tabs; pinned ones stay |
-| `delete` | `chat?` | Deletes the chat and its session |
-| `start_rename` / `cancel_rename` | `chat?` / | Opens / closes the in-place title editor |
-| `rename` | `chat?`, `title` | Sets the title (whitespace collapsed; blank refused) |
-| `fork` | `chat?` | Copies the chat and its session; answers the copy's `chat` |
-| `pin` | `chat?`, `pinned` | Pins or unpins |
-| `move_tab` | `chat`, `to` | Puts `chat`'s tab where chat `to`'s is |
-| `toggle_history` | | Shows or leaves the history view (and lists `stored` sessions) |
-| `import` | `session` | Opens a stored Claude Code session (from `state.stored`) as a chat |
-| `export` | `chat?`, `path?` | Writes the chat as markdown to `path`; without one, a save dialog asks the user |
-| `set_folder` | `chat?`, `folder?` | The folder Claude works in, only before the first message; without one, a dialog asks |
-
-**Prompt and sending**
-
-| Action | Fields | Does |
-|---|---|---|
-| `set_prompt` | `chat?`, `text` | Replaces the prompt's text (the draft) |
-| `keys` | `keys` | Keys for the prompt's Neovim in its notation (`<Esc>`, `dd`, `ihi<Esc>`, `<C-CR>`), into the buffer being typed in |
-| `send` | `chat?`, `text?`, `files?` | Sends `text` (or, without it, the prompt's text) with the attached files plus `files`. While Claude works it joins the running turn, as in the UI. `!cmd` runs a shell command instead. Answers `chat` |
-| `stop` | `chat?` | Stops the turn |
-| `retry` | `chat?`, `message` | Rewinds to before user message `message` and sends it again |
-| `edit` | `chat?`, `message` | Rewinds the same way and puts the message back in the prompt |
-| `shell` | `chat?`, `command` | Runs a command in the chat's folder; its output goes with the next message |
-| `attach` | `chat?`, `files` | Attaches files (a list) to the next message |
-| `remove_file` | `chat?`, `index` | Removes an attached file |
-| `complete` | `index` | *On screen*: writes completion `index` of the `/` or `@` menu into the prompt (`state.completion`) |
-| `play` | `path` | Plays a sound file, or stops it |
-
-**Answering Claude** (only when the user asked you to, see Rules)
-
-| Action | Fields | Does |
-|---|---|---|
-| `answer` | `chat?`, `message?`, `choice?` | Answers the permission request (latest, or on `message`) with `choice`: its number from 1, as the pills show, or its `id`. Without `choice`: allow once |
-| `pick` | `chat?`, `message?`, `field`, `option` | Picks or unpicks an option of a question's field (by its value) |
-| `answer_question` | `chat?`, `message?`, `text?` | Answers with what is picked, and `text` (else the prompt's text) for a free-text field |
-| `skip_question` | `chat?`, `message?` | Skips the question |
-| `cycle_mode` | `chat?` | The next permission mode, as Alt+M |
-| `set` | `chat?`, `setting`, `value` | Sets a setting chip (`model`, `effort`, `mode`, …) to one of its option values (`state.chat.settings`) |
-| `toggle_menu` | `setting` | Opens or closes a setting chip's menu |
-
-**Conversation**
-
-| Action | Fields | Does |
-|---|---|---|
-| `expand` | `chat?`, `message`, `expanded` | Shows a tool card or thought whole, or collapses it |
-| `copy_message` | `chat?`, `message` | Copies a message to the clipboard |
-| `copy_selection` | | *On screen*: copies the text selected with the mouse |
-| `note` | `chat?`, `message`, `noted` | Adds a message to the chat's notes, or removes it |
-| `focus` | `message?` | *On screen*: picks a message as j/k do; without one, back to the prompt |
-| `scroll` | `by` | *On screen*: scrolls `by` px, down for positive |
-| `search` | `query?` | *On screen*: opens the search, with `query` typed in |
-| `search_step` | `by` | -1 older match, 1 newer |
-| `close_search` | | Closes it |
-| `toggle_footer_menu` | `menu` | Opens or closes the footer's `mcp` or `notes` list |
-| `close_menus` | | Closes the right-click, footer and setting menus |
-
-Message indices are positions in `messages`; they shift when `retry` or
-`edit` cuts a chat, so read them again afterwards.
+<!-- drawer api -->
 
 ## Getting Claude's reply
 

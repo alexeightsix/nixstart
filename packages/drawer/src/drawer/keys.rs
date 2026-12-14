@@ -1,6 +1,7 @@
 //! The drawer's keys, each turned into an Action; the rest go to Neovim.
 
 use gpui::{Context, KeyDownEvent, px};
+use ui::ScrollState;
 
 use crate::{clipboard, nvim};
 
@@ -11,8 +12,65 @@ impl Drawer {
     pub(super) fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         let m = &key.modifiers;
+        if self.viewing.is_some() && key.key == "escape" {
+            return self.dispatch(Action::ViewImage { path: None }, cx);
+        }
         if self.context.is_some() && key.key == "escape" {
             return self.dispatch(Action::CloseMenus, cx);
+        }
+        // Closing a pane waits on y (or Enter); any other key keeps it, as tmux asks.
+        if let Some(chat) = self.confirm_close.take() {
+            if matches!(key.key.as_str(), "y" | "enter") {
+                self.run(Action::ClosePane { chat: Some(chat) }, cx).ok();
+            }
+            return cx.notify();
+        }
+        // Panes, on the user's tmux keys: Ctrl+B, then a command.
+        if std::mem::take(&mut self.prefix) {
+            let typed = key.key_char.as_deref().unwrap_or(key.key.as_str());
+            let action = match (typed, key.key.as_str()) {
+                ("%", _) | (_, "5") if m.shift || typed == "%" => Some(Action::Split { down: false }),
+                ("\"", _) | (_, "'") if m.shift || typed == "\"" => Some(Action::Split { down: true }),
+                (_, "x") if self.pane_rows().iter().flatten().count() > 1 => {
+                    self.confirm_close = Some(self.active);
+                    None
+                }
+                (_, "r") => Some(Action::StartRename { chat: None }),
+                (_, "z") => Some(Action::ZoomPane),
+                (_, "h") => Some(Action::FocusPane { to: Direction::Left }),
+                (_, "j") => Some(Action::FocusPane { to: Direction::Down }),
+                (_, "k") => Some(Action::FocusPane { to: Direction::Up }),
+                (_, "l") => Some(Action::FocusPane { to: Direction::Right }),
+                // Ctrl+B twice: Neovim's own Ctrl+B.
+                (_, "b") if m.control => {
+                    self.nvim.input("<C-b>");
+                    None
+                }
+                _ => None,
+            };
+            if let Some(action) = action {
+                self.run(action, cx).ok();
+            }
+            return cx.notify();
+        }
+        let plain_ctrl = m.control && !m.alt && !m.shift && !m.platform;
+        if plain_ctrl && key.key == "b" && self.view == View::Chat && self.renaming.is_none() {
+            self.prefix = true;
+            return cx.notify();
+        }
+        // Bare Ctrl+h/j/k/l move between panes, as vim-tmux-navigator does,
+        // only while there is more than one.
+        if plain_ctrl && self.view == View::Chat && self.pane_rows().iter().flatten().count() > 1 {
+            let to = match key.key.as_str() {
+                "h" => Some(Direction::Left),
+                "j" => Some(Direction::Down),
+                "k" => Some(Direction::Up),
+                "l" => Some(Direction::Right),
+                _ => None,
+            };
+            if let Some(to) = to {
+                return self.dispatch(Action::FocusPane { to }, cx);
+            }
         }
         if m.control && !m.alt && !m.platform {
             let percent = self.width as f32 * 100. / self.area.w as f32;
@@ -40,9 +98,9 @@ impl Drawer {
                     self.run(Action::Close { chat: None }, cx).ok();
                     return;
                 }
-                // The left edge moves the way the arrow points.
-                "left" => Some(Action::Resize { percent: percent + STEP_PERCENT }),
-                "right" => Some(Action::Resize { percent: percent - STEP_PERCENT }),
+                // With Shift, so Ctrl+Left/Right stay Neovim's word jumps. The left edge moves the way the arrow points.
+                "left" if m.shift => Some(Action::Resize { percent: percent + STEP_PERCENT }),
+                "right" if m.shift => Some(Action::Resize { percent: percent - STEP_PERCENT }),
                 "=" | "+" => Some(Action::TextSize { size: self.text_size + 1. }),
                 "-" => Some(Action::TextSize { size: self.text_size - 1. }),
                 "0" => Some(Action::TextSize { size: TEXT_SIZE }),
@@ -66,15 +124,15 @@ impl Drawer {
             return self.dispatch(Action::CycleMode { chat: None }, cx);
         }
         let plain = !m.control && !m.alt && !m.platform;
-        let in_chat = self.view == View::Chat && self.renaming.is_none() && self.search.is_none();
+        let in_chat = self.view == View::Chat && self.renaming.is_none() && self.search.is_none() && self.todo_edit.is_none();
         // Esc in normal mode stops Claude, as Esc does in Claude Code (the first
-        // Esc leaves insert mode).
+        // Esc leaves insert mode; without vim there is no normal mode).
         if in_chat && plain && key.key == "escape" && self.focused.is_none() {
             let chat = self.active_chat();
             if self.footer_menu.is_some() {
                 return self.dispatch(Action::CloseMenus, cx);
             }
-            if chat.busy && !chat.prompt.inserting() {
+            if chat.busy && (!chat.prompt.inserting() || !chat.vim) {
                 return self.dispatch(Action::Stop { chat: None }, cx);
             }
         }
@@ -116,11 +174,16 @@ impl Drawer {
                 _ => {}
             }
         }
+        // Ctrl+Up and Ctrl+Down: the messages sent in this chat, newest first.
+        if in_chat && m.control && !m.shift && !m.alt && matches!(key.key.as_str(), "up" | "down") {
+            let by = if key.key == "up" { -1 } else { 1 };
+            return self.dispatch(Action::Recall { chat: None, by }, cx);
+        }
         // The arrows scroll the conversation, except within a prompt of several lines.
         if in_chat && !m.control && !m.alt {
             let prompt = &self.active_chat().prompt;
             let before = prompt.text.get(..prompt.cursor).unwrap_or("");
-            let page = f32::from(self.active_chat().scroll.bounds().size.height) * 0.9;
+            let page = self.active_chat().scroll.viewport().0 * 0.9;
             let by = match key.key.as_str() {
                 "up" if !before.contains('\n') => Some(-60.),
                 "down" if !prompt.text[before.len()..].contains('\n') => Some(60.),
@@ -199,15 +262,12 @@ impl Drawer {
     pub(super) fn scroll_to_message(&self, index: usize) {
         let chat = self.active_chat();
         let place = chat.shown().iter().position(|&i| i >= index).unwrap_or(0);
-        chat.scroll.scroll_to_item(place);
+        chat.scroll.scroll_to_reveal_item(place);
     }
 
     /// Scrolls the conversation `by` pixels, down for positive.
     pub(super) fn scroll_by(&mut self, by: f32, cx: &mut Context<Self>) {
-        let scroll = &self.active_chat().scroll;
-        let max = f32::from(scroll.max_offset().height);
-        let y = (f32::from(scroll.offset().y) - by).clamp(-max, 0.);
-        scroll.set_offset(gpui::point(scroll.offset().x, px(y)));
+        self.active_chat().scroll.scroll_by(px(by));
         cx.notify();
     }
 }

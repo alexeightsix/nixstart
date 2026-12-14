@@ -57,11 +57,11 @@ What the user wants from it, from their own requests:
 
 | Behaviour | Value / detail |
 |---|---|
-| Edge | Right edge of the focused workspace's area. The area stops at the bar, so the bar stays full width. |
+| Edge | Right edge of the area of the workspace shown on the primary output ("always shows in the primary monitor (not the laptop monitor)"; `i3::drawer_area`), or of the focused workspace's when no output is primary. Read once at start. The area stops at the bar, so the bar stays full width. Notification banners go on the same output. |
 | Opening width | 50% of the workspace, until the user resizes it. After that, the saved width is used. |
-| Width range | 25% to 75% (`MIN_PERCENT`, `MAX_PERCENT`). |
-| Presets | 25 / 33 / 50 / 75% buttons in the header. The current one is lit. |
-| Resize | Drag the left edge. Ctrl+Left makes it 5% wider, Ctrl+Right 5% narrower (the edge moves the way the arrow points). |
+| Width range | 25% to 100% (`MIN_PERCENT`, `MAX_PERCENT`). |
+| Presets | 25 / 33 / 50 / 75 / 100% on the settings page. The current one is lit. |
+| Resize | Drag the left edge. Ctrl+Shift+Left makes it 5% wider, Ctrl+Shift+Right 5% narrower (the edge moves the way the arrow points). |
 | Height | The full workspace height (for example 1056 px on a 1080 screen with the bar). |
 | Slide-in | From the right, 220 ms, `ease_out_quint`, replayed on every show. |
 | Floating | `WindowKind::PopUp` (notification type), so i3 floats it. The i3 rule `for_window [class="^drawer$"] floating enable, sticky enable, border pixel 0` applies. |
@@ -144,8 +144,9 @@ Launcher entry: "Drawer" (`makeDesktopItem`, icon `view-right-pane`).
   buffers. Neovim's screen is never drawn. Only the text, caret and visual
   selection are drawn in the drawer's own text field.
 - No mode label. The mode shows as the colour of the caret and the composer
-  border: iris = insert, foam = normal, gold = visual, love = replace. Insert
-  uses a bar caret; the other modes use a block.
+  border: iris = insert, foam = normal, gold = visual or select, love =
+  replace. Insert uses a bar caret; the other modes use a block. The search
+  field's border shows the mode the same way.
 - The prompt has a fixed height of 6 rem. Text scrolls inside it to keep the
   caret's line in view. It never grows.
 - `clipboard=unnamedplus`: `y`/`p`/`P` use the system clipboard through
@@ -156,6 +157,14 @@ Launcher entry: "Drawer" (`makeDesktopItem`, icon `view-right-pane`).
   is put back as it is shown.
 - Switching chats keeps insert or normal mode. Showing the drawer always
   lands in normal mode.
+- **Vim on or off, per chat** ("i should also be able to turn on and off vim
+  mode somewhere", "PER instance"): the `vim` chip under the prompt (3.7) or
+  `vim {chat, on}`. On by default; saved with the chat. Off, the chat's
+  buffer (and the rename and search fields while over it) stays in insert
+  mode as a plain text field: Esc does nothing in the prompt (it stops a busy
+  turn instead, 4.2) and cancels in rename and search, and anything that ends
+  in normal mode goes straight back to insert (a `ModeChanged` autocmd).
+  Neovim is still underneath, so insert-mode keys still work.
 
 | Key (Neovim) | Effect |
 |---|---|
@@ -163,8 +172,9 @@ Launcher entry: "Drawer" (`makeDesktopItem`, icon `view-right-pane`).
 | Ctrl+Enter (normal or insert) | Send. |
 | `:q`, `:qa`, `:quit`, `:qall` | Hide the drawer. |
 | Ctrl+V (insert) | Paste the clipboard text (`<C-r><C-o>+`). The drawer intercepts it first when the clipboard holds files or an image (3.8). |
+| Ctrl+A (insert) | Select all ("when i do ctrl+a it pastes text": vim's own Ctrl+A inserts the last typed text). With vim on it is visual mode (`<Esc>ggVG`); with vim off, select mode (`<C-g>`), so typing replaces it. Select mode is drawn as visual mode. |
 | Everything else | Neovim, unmodified (counts, operators, text objects, undo, registers, macros, visual mode). |
-| Rename/search buffer: Enter | Save / step the search. Esc in normal mode cancels. |
+| Rename/search buffer: Enter | Save / step the search. Esc in insert mode goes to normal mode, as in the prompt; Esc in normal mode cancels. With vim off, Esc cancels at once. |
 
 History: v1 started with a hand-written `vim.rs` of about 25 commands. The
 user asked how it was done ("it includes all the vim keybinds?"), then
@@ -173,10 +183,15 @@ could not be extracted: it is tied to Zed's editor and a newer GPUI.
 
 ### 3.3 Sending, queueing, stopping
 
+- The prompt box sits 12 px under the conversation ("add spacing between
+  the bottom chat window and text area").
+
 - The send button sends when there is text or a file. While Claude works, a
   written prompt is still sent: it joins the running turn ("i want to be able
-  to send stuff even though its working like claude"). With an empty prompt
-  during a turn, the button becomes Stop.
+  to send stuff even though its working like claude"). While Claude works a
+  red stop button shows beside send ("i should be able to interupt the agent
+  by pressing a BTN"); it used to be the send button itself, and only with
+  an empty prompt.
 - Esc in normal mode while busy stops the turn. The first Esc only leaves
   insert mode.
 - "Thinking…" shows while busy until the first text or thought arrives,
@@ -200,10 +215,42 @@ could not be extracted: it is tied to Zed's editor and a newer GPUI.
     Nix, shell, SQL, Java, C/C++, Kotlin and Swift.
   - Bare `http(s)://` URLs are linked too. Links are underlined, show a
     pointing-hand cursor on hover, and open on a click that selected nothing.
+  - **Links to tabs** ("make it so tab names in the chat are hyper linked and
+    when i click them it goes to that tab"): a `drawer://chat/N` link opens
+    chat N (`open {chat}`) instead of the browser. Every chat's Claude is told
+    to write chat names that way (11.5). `SelectableText::on_link` takes the
+    click; without a handler links go to `cx.open_url`.
 - **Thinking**: one line, "Thinking" plus the first line in italics. A click
   expands it.
 - **Plans** (ACP `plan`): a checklist with pending, in-progress and
   completed entries. There is one plan card per turn, updated in place.
+- **Todo list sidebar**: the chat's latest plan (`Chat::todo`) as a sidebar
+  beside the conversation, inside each pane, while any entry is not
+  completed. It began as a floating card ("add a todo list component, should
+  be floating somewhere"); then "make it a sidebar inside the agent window on
+  the right or left", "i can expand/collapse it and the collapsed view shows
+  progress", and "there should be more contrast between the agent and todo
+  list" (it shared the bubbles' overlay colour).
+  - On the right by default; a button moves it left and back. 240 px wide,
+    on the darkest theme colour with an iris edge, scrolling when long.
+  - Collapsed, a 36 px strip: a check icon, "done/total" and a bar filling
+    from the bottom; a click expands it. Side and collapsed are drawer-wide
+    and saved (`todo_left`, `todo_collapsed`); `todo_sidebar {collapsed?,
+    left?}` sets them, `state.todo_sidebar` reads them.
+  - **Editing** ("I can also edit the plan in real time, any edits
+    automatically get sent as a prompt to the working agent saying hey this
+    was changed (diff only)"): the edit button (or `start_todo_edit`) opens
+    the list in a Neovim buffer (`todo`) as checkbox lines, `- [ ]` pending,
+    `- [~]` in progress, `- [x]` done, with the chat's vim setting.
+    Ctrl+Enter saves; Esc in normal mode (any Esc without vim) cancels. On
+    save the list is set and the chat is sent only what changed (`+ added`,
+    `- removed`, `~ step: pending → completed`; a reworded step is a removal
+    and an addition), as a user message that joins a running turn
+    (`todo::diff`, `edit_todo {items}` does the same through the API).
+  - Claude Code's own todo tool is not offered to these sessions, so Claude
+    fills the list through `drawer ctl todo` (11.2), told to in its prompt
+    (11.5). The list is a `Message::Plan`, so it is saved and survives
+    restarts; `state.chat.todo` reads it back.
 - **Tool cards**: an icon by kind (execute 󰆍, edit/delete/move 󰏫, read 󰈙,
   search 󰍉, fetch 󰖟, think 󰋗, other 󰒓), the title, and the input on one
   line (truncated, at most 400 chars).
@@ -242,6 +289,48 @@ could not be extracted: it is tied to Zed's editor and a newer GPUI.
   a scrollbar you can click and drag. Up/Down scroll by 60 px unless the caret
   is inside a multi-line prompt (not on its first or last line).
   PageUp/PageDown scroll by 90% of the height.
+- **Filters** ("each component... should be filterable to remove noise",
+  "add filters at the top of the chat, eg: i only want to see tool calls"):
+  a row at the top of the chat: "Show", then "All" (`󰈲`) and a chip per
+  kind the chat has, each with an icon and its count: `󰀄` You, `󰚩` Claude,
+  `󰛨` Thinking, `󰋗` Questions, `󰒓` Tools, `󰅚` Errors ("just make sure
+  they have icons and it's clear"). A picked chip is lit with an iris icon.
+  A click adds the kind to those shown or takes it away; "All" clears the
+  filter. A chip dragged onto another takes its place ("i should be able to
+  re-arange the filter tabs by draggin"); the order is the drawer's, saved
+  (`filter_order`), for every chat: `move_filter {kind, to}`,
+  `state.filter_order`. Saved per
+  chat (`Chat::filter`, kind names as the API's `kind`); `filter {chat?,
+  kinds}`; `state.chat.filter`. A change re-measures the list.
+- **The plan is not in the conversation** ("never echo the plan twice in the
+  chat as it's already in the sidebar"): plan messages show only in the
+  todo sidebar, so the filters have no Plan chip.
+- **Plan times** ("the plan should have "ago" things next to each item"):
+  each step keeps `updated` (Unix seconds), the time its text or status last
+  changed; an unchanged step keeps its old time when a new plan comes. The
+  sidebar shows it as "5m ago" on the right of each step.
+- **Images open whole** ("clicking a thumbnail in the chat should expand
+  it"): a click on a thumbnail (sent, or attached in the prompt) shows the
+  image fitted over the drawer on a dark backdrop with its name; a click or
+  Esc closes it. Action `view_image {path?}`.
+- **Back to the bottom** ("when im half way scrolled (not touching the
+  bottom) i should see an arrow btn somewhere to quickly go down"): scrolled
+  up 48 px or more (`Chat::scrolled_up`, the same test that stops following
+  new output), a round 󰁅 button shows at the bottom right of the
+  conversation; a click scrolls to the newest output.
+- **The todo sidebar runs the whole height** ("the text area should not
+  expand past the right sidebar"): it sits beside the conversation and the
+  prompt together, in the focused pane and in the others.
+- **Performance** ("fix: improve scrolling perf, all PERF it seems slow"):
+  the conversation is a virtual list (`gpui::list` over `Chat::scroll`, a
+  `ListState` aligned to the bottom), so a frame builds only the messages in
+  view, not all of them. Each frame the list's item count is brought in line
+  with the messages shown (plus the thinking line) by splicing its tail, so
+  the heights already measured are kept. A subagent's steps are found per
+  Task card (`steps`), not rebuilt for the whole chat each frame. Markdown
+  and diff colours stay memoised and the caches are swept once per frame.
+  The scrollbar takes anything that implements `ui::ScrollState`
+  (`ScrollHandle` or `ListState`).
 
 ### 3.5 Completions: `/` commands and `@` files
 
@@ -280,6 +369,8 @@ could not be extracted: it is tied to Zed's editor and a newer GPUI.
   which the user gave to tabs.
 - A "Claude" chip shows while the session starts.
 - The folder chip is described in 3.1.
+- A `vim` chip, lit while vim editing is on for the chat; a click toggles it
+  (3.2).
 
 ### 3.8 Attachments: paste, drag and drop, images, audio
 
@@ -304,7 +395,9 @@ could not be extracted: it is tied to Zed's editor and a newer GPUI.
   copy text.
 - It jumps to the newest match. Enter goes to older matches and Shift+Enter
   to newer ones (wrapping). The up/down buttons do the same. It shows "n of
-  N" or "No matches". Esc or `×` closes it.
+  N" or "No matches". `×` closes it. Esc works as in the prompt ("make it so
+  the text input has the same vim mode"): the first leaves insert mode, one
+  in normal mode closes the search. The border shows the mode (3.2).
 - Matching messages are tinted, the current one more strongly. The whole
   message is tinted, not the words (a known shortcut).
 
@@ -367,9 +460,35 @@ is yank (see 9).
 
 ### 3.13 Header
 
-Left to right: tabs; search `󰍉` (lit when open); new chat `󰐕`; history `󰋚`
-(lit when open); width presets 25/33/50/75; text size "A− 16 A+" (clicking
-the number resets it to 16); reload `󰑓`; close/hide `󰅖`.
+Left to right: tabs; new chat `󰐕`; search `󰍉` (lit when open); history
+`󰋚` (lit when open); settings `󰒓` (lit when open); reload `󰑓`; close/hide
+`󰅖`.
+
+The tab bar ("tabs on the side or bottom or right side") goes on the top
+(default), bottom, left or right edge (`TabSide`, saved; action `tab_bar
+{side?, collapsed?}`, `state.tab_side`, `state.tabs_collapsed`).
+- On the left or right it is a sidebar like herdr's ("make the sidebar look
+  more like herdr (icons on left)"), 220 px: a header ("Chats", new chat
+  `󰐕`, fold `󰄽`/`󰄾`), the tabs as full-width rows with their mark on the
+  left (a dim dot when idle), and the buttons wrapped at the foot. Every row
+  has the same 18 px close (or pin) button at its right; a long title is cut
+  off ("all the close btns... aligned same size and the tab text just cuts
+  off").
+- Folded ("an icon to collapse the tab bar"), the sidebar is a 44 px strip
+  of marks, with fold and new chat above and the buttons stacked below.
+- Tabs show plan progress ("the tabs should also show plan completion"):
+  "done/total" after the title while the chat has a plan, foam when all done.
+
+The settings page (`󰒓` in the tab bar, `toggle_settings`; "font size, tab
+pos, zoom should be in a settings page") holds the width presets
+25/33/50/75/100 % ("allow me to set the viewport to 100%"), the text size,
+the background's opacity ("control transparency settings in settings",
+"25->100% range": − and + by 5, presets 25/50/75/100, and the current
+value, which resets it to 85; saved; `opacity {percent}`, `state.opacity`),
+the tab bar's edge, and whether a side bar shows names or marks. The
+position button, the presets and the text-size chips left the tab bar for
+it, so it has: tabs, new chat, search, history, settings, reload, close. Its icons are 8 px apart ("add spacing between the icons in the tab
+bar").
 
 Text size: the GPUI rem size, default 16 px, range 12–24. Ctrl+= or Ctrl++
 and Ctrl+- change it by 1. Ctrl+0 resets it. It is saved.
@@ -392,6 +511,11 @@ and Ctrl+- change it by 1. Ctrl+0 resets it. It is saved.
     connected. A click opens the list with a check for connected servers, and
     "sign in with /mcp in a terminal" for those that need auth.
   - "N notes".
+  - "N skills", always: the skills loaded into new chats' base prompts. A
+    click opens the list of every skill there is (the drawer's own, then
+    each `SKILL.md` under `~/.claude/skills`, two folders deep, by its
+    frontmatter `name`), ticked if loaded; a click on one loads or drops it
+    (`skill {name, loaded}`). See 11.5.
 - The lines wrap on a narrow drawer instead of overflowing.
 - MCP status comes from `claude mcp list` (with `ANTHROPIC_API_KEY`
   removed), run at start and every 300 s. It is global, not per chat. Names
@@ -400,18 +524,31 @@ and Ctrl+- change it by 1. Ctrl+0 resets it. It is saved.
 
 ### 3.15 Notifications and the status bar
 
-- **Notifications** (`notify-send --app-name=Drawer --action=default=Open
-  --wait`) fire only while the drawer is hidden, and never for a turn an
-  agent started through the control API (a `send`, `retry` or `edit` over the
-  socket marks the chat quiet; one from the user clears it). While the
-  drawer is open, a chat off screen (another tab, the history) only gets its
-  tab's unread or waiting mark:
-  - a permission request or question: urgency critical, title = chat title,
-    body "Wants to run: <cmd>" or the question;
-  - a finished turn: urgency normal, body = the last answer (200 chars). The
-    chat is also marked unread.
-  - Clicking runs `--attend`. dunst's left click was changed globally to run
-    the default action.
+- **Notifications are the drawer's own** ("do not use the linux notify
+  thingy, let's make our own... make it look nice apple style";
+  `src/drawer/notice.rs`). notify-send and libnotify are gone.
+  - Every permission request or question (urgent) and every finished turn
+    plays a sound and goes in the queue, never for a turn an agent started
+    through the control API (a `send`, `retry` or `edit` over the socket
+    marks the chat quiet; one from the user clears it).
+  - **Sound** ("ring a notification sound when asking for or done"):
+    `pw-play` of the freedesktop theme's `message-new-instant.oga` (asks) or
+    `complete.oga` (done), from `DRAWER_SOUNDS` (set by the Nix wrapper).
+  - **Banner**, only while the drawer is hidden: a 380×96 popup window
+    (`WindowKind::PopUp`, class `drawer-notice`, which i3 floats, keeps
+    sticky and never focuses, and picom blurs) at the top right of the
+    focused workspace, stacking under any still shown. It looks like a macOS
+    banner: an 18 px rounded glass card, a rounded-square app icon (iris, or
+    love when it asks), the chat's title in semibold, "asks"/"done", and two
+    lines of body. It slides and fades in. A click shows the drawer on that
+    chat and dismisses it. It goes by itself after 6 s, or 20 s when it asks.
+  - **Queue** ("whenever there's a notification it also gets pushed to a
+    notification queue... dont show me the queue just build it out"): the
+    last 200, saved; the `notifications {since?}` query reads them,
+    `clear_notifications` empties it, `state.notifications` is the count.
+    No UI yet.
+  - While the drawer is open, a chat off screen also gets its tab's unread
+    or waiting mark. A finished turn off screen marks the chat unread.
 - **Bar**: the drawer writes `$XDG_RUNTIME_DIR/drawer-status.json`,
   `{"waiting":n,"unread":n,"working":n}`, whenever the counts change.
   - The i3status-rust custom block `drawer-status` polls it every 0.5 s. It
@@ -425,11 +562,68 @@ and Ctrl+- change it by 1. Ctrl+0 resets it. It is saved.
 - Claude is told (system prompt append) to run elevated commands as
   `sudo -A`.
 - `SUDO_ASKPASS` points at a zenity password dialog, so the agent never sees
-  the password. Each sudo command still needs an Allow and the password,
-  apart from sudo's own few-minute cache.
+  the password. Each sudo command still needs an Allow.
+- "if i already added my sudo pw dont re-prompt": sudo's timestamp is global
+  for the user (`Defaults:<user> timestamp_type=global` in
+  `system/core/users.nix`), so a password typed once covers every chat and
+  shell for sudo's few minutes, not just the one terminal-less process.
+- "dont ask me again": the dialog has a "Don't ask me again" choice that
+  keeps the password in the keyring (`secret-tool`, service `drawer-sudo`).
+  The askpass answers from the keyring after that. If sudo asks again within
+  3 seconds of a stored answer (the password changed), the stored one is
+  cleared and the dialog shows.
+- "ensure when building we dont lock up the CPU": the Nix daemon runs builds
+  at idle CPU and IO priority (`nix.daemonCPUSchedPolicy` and
+  `daemonIOSchedClass = "idle"` in `system/nix/settings.nix`).
 - The agent must never get passwordless root.
 
 ---
+
+### 3.17 Panes (tmux-style splits)
+
+"now add split window support", "i should be able to split panes like
+tmux", "see two agents side bar side or in a grid", "using my tmux-like
+keybinds in my nix config, pls see herdr/tmux/ghostty".
+
+- Panes are rows of chats (`Drawer.panes`, saved): splitting right adds a
+  column to the focused pane's row, splitting down adds a row under it, so
+  both together make a grid. Each pane has a slim title line; the focused
+  one is outlined in iris.
+- The focused pane is the chat on screen (`active`): it alone has the
+  prompt (one Neovim buffer is shown at a time), search, menus and footer.
+  Every other pane shows its conversation, its todo list and its draft as
+  static text. A click anywhere in one focuses it; a press on its text
+  focuses it and starts the selection; a right-click focuses it and opens
+  the menu. Selection, search tints, the picked message and the copied
+  badge belong to the focused pane only.
+- A split makes a new chat (in the focused chat's folder). Opening a chat
+  that has a pane focuses that pane; opening any other (a tab, Ctrl+1…9,
+  `open`) puts it in the focused pane's place, as tmux and Ghostty do with
+  windows. Closing a tab drops its pane; closing a pane keeps the tab.
+- Zoom shows the focused pane alone until zoomed again.
+- Keys (4.2) follow the user's Ghostty bindings
+  (`home/desktop/apps/ghostty.nix`, after `home/shell/tmux.nix`): prefix
+  Ctrl+B, then `%` split right, `"` split down, `x` close the pane, `z`
+  zoom, `h/j/k/l` focus, `r` rename the tab; bare Ctrl+h/j/k/l also focus while there is more
+  than one pane, as vim-tmux-navigator does. Ctrl+B Ctrl+B sends Neovim its
+  own Ctrl+B.
+- **Closing asks first** ("a close confirm dialog when ctrl+x"): Ctrl+B x
+  shows "Close the pane of "…"?" over the drawer; y or Enter closes it, any
+  other key (or No) keeps it, as tmux's `kill-pane? (y/n)`. The API's
+  `close_pane` does not ask.
+- **Resizing** ("i should be able to click and drag borders to resize
+  windows exacly"): the 6 px strips between panes and between rows are the
+  gaps, and dragging one moves it to the pointer exactly: the pane before it
+  ends where the pointer is, and only the pane after it gives or takes room
+  (`reshare`), down to 8% each. Sizes are weights, saved: `pane_widths` by
+  chat within its row, `row_heights` by a row's first chat (closing that
+  pane resets its row's height; a `shortcut:`). A drag runs the same
+  `resize_pane {chat?, width?, height?}` action the API has (shares from 0
+  to 1); `state.pane_sizes` gives each row's height and its panes' widths.
+- The markdown and diff caches are swept once a frame, after every pane, so
+  two panes do not evict each other's parsed messages.
+- API: `split {down?}`, `close_pane {chat?}`, `focus_pane {to}`,
+  `zoom_pane`; `state.panes` (row by row) and `state.zoomed`.
 
 ## 4. Key bindings (complete)
 
@@ -456,13 +650,16 @@ and Ctrl+- change it by 1. Ctrl+0 resets it. It is saved.
 | Ctrl+9 | | Last tab. |
 | Ctrl+F | not renaming | Toggle search. |
 | Ctrl+C | a mouse selection exists | Copy it (else the key goes to Neovim). |
-| Ctrl+Left / Ctrl+Right | | Width +5% / −5%. This takes the keys from Neovim's word jumps. |
+| Ctrl+Shift+Left / Ctrl+Shift+Right | | Width +5% / −5%. With Shift, so Ctrl+Left/Right stay Neovim's word jumps. |
+| Ctrl+Up / Ctrl+Down | chat view | The messages sent in this chat back in the prompt, older / newer, as a shell's history; past the newest, the draft typed before ("ctrl+up should show latest msgs i put in text", "same for ctrl down"). Action `recall {chat?, by}`. |
+| Ctrl+B, then `%` / `"` / `x` / `z` / `h` `j` `k` `l` / `r` | chat view | Split right / split down / close the pane, after a y/n confirm / zoom / focus a pane / rename the tab (3.17). Ctrl+B Ctrl+B is Neovim's Ctrl+B. |
+| Ctrl+H / Ctrl+J / Ctrl+K / Ctrl+L | more than one pane | Focus the pane left / below / above / right. This takes the keys from Neovim's insert-mode backspace, newline, digraph and redraw while split. |
 | Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0 | | Text size +1 / −1 / reset to 16. |
 | Ctrl+V | chat view, insert mode, clipboard has files or an image | Attach them. Otherwise Neovim pastes. |
 | Alt+M | | Cycle the permission mode. |
 | Esc | a context menu is open | Close it. |
-| Enter / Shift+Enter / Esc | search open | Older match / newer match / close. |
-| Esc | normal mode, chat busy | Stop the turn. |
+| Enter / Shift+Enter | search open | Older match / newer match. Esc goes to Neovim (3.9). |
+| Esc | normal mode (or any mode with vim off), chat busy | Stop the turn. |
 | 1–9 | empty prompt, a permission waiting | Pick choice N. This applies in insert mode too (inferred from code). |
 | Enter | empty prompt, a permission waiting | Allow once (or the first choice). |
 | Up / Down / Tab | completion menu open | Move / write the pick in. |
@@ -487,8 +684,8 @@ and Ctrl+- change it by 1. Ctrl+0 resets it. It is saved.
 - **Scrollbar**: click or drag.
 - **Composer**:
   - the chips open menus; the folder chip picks a folder;
-  - the send button sends, or stops when the prompt is empty and Claude is
-    busy;
+  - the send button sends (it joins a running turn); the stop button beside
+    it, shown while Claude works, stops the turn;
   - `×` removes an attachment; ▶/■ plays or stops audio.
 - **Footer**: MCP and notes open their lists.
 - **History**: a row opens its chat; the icons pin, fork, rename, export and
@@ -736,16 +933,16 @@ app, 2.4k in ui, 180 lines of Lua, and 49 tests.
 
 | File | Role |
 |---|---|
-| `src/main.rs` | Args (`ctl` goes to instance.rs), single-instance handoff, window options, the 50 ms tick (socket requests, `keep_in_place`, `save_when_settled`, `write_status`, `check_waiters`). |
+| `src/main.rs` | Args (`ctl` goes to instance.rs, `api` prints the generated API reference), single-instance handoff, window options, the 50 ms tick (socket requests, `keep_in_place`, `save_when_settled`, `write_status`, `check_waiters`). |
 | `src/instance.rs` | The socket: server (a thread per connection, a JSON answer per JSON line, bare words unanswered), the single-instance handoff, and the `drawer ctl` client and its argument parsing. |
-| `src/i3.rs` | `focused_area`, `drawer_rect`, `place`, `hide`, `show`. Shells out to `i3-msg` piped through `jq`. |
+| `src/i3.rs` | `drawer_area`, `drawer_rect`, `place_window`, `place`, `hide`, `show`. Shells out to `i3-msg` piped through `jq`. |
 | `src/store.rs` | `chats.json` load and save. |
-| `src/nvim.rs` | Spawns Neovim, a minimal hand-written msgpack codec, fire-and-forget notifications, events, and GPUI keystroke → Neovim notation. |
+| `src/nvim.rs` | Spawns Neovim, a minimal hand-written msgpack codec, fire-and-forget notifications, events, and GPUI keystroke → Neovim notation. `Editing` says how a buffer is edited (`insert`, `single_line`, `cancels`, `vim`; `Editing::field` for titles and the search) and goes to Lua as a table. |
 | `src/nvim.lua` | Runs in Neovim: buffers, keymaps, `:q` aliases, and pushes `state`/`submit`/`cancel`/`hide` with `rpcnotify` from autocmds. The channel is found as the `stdio` entry of `nvim_list_chans()`. |
 | `src/agent.rs` | The ACP client: `Session` (send, cancel, answer, reply, set, rewind), the `Reader` thread, the `Event` enum, `Form::parse`, `list_sessions`, `fit_image`. |
 | `src/chat.rs` | The data model (`Chat`, `Message`, `Meta`, `Prompt`), `apply(Event)`, turns, approvals, questions, cut, shell, markdown export, completions, file matching. |
 | `src/clipboard.rs` | xclip TARGETS, uri-list and image paste. |
-| `src/drawer/` | The `Drawer` view, split by concern: `mod.rs` (state, render), `action` (the `Action` enum and `Drawer::run`), `query` (the `Query` enum, state and message JSON, `wait`), `window`, `chats`, `session`, `prompt`, `files`, `keys`, `search`, `tab_bar`, `conversation`, `history`, `composer`, `menus`, `footer`, `format`, `memo` (per-render caches for markdown and diff colours). |
+| `src/drawer/` | The `Drawer` view, split by concern: `mod.rs` (state, render), `action` (the `Action` enum and `Drawer::run`), `query` (the `Query` enum, state and message JSON, `wait`), `api` (the API reference generated from both enums' JSON Schema), `panes` (tmux-style panes), `todo` (the todo list's editor and diff), `window`, `chats`, `session`, `prompt`, `files`, `keys`, `search`, `tab_bar`, `conversation`, `history`, `composer`, `menus`, `footer`, `format`, `memo` (per-render caches for markdown and diff colours). |
 | `ui/src/` | Components: button (chip, icon_button, meter, pill, segmented, thumbnail), composer, history row, list (scroll_list, scrollbar), menu (menu, context_menu, toast), message (bubbles, thought, plan, copyable, audio_chip), question card, resize handle, selectable text, slide-in, tabs, text field, tool card, theme, highlight (syntect), markdown (pulldown-cmark parser and renderer). |
 
 **One dispatch point.** Everything the user can do is an `Action`
@@ -770,7 +967,7 @@ crate's markdown renderer).
 - `Chat`:
   - `id`, `title`, `named`, `messages`, `prompt.text` (the draft), `files`,
     `open`, `pinned`, `updated`, `session`, `meta`, `cwd`, `shell_context`,
-    `bookmarks`.
+    `bookmarks`, `vim` (default true).
   - Skipped (not persisted): `commands`, `load`, `settings`, `busy`,
     `fork_of`, `unread`, `scroll`.
 - `Message`:
@@ -784,6 +981,11 @@ crate's markdown renderer).
   - `Error(text)`.
 - `Meta{model, context, context_size, input, output, limits}`.
 - `Prompt{text, cursor(skip), mode(skip), selection(skip)}`.
+- The drawer saves, beside the chats: `active`, `width`, `text_size`,
+  `skills` (names loaded into new chats' prompts; default `["drawer"]`) and
+  `panes` (rows of chat ids), `pane_widths`, `row_heights`, `tab_side`,
+  `tabs_collapsed`, `notifications` (the queue).
+  Not saved: `zoomed`, the Ctrl+B `prefix`, `confirm_close`.
 - UI state lives on `Drawer`: selection, focused message, expanded cards,
   search, context menu, completion pick, toast, footer menu. All of it is
   keyed by message index.
@@ -879,6 +1081,10 @@ crate's markdown renderer).
    - The X11 wheel needed a vendored patch.
    - `ScrollHandle::scroll_to_item` is one-shot and minimal. Highlights must
      be sorted and must not overlap.
+   - A `div` list builds every child every frame, which made long chats slow
+     to scroll. `gpui::list` (`ListState`) is the virtual one; its item count
+     must be kept in step with the data by `splice`.
+   - The state query's `json!` needed `#![recursion_limit = "256"]`.
    - Zed's own crates (vim, terminal, editor) need git GPUI, so they cannot
      be reused.
    - Rendering under Xvfb needs lavapipe
@@ -900,7 +1106,7 @@ crate's markdown renderer).
 7. **Two Neovim pitfalls**: never block on a request, and Lua cannot learn
    its own channel id except by searching `nvim_list_chans()`.
 8. **Key conflicts**:
-   - The drawer takes Ctrl+W, Ctrl+R, Ctrl+Left/Right and Ctrl+V from Neovim.
+   - The drawer takes Ctrl+W, Ctrl+R, Ctrl+Shift+Left/Right and Ctrl+V from Neovim.
    - Shift+Tab went to tabs, so the mode moved to Alt+M.
    - Digits answer permissions when the prompt is empty.
 9. **Verification gap.** Most UI was shipped on unit tests alone. The live
@@ -1096,6 +1302,15 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
   UserPromptSubmit, PreToolUse) that emit OSC 7501, or that talk to the
   drawer directly;
 - the MCP footer (it can keep polling `claude mcp list`).
+- panes: the grid, Ctrl+B keys, the close confirm, and dragging borders to
+  resize; each pane holds a terminal instead of a conversation;
+- the tab bar on any edge, the herdr-style sidebar and its folded strip,
+  plan progress on tabs, the settings page;
+- the drawer's own notifications: banners, sounds and the queue, fed by the
+  same hooks;
+- the todo sidebar, with "ago" per step and editing sent as a diff. In v2
+  the list comes from Claude Code's TodoWrite (hooks or transcript), not
+  ACP plan updates.
 
 **Free from Claude Code's own TUI** (delete the v1 code):
 - markdown, code highlighting, tool cards, diffs, thinking, plans,
@@ -1125,6 +1340,9 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
 - Drag and drop, and clipboard files: paste paths through bracketed paste.
   Thumbnails and audio chips go.
 - Chat bubbles and the per-chat folder chip: the folder is the block's cwd.
+- Message filters (by kind) and the image viewer: a terminal has no kinds of
+  message and no thumbnails. Filters could come back over the transcript
+  JSONL in a side view (inferred).
 
 ### 8.5 Open questions for v2
 
@@ -1170,7 +1388,7 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
 - **"(shift + tab)" for switching tabs** collides with Claude Code's mode
   cycling, so Alt+M does that. **"ctrl+r"** for rename takes Neovim's redo.
   **Ctrl+W** takes Neovim's insert-mode delete-word. **Ctrl+Left/Right**
-  take Neovim's word jumps.
+  took Neovim's word jumps, so resizing moved to Ctrl+Shift+Left/Right.
 - **"i shouldn't be able to ctrl+drag it"**: i3's floating modifier is
   `$mod`, and the drawer snaps back after a move rather than refusing it.
 - **"make sure all the same things in cc work here"** conflicts with Retry/Edit:
@@ -1189,6 +1407,13 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
 
 ---
 
+- **Bare Ctrl+h/j/k/l** (the user's vim-tmux-navigator habit) take
+  Neovim's insert-mode Ctrl+H backspace, Ctrl+J newline, Ctrl+K digraph and
+  Ctrl+L, but only while the drawer is split; with one pane they stay
+  Neovim's.
+- **"PER instance"** for the vim switch was read as per chat (each tab is a
+  Claude instance), not per drawer.
+
 ## 10. Pending, unfinished and known limitations (as of 5e204aa)
 
 Unverified on screen (unit tests only):
@@ -1205,6 +1430,11 @@ Open bugs and questions:
   Ordering under load is unverified.
 - Notes, selection and expanded state are keyed by message index; a
   rewind drops the ones past the cut rather than remapping them.
+- Performance left after the virtual list: a streamed answer grows by
+  string concatenation and is re-parsed as markdown on each delta, so a long
+  answer costs O(n²) while it streams; `Chat::shown()` is O(n) and is called
+  per visible item; saving serialises every chat (about 900 KB) a second
+  after changes settle.
 
 Shortcuts marked in code (`shortcut:`):
 - search tints whole messages, not the matched words;
@@ -1237,6 +1467,13 @@ Other:
   start. They are released when the tab closes.
 
 ---
+
+- Added 2026-12-11: skills are found by a walk of `~/.claude/skills` on each
+  render while their menu is open, and on each `state` and session start;
+  frontmatter `name`/`description` are read only as one-line values. Chats
+  already running keep the skills they started with. Claude Code's own todo
+  tool is not offered in drawer sessions, so the todo list depends on Claude
+  following its prompt and calling `drawer ctl todo`.
 
 ## 11. Control API (`drawer ctl`)
 
@@ -1273,8 +1510,12 @@ the path instead (`export {path}`, `set_folder {folder}`); without one it
 opens the same dialog.
 
 - **Window**: `show {push?}`, `hide`, `toggle {push?}`, `new_chat_or_show`,
-  `attend`, `resize {percent}`, `text_size {size}`, `reload` (answers, then
-  re-executes 200 ms later).
+  `attend`, `resize {percent}` (25 to 100), `text_size {size}`, `tab_bar
+  {side?, collapsed?}`, `toggle_settings`, `view_image {path?}`,
+  `clear_notifications`, `reload` (answers, then
+  re-executes 200 ms later, as the first `drawer` on PATH outside
+  `/nix/store`, the profile's link to the newest build; it used to re-execute
+  its own store path, so a reload after a rebuild kept the old build).
 - **Tabs and chats**: `new_chat`, `open {chat}`, `step_tab {by}`, `close
   {chat?}` (refused for a pinned tab), `close_tabs {chat?, side:
   right|left|all}` (pinned tabs stay), `delete`, `start_rename`, `rename
@@ -1294,9 +1535,18 @@ opens the same dialog.
   {setting, value}` (validated against the setting's options),
   `toggle_menu {setting}`.
 - **Conversation**: `expand {message, expanded}`, `copy_message {message}`,
-  `copy_selection`, `note {message, noted}`, `focus {message?}`, `scroll
-  {by}`, `search {query?}`, `search_step {by}`, `close_search`,
-  `toggle_footer_menu {menu: mcp|notes}`, `close_menus`.
+  `copy_selection`, `note {message, noted}`, `todo {items}` (the whole todo
+  list: `[{content, status: pending|in_progress|completed}]`, applied as an
+  ACP plan), `focus {message?}`, `scroll {by}`, `search {query?}`,
+  `search_step {by}`, `close_search`, `filter {chat?, kinds}`,
+  `toggle_footer_menu {menu:
+  mcp|notes|skills}`, `close_menus`.
+- **Panes**: `split {down?}` (answers the new `chat`), `close_pane
+  {chat?}` (refused for the last pane), `focus_pane {to:
+  left|right|up|down}`, `zoom_pane` (a toggle), `resize_pane {chat?,
+  width?, height?}` (shares from 0 to 1).
+- **Settings**: `vim {chat?, on}`, `skill {name, loaded}` (refused for a
+  name not in `state.skills`; takes effect for sessions started after it).
 
 Toggles in the UI are explicit in the API (`pin {pinned}`, `expand
 {expanded}`, `note {noted}`): the click handler computes the new value.
@@ -1305,12 +1555,14 @@ Toggles in the UI are explicit in the API (`pin {pinned}`, `expand
 
 `src/drawer/query.rs`.
 
+- `notifications {since?}`: the notification queue, oldest first.
 - `state {chat?}`: window (visible, push, width, percent, text size,
-  view), active chat, tabs in order (title, pinned, busy, unread,
+  view), active chat, `panes` (row by row) and `zoomed`, tabs in order (title, pinned, busy, unread,
   waiting), every chat with its folder, stored Claude Code sessions,
-  rename/search/focus/menu/footer/completion state, MCP servers, and the
+  rename/search/focus/menu/footer/completion state, MCP servers, `skills`
+  (each: name, description, loaded), and the
   chat's details: busy, waiting, queued prompts (`Session::queued`, the
-  prompts not yet answered), prompt text and mode, attached files, pending
+  prompts not yet answered), prompt text and mode, `vim`, attached files, pending
   `!` output, settings with options, the waiting permission (numbered
   choices) and question (fields, options, picks), notes, expanded cards,
   meta, message count, slash commands.
@@ -1330,6 +1582,9 @@ Claude works joins the running turn (5.3).
 
 ### 11.4 CLI
 
+`drawer api [--json]` prints the API reference (11.5) and exits; it needs no
+drawer running.
+
 `drawer ctl '<json>'`, or `drawer ctl <name> [<word>] [--field value]...
 [--wait [--timeout s]]`. A value that parses as JSON is sent as that,
 except text fields; a lone word fills the obvious field (`send "hi"`,
@@ -1340,8 +1595,9 @@ arguments.
 
 ### 11.5 Skill
 
-`packages/drawer/skill/SKILL.md` (`name: drawer`) documents every action
-and query with `drawer ctl` examples, the send-and-wait pattern, and the
+`packages/drawer/skill/SKILL.md` (`name: drawer`) documents how to use the
+API, with `drawer ctl` examples (the actions and queries themselves are
+generated, below), the send-and-wait pattern, and the
 rule that agents never answer a chat's permission prompts or questions
 unless the user asked them to. Home Manager links it into
 `~/.claude/skills/drawer/` and `~/.agents/skills/drawer/`
@@ -1356,12 +1612,48 @@ It is preceded by the chat's own id and a paragraph saying Claude can read
 and drive every chat (`state`, `messages --chat N`, `send … --chat N
 --wait`), and must never `wait` on or `send` to its own chat, since that
 would only wait on itself mid-turn. About 2.7k tokens per session.
+
+That paragraph also tells Claude to write chat names as `drawer://chat/N`
+links (3.4), and that the todo list comes first, always ("enseure our base
+prompt always says update the todo list first, always"): at the start of
+every turn, before any other tool call or reply, set the list with `drawer
+ctl todo --chat <id>`, adding what was just asked and marking what it starts;
+then mark steps as they start and end, "as the session lives on"; read it
+back from `state` (`chat.todo`) when resuming; and know the user may edit it
+and that only the changes are then sent.
+
+**Generated API reference** ("you should make it so the API docs for the
+agent auto gen themselfs", "using openapi or osmething similar"): every
+Action and Query variant's doc comment is its description, and `schemars`
+(already in the build through gpui) derives JSON Schema from the enums with
+serde's own tags and names. `drawer::api` turns that schema into the
+markdown tables agents read: queries, then actions in groups marked on the
+enum with `#[schemars(extend("x-group" = …))]`, with each field marked
+optional (`chat?`) or listing its words (`side` (`right`, `left`, `all`)).
+`drawer api` prints the tables, `drawer api --json` the schema. The skill's
+body has a `<!-- drawer api -->` mark where each chat's prompt gets the
+tables; the installed SKILL.md tells other agents to run `drawer api`. A
+test fails if any variant lacks a doc comment.
+
+**Choosing the skills** ("another button which triggers a menu to show
+which skills will be loaded into the base prompt, by default the one we
+created is always loaded"; "should all be available through the API and
+the base skill updated"): the footer's skills menu (3.14), `skill {name,
+loaded}` and `state.skills` pick which skill bodies follow that paragraph.
+The drawer skill is built in and loaded by default; others are read from
+`~/.claude/skills/**/SKILL.md` (frontmatter stripped) when a session
+starts. Turning the drawer skill off drops its body but keeps the paragraph
+above. A change applies to sessions started afterwards (new chats, or every
+chat after a reload).
 Verified live: one chat read another's messages and renamed it through
 `drawer ctl`, with no extra setup (the Claude process has `drawer` on PATH
 and the user's `XDG_RUNTIME_DIR`).
 
 ### 11.6 Testing
 
+- `cargo test --release --locked` runs inside the Nix build (crane), so a
+  failing test fails the build. Plain `cargo` outside Nix does not build
+  the tests: `xattr` 0.2.3 (through `zed-async-tar`) wants `libc::ENOATTR`.
 - Unit tests: a serde round trip for every Action and Query, with the
   variant list read from serde's own "unknown variant" error, so a new
   variant without an example fails; the bare words; `respond`; `ctl`

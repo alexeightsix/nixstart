@@ -149,11 +149,15 @@ impl Form {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct PlanEntry {
     pub content: String,
     /// "pending", "in_progress", "completed".
     pub status: String,
+    /// When its text or status last changed, in Unix seconds; the drawer sets it.
+    #[serde(default)]
+    #[schemars(skip)]
+    pub updated: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -611,7 +615,7 @@ fn update(u: &Value) -> Option<Event> {
                 .as_array()
                 .map_or(&[][..], |e| e)
                 .iter()
-                .map(|e| PlanEntry { content: str_of(&e["content"]), status: str_of(&e["status"]) })
+                .map(|e| PlanEntry { content: str_of(&e["content"]), status: str_of(&e["status"]), ..Default::default() })
                 .collect(),
         )),
         "available_commands_update" => Some(Event::Commands(

@@ -13,67 +13,105 @@ use serde_json::{Value, json};
 use super::*;
 use super::query::Query;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
-    // --- the window ---
-    /// Shows the drawer, with tiled windows pushed aside if `push`.
+    /// Shows the drawer (`push`: tiled windows make room).
+    #[schemars(extend("x-group" = "Window"))]
     Show {
         #[serde(default)]
         push: bool,
     },
+    /// Hides it (it keeps running).
     Hide,
-    /// $mod+a ($mod+Shift+a with `push`).
+    /// Shows or hides, as $mod+a ($mod+Shift+a with `push`).
     Toggle {
         #[serde(default)]
         push: bool,
     },
-    /// $mod+n: shows the drawer, or starts a chat if it is showing.
+    /// Shows it, or starts a chat if shown, as $mod+n.
     NewChatOrShow,
     /// Shows the chat waiting on the user, else one with an unread answer.
     Attend,
-    /// The width, as a percentage of the workspace (25 to 75).
+    /// Width, 25 to 100 % of the workspace.
     Resize { percent: f32 },
-    /// The text size in px (12 to 24).
+    /// Text size in px, 12 to 24 (16 default).
     TextSize { size: f32 },
-    /// Saves, then starts the drawer afresh in the same process.
+    /// How opaque the drawer's background is, in percent: 25 to 100 (85 default).
+    Opacity { percent: f32 },
+    /// Puts the tab bar on the `top`, `bottom`, `left` or `right` edge, and collapses it to
+    /// its marks (`collapsed`) or opens it again.
+    TabBar { side: Option<TabSide>, collapsed: Option<bool> },
+    /// Saves and restarts the drawer in place, as the newest build; running turns are lost.
     Reload,
 
-    // --- tabs and chats ---
+    /// A new chat in the folder of the one on screen; answers `chat`.
+    #[schemars(extend("x-group" = "Tabs and chats"))]
     NewChat,
-    /// Shows a chat, giving it a tab again if it had none.
+    /// Shows a chat, giving it a tab again if it was in history. A chat with a pane gets focus;
+    /// any other takes the focused pane's place.
     Open { chat: usize },
-    /// The tab `by` places along, wrapping round.
+    /// The tab `by` places along (wraps).
     StepTab { by: isize },
-    /// Closes the tab; the chat stays in history. Pinned tabs do not close.
+    /// Closes the tab; the chat stays in history (an empty one is deleted). Pinned tabs refuse.
     Close { chat: Option<usize> },
-    /// Closes the tabs to the right or left of a tab, or all of them; pinned
-    /// tabs stay.
+    /// Closes the tabs to the `right` or `left` of the chat's tab, or `all` tabs; pinned ones stay.
     CloseTabs { chat: Option<usize>, side: Side },
+    /// Deletes the chat and its session.
     Delete { chat: Option<usize> },
-    /// Edits the title in place, as Ctrl+R does.
+    /// Opens the in-place title editor, as Ctrl+R.
     StartRename { chat: Option<usize> },
+    /// Sets the title (whitespace collapsed; blank refused).
     Rename { chat: Option<usize>, title: String },
+    /// Closes the title editor.
     CancelRename,
+    /// Copies the chat and its session; answers the copy's `chat`.
     Fork { chat: Option<usize> },
+    /// Pins or unpins.
     Pin { chat: Option<usize>, pinned: bool },
-    /// Puts `chat`'s tab where `to`'s is.
+    /// Puts `chat`'s tab where chat `to`'s is.
     MoveTab { chat: usize, to: usize },
-    /// Opens a Claude Code session listed in the history as a chat.
-    Import { session: String },
-    /// Writes the chat as markdown to `path`; without one, asks where.
-    Export { chat: Option<usize>, path: Option<PathBuf> },
-    /// The folder Claude works in, before the first message; without one, asks.
-    SetFolder { chat: Option<usize>, folder: Option<PathBuf> },
+    /// Shows or leaves the settings page (width, text size, tab bar).
+    ToggleSettings,
+    /// Shows or leaves the history view (and lists `stored` sessions in `state`).
     ToggleHistory,
+    /// Opens a stored Claude Code session (from `state.stored`) as a chat.
+    Import { session: String },
+    /// Writes the chat as markdown to `path`; without one, a save dialog asks the user.
+    Export { chat: Option<usize>, path: Option<PathBuf> },
+    /// The folder Claude works in, only before the first message; without one, a dialog asks.
+    SetFolder { chat: Option<usize>, folder: Option<PathBuf> },
 
-    // --- the prompt ---
-    /// Replaces the prompt's text.
+    /// A new chat in a pane right of the focused one (Ctrl+B %), or under it with `down`
+    /// (Ctrl+B "); answers `chat`.
+    #[schemars(extend("x-group" = "Panes"))]
+    Split {
+        #[serde(default)]
+        down: bool,
+    },
+    /// Takes the chat's pane away (Ctrl+B x); the chat keeps its tab. The last pane stays.
+    ClosePane { chat: Option<usize> },
+    /// Focuses the pane `left`, `right`, `up` or `down` of the focused one (Ctrl+h/j/k/l).
+    FocusPane { to: Direction },
+    /// The focused pane alone fills the drawer, or the panes come back (Ctrl+B z).
+    ZoomPane,
+    /// Sets the chat's pane to `width` of its row and its row to `height` of the
+    /// panes (each 0 to 1, as dragging a border does); the neighbour after it, or
+    /// before it when last, gives or takes the difference.
+    ResizePane { chat: Option<usize>, width: Option<f32>, height: Option<f32> },
+
+    /// Replaces the prompt's text (the draft).
+    #[schemars(extend("x-group" = "Prompt and sending"))]
     SetPrompt { chat: Option<usize>, text: String },
-    /// Keys for the prompt's Neovim, in its notation (`<Esc>`, `dd`, `<C-CR>`).
+    /// Puts a message the user sent in the chat back in the prompt, as a shell's history:
+    /// `by` -1 an older one (Ctrl+Up), 1 a newer one (Ctrl+Down); past the newest, the draft.
+    Recall { chat: Option<usize>, by: isize },
+    /// Keys for the prompt's Neovim in its notation (`<Esc>`, `dd`, `ihi<Esc>`, `<C-CR>`), into
+    /// the buffer being typed in.
     Keys { keys: String },
-    /// Sends `text`, or the prompt without it, with the attached files and
-    /// `files`. While Claude works it joins the running turn. "!cmd" runs cmd.
+    /// Sends `text` (or, without it, the prompt's text) with the attached files plus `files`.
+    /// While Claude works it joins the running turn, as in the UI. `!cmd` runs a shell command
+    /// instead. Answers `chat`.
     Send {
         chat: Option<usize>,
         text: Option<String>,
@@ -82,61 +120,102 @@ pub enum Action {
     },
     /// Stops the turn.
     Stop { chat: Option<usize> },
-    /// Sends user message `message` again, rewinding the session to before it.
+    /// Rewinds to before user message `message` and sends it again.
     Retry { chat: Option<usize>, message: usize },
-    /// As Retry, but puts the message back in the prompt instead of sending.
+    /// Rewinds the same way and puts the message back in the prompt.
     Edit { chat: Option<usize>, message: usize },
     /// Runs a command in the chat's folder; its output goes with the next message.
     Shell { chat: Option<usize>, command: String },
+    /// Attaches files (a list) to the next message.
     Attach { chat: Option<usize>, files: Vec<PathBuf> },
     /// Removes attached file `index`.
     RemoveFile { chat: Option<usize>, index: usize },
-    /// Writes completion `index` of the "/" or "@" menu into the prompt.
+    /// *On screen*: writes completion `index` of the `/` or `@` menu into the prompt
+    /// (`state.completion`).
     Complete { index: usize },
-    /// Plays a sound file, or stops it if it is playing.
+    /// Plays a sound file, or stops it.
     Play { path: PathBuf },
 
-    // --- answering Claude ---
-    /// Answers the permission request on `message` (else the latest) with
-    /// `choice`: its number from 1 or its id; without one, allow once.
+    /// Answers the permission request (latest, or on `message`) with `choice`: its number from
+    /// 1, as the pills show, or its `id`. Without `choice`: allow once.
+    #[schemars(extend("x-group" = "Answering Claude (only when the user asked you to)"))]
     Answer { chat: Option<usize>, message: Option<usize>, choice: Option<Choice> },
-    /// Picks or unpicks `option` of field `field` of a question.
+    /// Picks or unpicks `option` (by its value) of a question's field `field`.
     Pick { chat: Option<usize>, message: Option<usize>, field: usize, option: String },
-    /// Answers a question with what is picked, and `text` (else the
-    /// prompt's) for its free-text field.
+    /// Answers with what is picked, and `text` (else the prompt's text) for a free-text field.
     AnswerQuestion { chat: Option<usize>, message: Option<usize>, text: Option<String> },
+    /// Skips the question.
     SkipQuestion { chat: Option<usize>, message: Option<usize> },
+
     /// The next permission mode, as Alt+M.
+    #[schemars(extend("x-group" = "Settings"))]
     CycleMode { chat: Option<usize> },
-    /// Sets a setting chip (model, effort, mode, …) to one of its values.
+    /// Sets a setting chip (`model`, `effort`, `mode`, …) to one of its option values
+    /// (`state.chat.settings`).
     Set { chat: Option<usize>, setting: String, value: String },
     /// Opens or closes a setting chip's menu.
     ToggleMenu { setting: String },
+    /// Turns vim editing of the chat's prompt on or off; off, it stays in insert mode as a plain
+    /// text field.
+    Vim { chat: Option<usize>, on: bool },
+    /// Loads a skill (from `state.skills`) into every new chat's base prompt, or leaves it out.
+    /// The drawer skill is loaded by default. Chats already running keep the prompt they started
+    /// with.
+    Skill { name: String, loaded: bool },
 
-    // --- the conversation (on screen, unless it takes `chat`) ---
     /// Shows a tool card or thought whole, or collapses it.
+    #[schemars(extend("x-group" = "Conversation"))]
     Expand { chat: Option<usize>, message: usize, expanded: bool },
+    /// Copies a message to the clipboard.
     CopyMessage { chat: Option<usize>, message: usize },
-    /// Copies the text selected with the mouse.
+    /// *On screen*: copies the text selected with the mouse.
     CopySelection,
     /// Adds a message to the chat's notes, or removes it.
     Note { chat: Option<usize>, message: usize, noted: bool },
-    /// Picks a message as j and k do, or goes back to the prompt.
+    /// Sets the chat's todo list, the whole of it: `[{"content":"…","status":"pending"}]`,
+    /// status `pending`, `in_progress` or `completed`. It floats over the chat while any of it
+    /// is left to do; `state` reads it back as `chat.todo`.
+    Todo { chat: Option<usize>, items: Vec<agent::PlanEntry> },
+    /// The todo sidebar: `collapsed` to a strip showing progress, or whole; on the `left` of the
+    /// conversation, or the right; `width` in px, 180 to 480 (240 default), as dragging its inner
+    /// edge sets it. Each is left as it is when not given.
+    TodoSidebar { collapsed: Option<bool>, left: Option<bool>, width: Option<f32> },
+    /// Opens the chat's todo list for editing in its sidebar, as checkbox lines (`- [ ]`
+    /// pending, `- [~]` in progress, `- [x]` done); Ctrl+Enter saves, Esc in normal mode cancels.
+    StartTodoEdit { chat: Option<usize> },
+    /// Closes the todo list's editor without saving.
+    CancelTodoEdit,
+    /// Sets the chat's todo list as the user does: the whole of it, and Claude is sent only
+    /// what changed (added, removed, status changes), joining its turn if it is working.
+    EditTodo { chat: Option<usize>, items: Vec<agent::PlanEntry> },
+    /// *On screen*: picks a message as j/k do; without one, back to the prompt.
     Focus { message: Option<usize> },
-    /// Scrolls the conversation `by` px, down for positive.
+    /// *On screen*: scrolls `by` px, down for positive.
     Scroll { by: f32 },
-    /// Opens the search, typing `query` into it if given.
+    /// *On screen*: opens the search, with `query` typed in.
     Search { query: Option<String> },
-    /// Goes `by` matches along: -1 older, 1 newer.
+    /// -1 older match, 1 newer.
     SearchStep { by: isize },
+    /// Closes the search.
     CloseSearch,
+    /// Opens or closes the footer's `mcp`, `notes` or `skills` list.
     ToggleFooterMenu { menu: FooterMenu },
     /// Closes the right-click, footer and setting menus.
     CloseMenus,
+    /// Empties the notification queue (`notifications` query).
+    ClearNotifications,
+    /// Puts the filter chip of message kind `kind` where `to`'s is, in every chat (a drag).
+    MoveFilter { kind: String, to: String },
+    /// Shows only the messages of these `kinds` (`user`, `agent`, `thought`, `plan`,
+    /// `question`, `tool`, `error`) in the chat; an empty list shows them all.
+    Filter { chat: Option<usize>, kinds: Vec<String> },
+    /// Shows the image at `path` whole over the drawer (a click on a thumbnail); without one,
+    /// closes it.
+    ViewImage { path: Option<PathBuf> },
 }
 
 /// Which tabs `close_tabs` closes, by where they are from its tab.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
     Right,
@@ -145,7 +224,7 @@ pub enum Side {
 }
 
 /// A permission choice: its number as shown (from 1), or its id.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum Choice {
     Number(usize),
@@ -260,6 +339,43 @@ impl Drawer {
             Attend => self.attend(cx),
             Resize { percent } => self.resize(percent_of(self.area, percent), cx),
             TextSize { size } => self.set_text_size(size, cx),
+            Opacity { percent } => {
+                self.opacity = percent.clamp(*OPACITIES.start(), *OPACITIES.end());
+                cx.notify();
+            }
+            TabBar { side, collapsed } => {
+                self.tab_side = side.unwrap_or(self.tab_side);
+                self.tabs_collapsed = collapsed.unwrap_or(self.tabs_collapsed);
+                self.scrolled_to = None;
+                cx.notify();
+            }
+            ClearNotifications => self.notifications.clear(),
+            ToggleSettings => self.toggle_settings(cx),
+            MoveFilter { kind, to } => {
+                let mut order: Vec<String> = conversation::filter_order(&self.filter_order).into_iter().map(String::from).collect();
+                let from = order.iter().position(|k| *k == kind).ok_or(format!("no message kind {kind:?}"))?;
+                let at = order.iter().position(|k| *k == to).ok_or(format!("no message kind {to:?}"))?;
+                let kind = order.remove(from);
+                order.insert(at, kind);
+                self.filter_order = order;
+                cx.notify();
+            }
+            Filter { chat, kinds } => {
+                if let Some(bad) = kinds.iter().find(|k| !Message::KINDS.contains(&k.as_str())) {
+                    return Err(format!("no message kind {bad:?}; they are {:?}", Message::KINDS));
+                }
+                let chat = self.chat_mut(self.chat_id(chat)?).expect("checked");
+                chat.filter = kinds;
+                // The list's items are other messages now: measure them again.
+                chat.scroll.reset(chat.shown().len());
+                chat.scroll_to_bottom();
+                cx.notify();
+            }
+            ViewImage { path } => {
+                self.viewing = path;
+                cx.notify();
+            }
+            ResizePane { chat, width, height } => self.resize_pane(self.chat_id(chat)?, width, height, cx)?,
             Reload => {
                 // After this request's answer has gone: the process is replaced.
                 cx.spawn(async move |this, cx| {
@@ -317,6 +433,49 @@ impl Drawer {
                 }
                 cx.notify();
             }
+            Todo { chat, items } => {
+                let id = self.chat_id(chat)?;
+                if let Some(chat) = self.chat_mut(id) {
+                    chat.apply(agent::Event::Plan(items));
+                }
+                cx.notify();
+            }
+            Split { down } => return made(self.split(down, cx)),
+            StartTodoEdit { chat } => self.start_todo_edit(self.chat_id(chat)?, cx),
+            CancelTodoEdit => self.finish_todo_edit(None, cx),
+            EditTodo { chat, items } => self.edit_todo(self.chat_id(chat)?, items, cx)?,
+            TodoSidebar { collapsed, left, width } => {
+                self.todo_collapsed = collapsed.unwrap_or(self.todo_collapsed);
+                self.todo_left = left.unwrap_or(self.todo_left);
+                self.todo_width = width.unwrap_or(self.todo_width).clamp(*TODO_WIDTHS.start(), *TODO_WIDTHS.end());
+                cx.notify();
+            }
+            ClosePane { chat } => self.close_pane(self.chat_id(chat)?, cx)?,
+            FocusPane { to } => self.focus_pane(to, cx),
+            ZoomPane => {
+                self.zoomed = !self.zoomed;
+                cx.notify();
+            }
+            Skill { name, loaded } => {
+                if loaded && !session::skills().iter().any(|s| s.name == name) {
+                    return Err(format!("no skill {name:?}; state lists them in skills"));
+                }
+                self.skills.retain(|s| *s != name);
+                if loaded {
+                    self.skills.push(name);
+                }
+                cx.notify();
+            }
+            Vim { chat, on } => {
+                let id = self.chat_id(chat)?;
+                if let Some(chat) = self.chat_mut(id) {
+                    chat.vim = on;
+                }
+                if id == self.active && self.view == View::Chat && self.search.is_none() && self.renaming.is_none() {
+                    self.show_buffer(id);
+                }
+                cx.notify();
+            }
             MoveTab { chat, to } => self.move_tab(self.chat_id(Some(chat))?, self.chat_id(Some(to))?, cx),
             Import { session } => {
                 let stored = self.stored.iter().find(|s| s.id == session).cloned();
@@ -347,6 +506,7 @@ impl Drawer {
             ToggleHistory => self.toggle_history(cx),
 
             SetPrompt { chat, text } => self.set_prompt(self.chat_id(chat)?, text, cx),
+            Recall { chat, by } => self.recall(self.chat_id(chat)?, by, cx),
             Keys { keys } => self.nvim.input(&keys),
             Send { chat, text, files } => {
                 let id = self.chat_id(chat)?;
@@ -559,6 +719,14 @@ pub(super) mod tests {
             Attend,
             Resize { percent: 33. },
             TextSize { size: 18. },
+            Opacity { percent: 60. },
+            TabBar { side: Some(TabSide::Left), collapsed: None },
+            ClearNotifications,
+            ToggleSettings,
+            MoveFilter { kind: "tool".into(), to: "user".into() },
+            Filter { chat: Some(1), kinds: vec!["tool".into(), "agent".into()] },
+            ViewImage { path: Some("/tmp/a.png".into()) },
+            ResizePane { chat: Some(2), width: Some(0.3), height: None },
             Reload,
             NewChat,
             Open { chat: 2 },
@@ -572,12 +740,24 @@ pub(super) mod tests {
             CancelRename,
             Fork { chat: None },
             Pin { chat: Some(1), pinned: true },
+            Vim { chat: Some(2), on: false },
+            Skill { name: "drawer".into(), loaded: false },
+            Split { down: true },
+            TodoSidebar { collapsed: Some(true), left: None, width: None },
+            StartTodoEdit { chat: None },
+            CancelTodoEdit,
+            EditTodo { chat: Some(1), items: vec![] },
+            ClosePane { chat: Some(2) },
+            FocusPane { to: Direction::Left },
+            ZoomPane,
+            Todo { chat: None, items: vec![agent::PlanEntry { content: "Build".into(), status: "in_progress".into(), ..Default::default() }] },
             MoveTab { chat: 1, to: 2 },
             Import { session: "abc".into() },
             Export { chat: None, path: path() },
             SetFolder { chat: None, folder: Some("/tmp".into()) },
             ToggleHistory,
             SetPrompt { chat: None, text: "hi".into() },
+            Recall { chat: None, by: -1 },
             Keys { keys: "<Esc>dd".into() },
             Send { chat: Some(1), text: Some("hi".into()), files: vec!["/tmp/a.png".into()] },
             Stop { chat: None },

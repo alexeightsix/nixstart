@@ -128,6 +128,15 @@ impl Drawer {
                     .into_any_element(),
             );
         }
+        // The skills loaded into new chats; a click lists them all, to change.
+        items.push(
+            item("󱁤", IRIS, count(self.skills.len(), "skill"))
+                .id("skills")
+                .cursor_pointer()
+                .hover(|d| d.opacity(0.8))
+                .on_click(cx.listener(|d, _, _, cx| d.dispatch(Action::ToggleFooterMenu { menu: FooterMenu::Skills }, cx)))
+                .into_any_element(),
+        );
         let notes = notes(chat).len();
         if notes > 0 {
             items.push(
@@ -176,6 +185,18 @@ impl Drawer {
                     })
                     .collect();
                 Some(ui::menu("Notes  ·  b on a message adds or removes one", items).into_any_element())
+            }
+            FooterMenu::Skills => {
+                // shortcut: reads ~/.claude/skills on each render while open; cache it if that shows.
+                let items = super::session::skills()
+                    .into_iter()
+                    .map(|s| {
+                        let loaded = self.skills.contains(&s.name);
+                        let toggle = Self::act(cx, Action::Skill { name: s.name.clone(), loaded: !loaded });
+                        (SharedString::from(s.name), loaded, toggle)
+                    })
+                    .collect();
+                Some(ui::menu("Skills in new chats' prompts (󰄬 loaded)", items).into_any_element())
             }
         }
     }

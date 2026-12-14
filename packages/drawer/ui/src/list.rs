@@ -1,4 +1,4 @@
-use gpui::{AnyElement, ElementId, ScrollHandle, SharedString, div, prelude::*, rgb};
+use gpui::{AnyElement, ElementId, ListState, ScrollHandle, SharedString, div, point, prelude::*, px, rgb};
 
 use crate::theme::*;
 
@@ -39,24 +39,67 @@ pub fn empty_state(text: impl Into<SharedString>) -> impl IntoElement {
 /// What is being dragged while the scrollbar is held.
 pub struct ScrollbarDrag;
 
+/// Something scrolled vertically that a [`scrollbar`] can show and move: a
+/// plain scrolling div's handle, or a virtual list's state.
+pub trait ScrollState: Clone + 'static {
+    /// The visible height, and its top in window coordinates.
+    fn viewport(&self) -> (f32, f32);
+    /// How far it scrolls, at most.
+    fn max(&self) -> f32;
+    /// How far down it is scrolled, from 0 to `max`.
+    fn scrolled(&self) -> f32;
+    fn scroll_to(&self, y: f32);
+}
+
+impl ScrollState for ScrollHandle {
+    fn viewport(&self) -> (f32, f32) {
+        let b = self.bounds();
+        (f32::from(b.size.height), f32::from(b.top()))
+    }
+    fn max(&self) -> f32 {
+        f32::from(self.max_offset().height)
+    }
+    fn scrolled(&self) -> f32 {
+        -f32::from(self.offset().y)
+    }
+    fn scroll_to(&self, y: f32) {
+        self.set_offset(point(self.offset().x, px(-y)));
+    }
+}
+
+impl ScrollState for ListState {
+    fn viewport(&self) -> (f32, f32) {
+        let b = self.viewport_bounds();
+        (f32::from(b.size.height), f32::from(b.top()))
+    }
+    fn max(&self) -> f32 {
+        f32::from(self.max_offset_for_scrollbar().height)
+    }
+    fn scrolled(&self) -> f32 {
+        -f32::from(self.scroll_px_offset_for_scrollbar().y)
+    }
+    fn scroll_to(&self, y: f32) {
+        self.set_offset_from_scrollbar(point(px(0.), px(-y)));
+    }
+}
+
 /// A thin bar showing where `scroll` is, on the right of its list, that a
 /// click or a drag moves; none when it all fits. `on_scrolled` redraws.
-pub fn scrollbar(id: &'static str, scroll: &ScrollHandle, on_scrolled: crate::OnClick) -> Option<impl IntoElement> {
-    let height = f32::from(scroll.bounds().size.height);
-    let max = f32::from(scroll.max_offset().height);
+pub fn scrollbar(id: &'static str, scroll: &impl ScrollState, on_scrolled: crate::OnClick) -> Option<impl IntoElement> {
+    let (height, _) = scroll.viewport();
+    let max = scroll.max();
     if max < 1. || height < 1. {
         return None;
     }
     let thumb = (height * height / (height + max)).max(24.);
-    let top = (-f32::from(scroll.offset().y) / max).clamp(0., 1.) * (height - thumb);
+    let top = (scroll.scrolled() / max).clamp(0., 1.) * (height - thumb);
     // Puts the thumb's middle under the pointer's height.
     let jump = {
         let scroll = scroll.clone();
         move |y: gpui::Pixels| {
             let travel = (height - thumb).max(1.);
-            let at = f32::from(y - scroll.bounds().top()) - thumb / 2.;
-            let offset = scroll.offset();
-            scroll.set_offset(gpui::point(offset.x, gpui::px(-(at / travel).clamp(0., 1.) * max)));
+            let at = f32::from(y) - scroll.viewport().1 - thumb / 2.;
+            scroll.scroll_to((at / travel).clamp(0., 1.) * max);
         }
     };
     let (press, drag) = (jump.clone(), jump);

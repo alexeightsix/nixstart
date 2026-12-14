@@ -286,6 +286,9 @@ in
     # The drawer: floating above everything, on every workspace. It sizes
     # and places itself (packages/drawer/src/i3.rs).
     for_window [class="^drawer$"] floating enable, sticky enable, border pixel 0
+    # Its notification banners: on top, everywhere, and never taking focus.
+    for_window [class="^drawer-notice$"] floating enable, sticky enable, border pixel 0
+    no_focus [class="^drawer-notice$"]
 
     ${builtins.readFile ./i3-colors.conf}
 

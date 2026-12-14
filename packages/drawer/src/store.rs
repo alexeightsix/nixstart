@@ -15,6 +15,37 @@ pub struct Saved {
     pub width: f32,
     /// The interface's rem size, in px: Ctrl+= and Ctrl+- change it.
     pub text_size: f32,
+    /// How opaque the drawer's background is, in percent (25 to 100).
+    #[serde(default = "crate::drawer::default_opacity")]
+    pub opacity: f32,
+    /// The filter chips' order, by message kind.
+    #[serde(default)]
+    pub filter_order: Vec<String>,
+    /// The skills loaded into each new chat's base prompt.
+    #[serde(default = "crate::drawer::default_skills")]
+    pub skills: Vec<String>,
+    /// The panes, row by row, by chat.
+    #[serde(default)]
+    pub panes: Vec<Vec<usize>>,
+    /// The todo sidebar's side and whether it is collapsed.
+    #[serde(default)]
+    pub todo_left: bool,
+    #[serde(default)]
+    pub todo_collapsed: bool,
+    /// Its width in px; None until it has been dragged.
+    #[serde(default)]
+    pub todo_width: Option<f32>,
+    #[serde(default)]
+    pub tab_side: crate::drawer::TabSide,
+    #[serde(default)]
+    pub tabs_collapsed: bool,
+    #[serde(default)]
+    pub notifications: Vec<crate::drawer::Notification>,
+    /// Pane sizes as weights: by chat within its row, and by a row's first chat.
+    #[serde(default)]
+    pub pane_widths: std::collections::HashMap<usize, f32>,
+    #[serde(default)]
+    pub row_heights: std::collections::HashMap<usize, f32>,
 }
 
 /// The drawer's own folder: the saved chats and pasted images.

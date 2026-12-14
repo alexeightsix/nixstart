@@ -14,23 +14,42 @@ use super::prompt::{COMPLETIONS, browse};
 use super::search::copy_text;
 use super::*;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "query", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
-    /// The window, the tabs, every chat, and `chat`'s details.
+    /// The window (`visible`, `push`, `width`, `percent`, `text_size`, `view`), `active` (the
+    /// focused pane's chat), `panes` (the chats on screen, row by row), `zoomed`, `tabs` in order
+    /// (`chat`, `title`, `pinned`, `busy`, `unread`, `waiting`), every chat in `chats` (open or in
+    /// history, with `folder`), `stored` Claude Code sessions (after `toggle_history`),
+    /// `renaming`, `search`, `focused`, `menu`, `footer_menu`, `completion`, `mcp`, `skills` (each
+    /// skill there is: `name`, `description`, `loaded` into new chats' prompts); and `chat`: that
+    /// chat's `busy`, `waiting`, `queued` (prompts not answered yet), `prompt` (text, Neovim
+    /// mode), `vim` (vim editing on), `files`, `settings` (id, current, options), `permission`,
+    /// `question`, `notes`, `todo` (the todo list: `content`, `status`), `expanded`, `meta`
+    /// (model, context, tokens, limits), `messages` (count), `commands`.
     State { chat: Option<usize> },
-    /// A chat's messages, from index `from`.
+    /// `messages` from index `from`: each with `index`, `kind` (user, agent, thought, plan,
+    /// question, tool, error) and `text` (what its copy button copies); tools add `title`,
+    /// `tool_kind`, `status`, `waiting`, `parent`; questions add `answer`, `waiting`; user
+    /// messages `files`; notes `noted`.
     Messages { chat: Option<usize>, from: Option<usize> },
-    /// The files "@`pattern`" offers in the chat's folder.
+    /// `files`: what `@pattern` would offer: the chat folder's files, or any folder's entries for
+    /// a path from `/` or `~`.
     Files { chat: Option<usize>, pattern: String, limit: Option<usize> },
-    /// Until the chat's turn ends or it needs the user, or `timeout`
-    /// seconds (600 by default): why, and the turn's messages.
+    /// Blocks until the chat's turn ends or it needs the user, or `timeout` seconds (600 by
+    /// default). `reason`: `done`, `permission`, `question` or `timeout`; `permission`,
+    /// `question`; `messages` since the last user message. A chat not working answers at once
+    /// with `done` and the last turn's messages.
     Wait { chat: Option<usize>, timeout: Option<f64> },
+    /// `notifications`, oldest first: every time a chat asked for the user (`urgent`) or finished
+    /// a turn, with `chat`, `title`, `body` and `at` (Unix seconds); only those after `since`
+    /// when given. The last 200 are kept, across restarts.
+    Notifications { since: Option<u64> },
 }
 
 impl Query {
     /// For `drawer ctl <name>`, which must tell queries from actions.
-    pub const NAMES: [&str; 4] = ["state", "messages", "files", "wait"];
+    pub const NAMES: [&str; 5] = ["state", "messages", "files", "wait", "notifications"];
 }
 
 /// A `wait` not answered yet.
@@ -47,6 +66,9 @@ impl Drawer {
         };
         match query {
             Query::State { chat } => answer(self.chat_id(chat).map(|id| self.state(id))),
+            Query::Notifications { since } => answer(Ok(json!({
+                "notifications": self.notifications.iter().filter(|n| since.is_none_or(|s| n.at > s)).collect::<Vec<_>>(),
+            }))),
             Query::Messages { chat, from } => answer(self.chat_id(chat).map(|id| {
                 let chat = self.chat(id).expect("checked");
                 json!({ "chat": id, "messages": messages(chat, from.unwrap_or(0)) })
@@ -176,8 +198,26 @@ impl Drawer {
             "width": self.width,
             "percent": self.width as f32 * 100. / self.area.w as f32,
             "text_size": self.text_size,
-            "view": if self.view == View::History { "history" } else { "chat" },
+            "opacity": self.opacity,
+            "filter_order": conversation::filter_order(&self.filter_order),
+            "view": match self.view {
+                View::Chat => "chat",
+                View::History => "history",
+                View::Settings => "settings",
+            },
             "active": self.active,
+            "panes": self.pane_rows(),
+            "zoomed": self.zoomed,
+            "pane_sizes": self.pane_sizes(),
+            "tab_side": self.tab_side,
+            "tabs_collapsed": self.tabs_collapsed,
+            "notifications": self.notifications.len(),
+            "todo_sidebar": {
+                "left": self.todo_left,
+                "collapsed": self.todo_collapsed,
+                "width": self.todo_width,
+                "editing": self.todo_edit.as_ref().map(|(id, p)| json!({ "chat": id, "text": p.text })),
+            },
             "tabs": tabs,
             "chats": chats,
             "stored": stored,
@@ -188,6 +228,10 @@ impl Drawer {
             "footer_menu": footer_menu,
             "completion": completion,
             "mcp": mcp,
+            "skills": session::skills()
+                .iter()
+                .map(|s| json!({ "name": s.name, "description": s.description, "loaded": self.skills.contains(&s.name) }))
+                .collect::<Vec<_>>(),
             "chat": {
                 "chat": id,
                 "title": chat.title,
@@ -197,12 +241,15 @@ impl Drawer {
                 "unread": chat.unread,
                 "queued": self.sessions.get(&id).map_or(0, |s| s.queued()),
                 "prompt": { "text": chat.prompt.text, "mode": chat.prompt.mode },
+                "vim": chat.vim,
+                "filter": chat.filter,
                 "files": chat.files,
                 "shell_output_pending": !chat.shell_context.is_empty(),
                 "settings": settings,
                 "permission": permission(chat),
                 "question": question(chat),
                 "notes": notes(chat),
+                "todo": chat.todo(),
                 "expanded": self.expanded.iter().filter(|(c, _)| *c == id).map(|(_, i)| i).collect::<Vec<_>>(),
                 "meta": chat.meta,
                 "messages": chat.messages.len(),
@@ -233,16 +280,7 @@ pub(super) fn messages(chat: &Chat, from: usize) -> Vec<Value> {
 /// A message as JSON: its index, kind and text (what its copy button copies),
 /// with what else a reader needs to act on it.
 pub(super) fn message(index: usize, m: &Message, noted: bool) -> Value {
-    let kind = match m {
-        Message::User { .. } => "user",
-        Message::Agent(_) => "agent",
-        Message::Thought(_) => "thought",
-        Message::Plan(_) => "plan",
-        Message::Question { .. } => "question",
-        Message::Tool { .. } => "tool",
-        Message::Error(_) => "error",
-    };
-    let mut json = json!({ "index": index, "kind": kind, "text": copy_text(m) });
+    let mut json = json!({ "index": index, "kind": m.kind(), "text": copy_text(m) });
     if noted {
         json["noted"] = true.into();
     }
@@ -317,6 +355,7 @@ mod tests {
             Query::Messages { chat: None, from: Some(3) },
             Query::Files { chat: None, pattern: "src/ma".into(), limit: Some(5) },
             Query::Wait { chat: Some(2), timeout: Some(30.) },
+            Query::Notifications { since: Some(1) },
         ]
     }
 

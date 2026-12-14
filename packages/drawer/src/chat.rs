@@ -4,7 +4,8 @@
 
 use std::{ops::Range, path::PathBuf, time::SystemTime};
 
-use gpui::{ScrollHandle, SharedString};
+use gpui::{ListAlignment, ListOffset, ListState, SharedString, px};
+use ui::ScrollState;
 use serde::{Deserialize, Serialize};
 
 use crate::agent;
@@ -70,6 +71,24 @@ pub enum Message {
     },
     /// Something went wrong: the agent could not start, or a turn failed.
     Error(SharedString),
+}
+
+impl Message {
+    /// Every kind of message, as `kind` names them: what the filters pick from.
+    pub const KINDS: [&str; 7] = ["user", "agent", "thought", "plan", "question", "tool", "error"];
+
+    /// What kind of message it is: the API's `kind`, and its filter.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Message::User { .. } => "user",
+            Message::Agent(_) => "agent",
+            Message::Thought(_) => "thought",
+            Message::Plan(_) => "plan",
+            Message::Question { .. } => "question",
+            Message::Tool { .. } => "tool",
+            Message::Error(_) => "error",
+        }
+    }
 }
 
 /// A pending permission request: what `agent::Session::answer` needs.
@@ -154,6 +173,13 @@ pub struct Chat {
     /// The messages bookmarked with "b", by index: the chat's notes.
     #[serde(default)]
     pub bookmarks: Vec<usize>,
+    /// The prompt edits as vim does; off, it stays in insert mode as a plain
+    /// text field.
+    #[serde(default = "on")]
+    pub vim: bool,
+    /// The kinds of message shown (`Message::KINDS`); all of them when empty.
+    #[serde(default)]
+    pub filter: Vec<String>,
     /// The session's settings (model, effort, mode), once it has started.
     #[serde(skip)]
     pub settings: Vec<agent::Setting>,
@@ -166,8 +192,20 @@ pub struct Chat {
     /// A turn ended while the chat was not on screen.
     #[serde(skip)]
     pub unread: bool,
-    #[serde(skip)]
-    pub scroll: ScrollHandle,
+    /// The conversation's scroll: a virtual list, so only the messages in
+    /// view are built each frame.
+    #[serde(skip, default = "new_list")]
+    pub scroll: ListState,
+}
+
+/// A conversation's list, from the bottom as a chat log is, drawing a
+/// screen's worth beyond the view so a scroll does not show blanks.
+fn new_list() -> ListState {
+    ListState::new(0, ListAlignment::Bottom, px(800.))
+}
+
+fn on() -> bool {
+    true
 }
 
 impl Chat {
@@ -189,19 +227,25 @@ impl Chat {
             load: false,
             shell_context: String::new(),
             bookmarks: Vec::new(),
+            vim: true,
             quiet: false,
             settings: Vec::new(),
             busy: false,
             unread: false,
             fork_of: None,
-            scroll: ScrollHandle::new(),
+            filter: Vec::new(),
+            scroll: new_list(),
         }
     }
 
     /// The messages drawn as items of the conversation, by index: a
     /// subagent's steps are drawn inside its card instead.
     pub fn shown(&self) -> Vec<usize> {
-        (0..self.messages.len()).filter(|&i| !matches!(self.messages[i], Message::Tool { parent: Some(_), .. })).collect()
+        let picked = |m: &Message| self.filter.is_empty() || self.filter.iter().any(|k| k == m.kind());
+        (0..self.messages.len())
+            // Subagent steps show in their Task card, and the plan in the todo sidebar.
+            .filter(|&i| !matches!(self.messages[i], Message::Tool { parent: Some(_), .. } | Message::Plan(_)) && picked(&self.messages[i]))
+            .collect()
     }
 
     pub fn rename(&mut self, title: String) {
@@ -230,7 +274,7 @@ impl Chat {
         }
         self.messages.push(Message::User { text: text.clone().into(), files: files.clone(), cursor: None });
         self.touch();
-        self.scroll.scroll_to_bottom();
+        self.scroll_to_bottom();
         Some((text, files))
     }
 
@@ -253,7 +297,13 @@ impl Chat {
                 Some(Message::Thought(text)) => *text = format!("{text}{delta}").into(),
                 _ => self.messages.push(Message::Thought(delta.into())),
             },
-            Plan(entries) => {
+            Plan(mut entries) => {
+                // Each step keeps when it last changed: an unchanged one its old time.
+                let now = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let old = self.todo().unwrap_or_default();
+                for e in &mut entries {
+                    e.updated = old.iter().find(|o| o.content == e.content && o.status == e.status).map_or(now, |o| o.updated);
+                }
                 // One plan card per turn, kept up to date.
                 let turn = self.messages.iter().rposition(|m| matches!(m, Message::User { .. })).map_or(0, |i| i + 1);
                 match self.messages[turn..].iter_mut().rev().find(|m| matches!(m, Message::Plan(_))) {
@@ -322,10 +372,19 @@ impl Chat {
 
     /// Keeps the newest output in view, unless the user scrolled up to read.
     fn follow(&mut self) {
-        let below = f32::from(self.scroll.max_offset().height) + f32::from(self.scroll.offset().y);
-        if below < 48. {
-            self.scroll.scroll_to_bottom();
+        if !self.scrolled_up() {
+            self.scroll_to_bottom();
         }
+    }
+
+    /// Scrolled up from the newest output, more than a little.
+    pub fn scrolled_up(&self) -> bool {
+        self.scroll.max() - self.scroll.scrolled() >= 48.
+    }
+
+    /// To the newest output.
+    pub fn scroll_to_bottom(&self) {
+        self.scroll.scroll_to(ListOffset { item_ix: usize::MAX, offset_in_item: px(0.) });
     }
 
     /// No turn running: nothing is waiting on the user any more.
@@ -429,7 +488,7 @@ impl Chat {
             approval: None,
         });
         self.touch();
-        self.scroll.scroll_to_bottom();
+        self.scroll_to_bottom();
     }
 
     /// A `!` command's result, on its card and kept for Claude to see with
@@ -488,6 +547,14 @@ impl Chat {
             }
         }
         out
+    }
+
+    /// The todo list: the latest plan, Claude Code's or set with `todo`.
+    pub fn todo(&self) -> Option<&[agent::PlanEntry]> {
+        self.messages.iter().rev().find_map(|m| match m {
+            Message::Plan(entries) => Some(entries.as_slice()),
+            _ => None,
+        })
     }
 
     pub fn waiting(&self) -> bool {
@@ -683,7 +750,7 @@ mod tests {
         chat.apply(Cursor("before:u1".into()));
         chat.apply(ThoughtDelta("hm".into()));
         chat.apply(ThoughtDelta("m".into()));
-        let plan = |status: &str| agent::PlanEntry { content: "Read".into(), status: status.into() };
+        let plan = |status: &str| agent::PlanEntry { content: "Read".into(), status: status.into(), ..Default::default() };
         chat.apply(Plan(vec![plan("pending")]));
         chat.apply(Plan(vec![plan("completed")]));
         // A replayed message comes in pieces, each with its id.
