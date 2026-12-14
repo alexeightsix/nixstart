@@ -20,7 +20,9 @@ let
     font.normal.family = "JetBrainsMono Nerd Font";
     theme.dark.name = "rose-pine";
     telemetry.system_info = false;
-    launcher_window.compact_mode.enabled = true;
+    # Off: on X11 the window cannot shrink to the search bar (vicinae needs a
+    # Wayland layer surface for that), so the empty rest showed as a blurred box.
+    launcher_window.compact_mode.enabled = false;
 
     providers = {
       "@knoopx/store.vicinae.github".preferences = {
