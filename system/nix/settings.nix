@@ -39,6 +39,12 @@
       options = "--delete-older-than 30d";
     };
 
+    # Builds run at idle CPU and IO priority, so a long compile (the drawer's
+    # Rust dependencies, say) never locks up the desktop: they get whatever
+    # the session leaves ("ensure when building we dont lock up the CPU").
+    daemonCPUSchedPolicy = "idle";
+    daemonIOSchedClass = "idle";
+
     # Hard-link identical files in the store. Runs at idle priority below, so
     # the scan is never what makes the machine feel slow.
     optimise = {
