@@ -28,3 +28,7 @@
 - All tickets DONE and reviewed. Next: nix flake update, agent-apply, pi update --extensions, verify, one commit + push.
 - Applied (agent-apply switch ok), pi update ok. Live: cores=6, max-jobs=2; nix-daemon AllowedCPUs=0-7 at runtime because chat 106's /run/systemd/system.control/nix-daemon.service.d/50-AllowedCPUs.conf overrides the config's 2-7 until reboot.
 - Ruling: leave that runtime override (removing it needs the user's password; a reboot clears it) — cost: builds may use all 8 cores until the next reboot.
+- Smoke test (chat 126) PASS on T1/T4/T5 in the applied build.
+
+## Commits
+- 4daf34e one commit of everything, pushed to origin/main.
