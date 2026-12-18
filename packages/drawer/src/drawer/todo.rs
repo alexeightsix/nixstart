@@ -5,34 +5,24 @@
 use gpui::Context;
 
 use super::*;
-use crate::agent::PlanEntry;
-
-/// Each status as a checkbox.
-const MARKS: [(&str, &str); 3] = [("[ ]", "pending"), ("[~]", "in_progress"), ("[x]", "completed")];
+use crate::{agent::PlanEntry, widget};
 
 /// The list as lines to edit: `- [ ] a step`, `- [~] …` in progress, `- [x] …` done.
 pub(super) fn to_text(entries: &[PlanEntry]) -> String {
-    let line = |e: &PlanEntry| {
-        let mark = MARKS.iter().find(|(_, s)| *s == e.status).map_or("[ ]", |(m, _)| m);
-        format!("- {mark} {}", e.content)
-    };
-    entries.iter().map(line).collect::<Vec<_>>().join("\n")
+    widget::to_text(entries).lines().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n")
 }
 
 /// The lines read back; one without a checkbox is a pending step.
 pub(super) fn from_text(text: &str) -> Vec<PlanEntry> {
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            let line = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).unwrap_or(line).trim();
-            let (status, content) = MARKS
-                .iter()
-                .chain(&[("[X]", "completed")])
-                .find_map(|(m, s)| line.strip_prefix(m).map(|rest| (*s, rest.trim())))
-                .unwrap_or(("pending", line));
-            (!content.is_empty()).then(|| PlanEntry { content: content.into(), status: status.into(), ..Default::default() })
-        })
-        .collect()
+    let mut entries = widget::read(text, &[], false).items;
+    for e in &mut entries {
+        // When it changed is the chat's to work out, from the list it had.
+        e.updated = 0;
+        if e.status.is_empty() {
+            e.status = "pending".into();
+        }
+    }
+    entries
 }
 
 /// What changed from `old` to `new`, a line each; none if nothing did. A
@@ -46,6 +36,7 @@ pub(super) fn diff(old: &[PlanEntry], new: &[PlanEntry]) -> Vec<String> {
             Some(o) if o.status != e.status => {
                 changes.push(format!("~ {}: {} → {}", e.content, status(&o.status), status(&e.status)))
             }
+            Some(o) if o.note != e.note => changes.push(format!("~ {}: its note is now \"{}\"", e.content, e.note)),
             _ => {}
         }
     }
@@ -81,17 +72,19 @@ impl Drawer {
     }
 
     /// Sets chat `id`'s todo list as the user, and sends Claude what changed.
-    pub(super) fn edit_todo(&mut self, id: usize, items: Vec<PlanEntry>, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn edit_todo(&mut self, id: usize, mut items: Vec<PlanEntry>, cx: &mut Context<Self>) -> Result<(), String> {
         let old = self.chat(id).ok_or(format!("no chat {id}"))?.todo().map(<[_]>::to_vec).unwrap_or_default();
         let changes = diff(&old, &items);
         if changes.is_empty() {
             return Ok(());
         }
+        items.iter_mut().for_each(|e| e.updated = 0);
         if let Some(chat) = self.chat_mut(id) {
             chat.apply(agent::Event::Plan(items));
         }
+        self.list_changed(id, crate::widget::PLAN, &old, true, cx);
         let text = format!(
-            "I changed your todo list (only the changes):\n{}\nWork from the list as it is now, and keep these changes when you next set it with `drawer ctl todo`.",
+            "I changed your todo list (only the changes):\n{}\nWork from the list as it is now, and keep these changes when you next change it.",
             changes.join("\n")
         );
         self.run(Action::Send { chat: Some(id), text: Some(text), files: Vec::new() }, cx).map(|_| ())

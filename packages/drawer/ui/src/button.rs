@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui::{Div, ElementId, ObjectFit, Pixels, SharedString, Stateful, StyledImage, div, img, prelude::*, px, rgb};
+use gpui::{Div, ElementId, ObjectFit, Pixels, SharedString, Stateful, StyledImage, div, img, prelude::*, px, rems, rgb};
 
 use crate::{OnClick, theme::*};
 
@@ -52,15 +52,21 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, selected: 
     chip_base(id, selected).px_2().py_0p5().child(label.into())
 }
 
-/// A chip with an icon in front of its label.
-pub fn icon_chip(id: impl Into<ElementId>, icon: &'static str, label: impl Into<SharedString>, selected: bool) -> Stateful<Div> {
+/// A Nerd Font icon at chip size. Its glyphs draw up to half again wider than
+/// they advance, so the box is as wide as they draw, or the label runs into them.
+pub fn chip_glyph(icon: &'static str) -> Div {
+    div().flex_none().w(rems(0.75)).font_family(MONO).child(icon)
+}
+
+/// A chip with an icon (`chip_glyph`) in front of its label.
+pub fn icon_chip(id: impl Into<ElementId>, icon: impl IntoElement, label: impl Into<SharedString>, selected: bool) -> Stateful<Div> {
     chip_base(id, selected)
         .flex()
         .items_center()
         .gap_1p5()
         .px_2p5()
         .py_1()
-        .child(div().font_family(MONO).child(icon))
+        .child(icon)
         .child(label.into())
 }
 
@@ -74,7 +80,7 @@ pub fn menu_chip(
     open: bool,
     enabled: bool,
 ) -> Stateful<Div> {
-    icon_chip(id, icon, label, open)
+    icon_chip(id, chip_glyph(icon), label, open)
         .when(!open, |c| c.bg(white(0x08)))
         .when(enabled, |c| c.hover(|c| c.bg(white(0x12)).text_color(rgb(TEXT))))
         .when(!enabled, |c| c.cursor_default())

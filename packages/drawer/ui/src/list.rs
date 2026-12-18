@@ -36,8 +36,9 @@ pub fn empty_state(text: impl Into<SharedString>) -> impl IntoElement {
         .child(text.into())
 }
 
-/// What is being dragged while the scrollbar is held.
-pub struct ScrollbarDrag;
+/// What is being dragged while a scrollbar is held: which one, as every one
+/// on screen hears of the drag.
+pub struct ScrollbarDrag(SharedString);
 
 /// Something scrolled vertically that a [`scrollbar`] can show and move: a
 /// plain scrolling div's handle, or a virtual list's state.
@@ -85,7 +86,8 @@ impl ScrollState for ListState {
 
 /// A thin bar showing where `scroll` is, on the right of its list, that a
 /// click or a drag moves; none when it all fits. `on_scrolled` redraws.
-pub fn scrollbar(id: &'static str, scroll: &impl ScrollState, on_scrolled: crate::OnClick) -> Option<impl IntoElement> {
+pub fn scrollbar(id: impl Into<SharedString>, scroll: &impl ScrollState, on_scrolled: crate::OnClick) -> Option<impl IntoElement> {
+    let id = id.into();
     let (height, _) = scroll.viewport();
     let max = scroll.max();
     if max < 1. || height < 1. {
@@ -106,7 +108,7 @@ pub fn scrollbar(id: &'static str, scroll: &impl ScrollState, on_scrolled: crate
     let (pressed, dragged) = (on_scrolled.clone(), on_scrolled);
     Some(
         div()
-            .id(id)
+            .id(id.clone())
             .absolute()
             .top_0()
             .bottom_0()
@@ -118,10 +120,12 @@ pub fn scrollbar(id: &'static str, scroll: &impl ScrollState, on_scrolled: crate
                 press(e.position.y);
                 pressed(window, cx);
             })
-            .on_drag(ScrollbarDrag, |_, _, _, cx| cx.new(|_| gpui::EmptyView))
+            .on_drag(ScrollbarDrag(id.clone()), |_, _, _, cx| cx.new(|_| gpui::EmptyView))
             .on_drag_move::<ScrollbarDrag>(move |e, window, cx| {
-                drag(e.event.position.y);
-                dragged(window, cx);
+                if e.drag(cx).0 == id {
+                    drag(e.event.position.y);
+                    dragged(window, cx);
+                }
             })
             .child(
                 div()

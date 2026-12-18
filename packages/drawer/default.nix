@@ -1,7 +1,8 @@
 # The drawer: a GPUI panel on the right quarter of the screen ($mod+a).
 #
 # Its lock is control-panel's plus markdown and syntax highlighting (in
-# the ui crate, ui/), so it vendors and builds its own deps, with
+# the ui crate, ui/, which the control panel also uses, without its
+# `markdown` feature), so it vendors and builds its own deps, with
 # control-panel's patches to them.
 {
   lib,
@@ -26,10 +27,26 @@
   zenity,
   libsecret,
   claude-agent-acp,
+  codex-acp,
   sound-theme-freedesktop,
   pipewire,
+  curl,
+  callPackage,
+  runCommand,
 }:
 let
+  # A command's output reaches codex-acp in chunks that can miss some of it. The
+  # end of the command has all of it, which codex-acp leaves out; this passes it
+  # on (src/agent.rs). If an update moves the line, output is only as it was.
+  codexAcp = codex-acp.overrideAttrs (old: {
+    postFixup = (old.postFixup or "") + ''
+      substituteInPlace $out/lib/node_modules/@agentclientprotocol/codex-acp/dist/index.js \
+        --replace-warn \
+        '...end.terminal ? terminalExit(terminalId, end.exitCode) : {}' \
+        '...end.terminal ? terminalExit(terminalId, end.exitCode) : {}, terminal_output_whole: end.output'
+    '';
+  });
+
   src = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
@@ -60,7 +77,15 @@ let
     ];
   };
   # Deps (GPUI and the rest) rebuild only when Cargo.lock moves.
-  binary = craneLib.buildPackage (common // { cargoArtifacts = craneLib.buildDepsOnly common; });
+  # They start from control-panel's compiled deps: the same crates at the
+  # same versions, so only markdown, highlighting and the drawer's extras
+  # compile here; cargo rebuilds anything whose features differ.
+  binary = craneLib.buildPackage (
+    common
+    // {
+      cargoArtifacts = craneLib.buildDepsOnly (common // { cargoArtifacts = control-panel.deps; });
+    }
+  );
 
   # Claude has no terminal to type a sudo password into, so it runs
   # `sudo -A` (src/agent.rs tells it to) and sudo asks with this dialog.
@@ -95,6 +120,13 @@ let
     printf '%s\n' "$password"
   '';
 
+  # The user's documentation (docs/), with the API tables from the code itself.
+  docs = runCommand "drawer-docs" { nativeBuildInputs = [ jq ]; } ''
+    cp -r ${./docs} $out && chmod -R u+w $out
+    ${binary}/bin/drawer api | jq -Rrs '"window.API = " + tojson' > $out/api.js
+    grep -q 'drawer ctl\|new_chat' $out/api.js
+  '';
+
   desktopItem = makeDesktopItem {
     name = "drawer";
     desktopName = "Drawer";
@@ -117,6 +149,8 @@ stdenvNoCC.mkDerivation {
     makeWrapper ${binary}/bin/drawer $out/bin/drawer \
       --set SUDO_ASKPASS ${askpass} \
       --set DRAWER_SOUNDS ${sound-theme-freedesktop}/share/sounds/freedesktop/stereo \
+      --set DRAWER_DOCS ${docs} \
+      --set DRAWER_VOICE ${callPackage ./voice { }} \
       --prefix LD_LIBRARY_PATH : ${
         lib.makeLibraryPath [
           vulkan-loader
@@ -136,9 +170,11 @@ stdenvNoCC.mkDerivation {
           # clipboard it and pasted files go through.
           neovim-unwrapped
           xclip
-          # The agent: Claude Code over the Agent Client Protocol (src/agent.rs).
+          # The agents: Claude Code and Codex over the Agent Client Protocol (src/agent.rs).
           claude-agent-acp
-          pipewire # pw-play, for sound files in a chat and the notification sounds
+          codexAcp
+          pipewire # pw-play, for sound files in a chat and the notification sounds; pw-record, for the mic
+          curl # asks the voice's server, on this machine (src/voice.rs)
           zenity # the folder picker
         ]
       }

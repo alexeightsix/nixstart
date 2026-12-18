@@ -54,3 +54,20 @@ scripts/apply/apply.sh
 ```
 
 Then reboot.
+
+## Skills
+
+Instructions for coding agents (Claude Code) working on this config:
+
+- [compiling-rust](home/dev/skills/compiling-rust/SKILL.md): how to build,
+  test and apply the Rust apps (the drawer, the control panel, the shared ui
+  crate). Builds go through the Nix daemon, which is capped to six
+  cores (2-7) and 10–14 GiB of RAM (`system/nix/settings.nix`), never
+  through local cargo.
+- [drawer](packages/drawer/skill/SKILL.md): driving the drawer, the side-panel
+  Claude Code chat on `$mod+a`, with `drawer ctl`.
+
+The repo's skills live in `home/dev/skills/`. `.claude/skills/` links to
+them, so Claude finds them in the checkout. Both skills are also linked into
+`~/.claude/skills` for every session (`home/dev/agents.nix`,
+`home/desktop/wm/i3.nix`).

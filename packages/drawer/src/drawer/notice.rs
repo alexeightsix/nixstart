@@ -1,6 +1,7 @@
 //! Notifications, the drawer's own ("do not use the linux notify thingy,
 //! let's make our own... make it look nice apple style"): a banner in a
-//! small popup window at the top right of the screen, a sound, and a queue
+//! small popup window at the top middle of the screen (or where the settings
+//! put it, `BannerPosition`), a sound, and a queue
 //! of every one kept for the API (and a UI later).
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -23,6 +24,65 @@ const MARGIN: f32 = 12.;
 const SHOWN: Duration = Duration::from_secs(6);
 const SHOWN_URGENT: Duration = Duration::from_secs(20);
 
+/// Where on the screen banners show ("the toaster should be middle of screen
+/// (top)… allow me to configure POS").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BannerPosition {
+    TopLeft,
+    #[default]
+    Top,
+    TopRight,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl BannerPosition {
+    /// Every place, in the settings page's order.
+    pub const ALL: [Self; 6] = [Self::TopLeft, Self::Top, Self::TopRight, Self::BottomLeft, Self::Bottom, Self::BottomRight];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TopLeft => "Top left",
+            Self::Top => "Top",
+            Self::TopRight => "Top right",
+            Self::BottomLeft => "Bottom left",
+            Self::Bottom => "Bottom",
+            Self::BottomRight => "Bottom right",
+        }
+    }
+
+    fn bottom(self) -> bool {
+        matches!(self, Self::BottomLeft | Self::Bottom | Self::BottomRight)
+    }
+
+    /// The top left corner of the `n`th banner on screen in `area`: banners
+    /// stack away from the edge they are on.
+    fn place(self, area: Rect, n: usize) -> (f32, f32) {
+        let (left, w) = (area.x as f32, area.w as f32);
+        let x = match self {
+            Self::TopLeft | Self::BottomLeft => left + MARGIN,
+            Self::Top | Self::Bottom => left + (w - WIDTH) / 2.,
+            Self::TopRight | Self::BottomRight => left + w - WIDTH - MARGIN,
+        };
+        let step = n as f32 * (HEIGHT + MARGIN / 2.);
+        let y = if self.bottom() { (area.y + area.h) as f32 - MARGIN - HEIGHT - step } else { area.y as f32 + MARGIN + step };
+        (x, y)
+    }
+
+    /// Where a banner slides in from, as an offset of 1 at the start: its side
+    /// in a corner, above or below in the middle.
+    fn slide(self) -> (f32, f32) {
+        match self {
+            Self::TopLeft | Self::BottomLeft => (-1., 0.),
+            Self::TopRight | Self::BottomRight => (1., 0.),
+            Self::Top => (0., -1.),
+            Self::Bottom => (0., 1.),
+        }
+    }
+}
+
 /// One notification in the queue.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Notification {
@@ -31,6 +91,9 @@ pub struct Notification {
     pub body: String,
     /// It asks for the user (a permission or a question), rather than saying a turn is done.
     pub urgent: bool,
+    /// Something told (the `notify` action), not a turn's end.
+    #[serde(default)]
+    pub note: bool,
     /// Seconds since the Unix epoch.
     pub at: u64,
 }
@@ -39,16 +102,28 @@ pub struct Notification {
 pub struct Banner {
     notification: Notification,
     drawer: WeakEntity<Drawer>,
+    /// Where it slides in from (`BannerPosition::slide`).
+    from: (f32, f32),
 }
 
 impl Drawer {
     /// Chat `chat` asks for the user (`urgent`) or is done: a sound, the queue,
     /// and a banner while the drawer is hidden.
     pub(super) fn notify(&mut self, chat: usize, body: &str, urgent: bool, banner: bool, cx: &mut Context<Self>) {
-        let Some(title) = self.chat(chat).map(|c| c.title.to_string()) else { return };
         play_sound(urgent);
+        self.notice(chat, body, urgent, false, banner, cx);
+    }
+
+    /// Shows `text` as chat `chat`'s in a popup, without a sound, whether the
+    /// drawer is on screen or not.
+    pub(super) fn popup(&mut self, chat: usize, text: &str, cx: &mut Context<Self>) {
+        self.notice(chat, text, false, true, true, cx);
+    }
+
+    fn notice(&mut self, chat: usize, body: &str, urgent: bool, note: bool, banner: bool, cx: &mut Context<Self>) {
+        let Some(title) = self.chat(chat).map(|c| c.title.to_string()) else { return };
         let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let notification = Notification { chat, title, body: body.chars().take(300).collect(), urgent, at };
+        let notification = Notification { chat, title, body: body.chars().take(300).collect(), urgent, note, at };
         self.notifications.push(notification.clone());
         let over = self.notifications.len().saturating_sub(KEPT);
         self.notifications.drain(..over);
@@ -62,7 +137,8 @@ impl Drawer {
         self.banners.retain(|w| w.update(cx, |_, _, _| ()).is_ok());
         let area = i3::drawer_area().unwrap_or(self.area);
         let n = self.banners.len();
-        let (x, y) = (area.x as f32 + area.w as f32 - WIDTH - MARGIN, area.y as f32 + MARGIN + n as f32 * (HEIGHT + MARGIN / 2.));
+        let (x, y) = self.banner_position.place(area, n);
+        let from = self.banner_position.slide();
         let title = format!("drawer-notice-{}", notification.at * 1000 + n as u64);
         let stays = if notification.urgent { SHOWN_URGENT } else { SHOWN };
         let drawer = cx.weak_entity();
@@ -80,7 +156,7 @@ impl Drawer {
         };
         let opened = cx.open_window(options, |window, cx| {
             window.set_window_title(&title);
-            cx.new(|_| Banner { notification, drawer })
+            cx.new(|_| Banner { notification, drawer, from })
         });
         let Ok(handle) = opened else { return };
         let handle: AnyWindowHandle = handle.into();
@@ -141,6 +217,7 @@ impl Render for Banner {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .overflow_hidden()
                     .flex()
                     .flex_col()
                     .gap_0p5()
@@ -150,9 +227,10 @@ impl Render for Banner {
                             .items_baseline()
                             .gap_2()
                             .child(div().flex_1().min_w_0().truncate().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(SharedString::from(n.title.clone())))
-                            .child(div().flex_none().text_xs().text_color(rgb(MUTED)).child(if n.urgent { "asks" } else { "done" })),
+                            .child(div().flex_none().text_xs().text_color(rgb(MUTED)).child(if n.note { "" } else if n.urgent { "asks" } else { "done" })),
                     )
-                    .child(div().text_sm().line_clamp(2).text_color(rgb(SUBTLE)).child(SharedString::from(n.body.clone()))),
+                    // One paragraph: line_clamp clamps each hard line on its own, so a body with newlines spilled out.
+                    .child(div().overflow_hidden().text_sm().line_clamp(2).text_color(rgb(SUBTLE)).child(SharedString::from(n.body.split_whitespace().collect::<Vec<_>>().join(" ")))),
             )
             // A click opens the chat in the drawer and dismisses the banner.
             .on_click(move |_, window, cx: &mut App| {
@@ -165,10 +243,11 @@ impl Render for Banner {
                     .ok();
                 window.remove_window();
             });
+        let (dx, dy) = self.from;
         div().size_full().p(px(4.)).child(card.with_animation(
             "slide",
             Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint()),
-            |card, delta| card.opacity(delta).ml(px(40. * (1. - delta))),
+            move |card, delta| card.opacity(delta).ml(px(40. * dx * (1. - delta))).mt(px(24. * dy * (1. - delta))),
         ))
     }
 }

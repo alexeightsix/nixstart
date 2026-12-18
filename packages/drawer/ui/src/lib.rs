@@ -1,13 +1,19 @@
-//! The drawer's presentational components, its colours, and markdown and
-//! code highlighting. They take plain values and callbacks and know nothing
-//! about chats, the agent, the editor or i3; the drawer maps its state onto
-//! them.
+//! The presentational components of the drawer and the control panel, their
+//! colours, and (the `markdown` feature) markdown and code highlighting.
+//! They take plain values and callbacks and know nothing about chats, the
+//! agent or audio; each app maps its state onto them. A piece of UI that
+//! both apps draw belongs here, not in either app. The one exception that
+//! talks to the desktop is `edge`, which asks i3 where a drawer goes.
 
 mod button;
 mod composer;
+pub mod edge;
+mod form;
+#[cfg(feature = "markdown")]
 pub mod highlight;
 mod history;
 mod list;
+#[cfg(feature = "markdown")]
 pub mod markdown;
 mod menu;
 mod message;
@@ -20,13 +26,15 @@ mod text_field;
 pub mod theme;
 mod tool;
 
-pub use button::{chip, file_chip, icon_button, icon_chip, icon_toggle, menu_chip, meter, pill, segmented, thumbnail};
+pub use button::{chip, chip_glyph, file_chip, icon_button, icon_chip, icon_toggle, menu_chip, meter, pill, segmented, thumbnail};
 pub use composer::Composer;
 pub use history::HistoryRow;
 pub use list::{ScrollState, empty_state, scroll_list, scrollbar};
+pub use form::{Tooltip, badge, button, card, heading, icon, row, setting_row, sub_row, switch};
+#[cfg(feature = "markdown")]
 pub use markdown::markdown;
-pub use menu::{context_menu, menu, toast};
-pub use message::{OnPoint, PlanStatus, agent_text, audio_chip, copyable, error_text, plan, thinking, thought, user_bubble};
+pub use menu::{MenuItem, context_menu, menu, toast};
+pub use message::{ItemStatus, ListItem, OnPoint, agent_text, audio_chip, copyable, error_text, list_header, list_items, thinking, thought, user_bubble};
 pub use question::{QuestionCard, QuestionField};
 pub use resize_handle::{ResizeHandle, Resizing};
 pub use selectable::{OnIndex, OnLink, SelectableText};

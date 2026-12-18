@@ -7,7 +7,8 @@
 
 use std::{
     path::PathBuf,
-    process::Command,
+    io::{BufRead as _, Write as _},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -15,24 +16,15 @@ use std::borrow::Cow;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Application, AssetSource, Bounds, ClickEvent,
-    Context, FocusHandle, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit,
-    Pixels, ScrollHandle, SharedString, StyledImage, TitlebarOptions, Transformation, Window,
-    WindowBounds, WindowOptions, div, img, percentage, point, prelude::*, px, relative, rgb, size, svg,
+    Context, FocusHandle, FontWeight, KeyDownEvent, ObjectFit, Pixels, ScrollHandle, SharedString, StyledImage,
+    TitlebarOptions, Transformation, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div,
+    img, percentage, point, prelude::*, px, relative, rgb, size,
 };
 
-// Rosé Pine, like the rest of the desktop.
-const BASE: u32 = 0x191724;
-const SURFACE: u32 = 0x1f1d2e;
-const OVERLAY: u32 = 0x26233a;
-const HIGHLIGHT: u32 = 0x403d52;
-const TEXT: u32 = 0xe0def4;
-const SUBTLE: u32 = 0x908caa;
-const MUTED: u32 = 0x6e6a86;
-const PINE: u32 = 0x31748f;
-const FOAM: u32 = 0x9ccfd8;
-const GOLD: u32 = 0xf6c177;
-const LOVE: u32 = 0xeb6f92;
-const IRIS: u32 = 0xc4a7e7;
+// Rosé Pine, like the rest of the desktop, and the drawer's components:
+// both apps draw with the shared ui crate (packages/drawer/ui).
+use ui::theme::*;
+use ui::{Tooltip, badge, button, card, heading, icon, row, sub_row, switch};
 
 const SCRIPT: &str = include_str!("../panel.zsh");
 
@@ -137,8 +129,12 @@ struct Status {
     /// What is playing, as WirePlumber describes it.
     output_name: String,
     muted: bool,
-    /// None when there is no mic (always, outside meeting mode).
+    /// None when there is no mic.
     mic_muted: Option<bool>,
+    /// The mic in use, as it reads in a sentence ("the laptop mic").
+    mic_name: String,
+    /// Whether the laptop's own mic is the one in use; None when there is none.
+    laptop_mic: Option<bool>,
     /// The laptop speakers' volume in percent.
     laptop_volume: Option<u8>,
     /// None: no dock setup, so no Video section. Some(""): docked setup but
@@ -183,6 +179,8 @@ impl Status {
                 "output_name" => s.output_name = v.to_string(),
                 "muted" => s.muted = v == "yes",
                 "mic" => s.mic_muted = if v == "none" { None } else { Some(v == "muted") },
+                "mic_name" => s.mic_name = v.to_string(),
+                "laptop_mic" => s.laptop_mic = if v == "none" { None } else { Some(v == "on") },
                 "laptop_volume" => s.laptop_volume = v.parse().ok(),
                 "external" => s.external = Some(if v == "none" { "" } else { v }.to_string()),
                 "screen" => s.screen_off = v == "off",
@@ -295,17 +293,22 @@ fn device_json(d: &Device, kind: &str, playing: bool) -> String {
 
 /// `control-panel --json`: the whole state, for other programs.
 fn print_json() {
+    println!("{}", state_json());
+}
+
+fn state_json() -> String {
     let s = status();
     let opt_str = |v: &Option<String>| v.as_deref().map(js).unwrap_or_else(|| "null".into());
-    println!(
-        r#"{{"output":{{"device":{},"name":{},"muted":{}}},"mic":{},"meeting":{},"headphones":{},"speaker":{},"laptop":{{"playing":{},"volume":{}}},"screen":{{"external":{},"laptop_on":{}}},"wallpaper":{},"system":{{"generation":{},"previous":{},"disk_encryption":{},"uptime_seconds":{}}},"battery":{{"health":{},"cycles":{}}}}}"#,
+    format!(
+        r#"{{"output":{{"device":{},"name":{},"muted":{}}},"mic":{},"laptop_mic":{},"meeting":{},"headphones":{},"speaker":{},"laptop":{{"playing":{},"volume":{}}},"screen":{{"external":{},"laptop_on":{}}},"wallpaper":{},"system":{{"generation":{},"previous":{},"disk_encryption":{},"uptime_seconds":{}}},"battery":{{"health":{},"cycles":{}}}}}"#,
         js(&s.output),
         js(&s.output_name),
         s.muted,
         match s.mic_muted {
             None => "null".to_string(),
-            Some(m) => format!(r#"{{"muted":{m}}}"#),
+            Some(m) => format!(r#"{{"muted":{m},"name":{}}}"#, js(&s.mic_name)),
         },
+        jopt(s.laptop_mic),
         s.meeting,
         device_json(&s.headphones, "headphones", s.output == "headphones"),
         device_json(&s.speaker, "speaker", s.output == "speaker"),
@@ -320,7 +323,7 @@ fn print_json() {
         jopt(s.uptime),
         jopt(s.battery_health),
         jopt(s.battery_cycles),
-    );
+    )
 }
 
 /// `control-panel --bar`: one i3status-rust custom block, what is playing.
@@ -356,19 +359,650 @@ fn panel_window_exists() -> bool {
         .unwrap_or(false)
 }
 
-/// `control-panel --open`: the panel's workspace with the panel focused,
-/// started first if it is not running.
+/// One i3 command, or several joined by `;` or `,`.
+fn i3(cmd: &str) {
+    let _ = Command::new("i3-msg").args(["-q", cmd]).stdout(Stdio::null()).status();
+}
+
+/// Whether a shell pipeline (jq -e and the like) succeeds.
+fn sh_ok(script: &str) -> bool {
+    Command::new("sh").args(["-c", script]).status().is_ok_and(|s| s.success())
+}
+
+/// The panel's two modes. Drawer mode, the default: a strip against the
+/// right edge floating over every workspace, shown and hidden with $mod+s,
+/// as the agent drawer is with $mod+a (packages/drawer). Full screen mode:
+/// it lives on its own workspace ($mod+0 unless changed), full screen.
+fn fullscreen_mode() -> bool {
+    setting("fullscreen-mode")
+}
+
+/// The drawer's width, in percent of the workspace: the agent drawer's
+/// opening width (packages/drawer, OPEN_PERCENT).
+const DRAWER_PERCENT: f32 = 50.;
+// The drawer's look is the agent drawer's, from ui: glass (Base, a little
+// see-through, over picom's blur: home/desktop/wm/picom.nix), a hairline at
+// its left edge, and a slide in from the right each time it is shown.
+
+/// The drawer's strip, (x, y, width, height): where the agent drawer goes
+/// (ui::edge), DRAWER_PERCENT wide.
+fn drawer_rect() -> (i32, i32, i32, i32) {
+    let area = ui::edge::drawer_area().unwrap_or(ui::edge::Rect { x: 0, y: 0, w: 1920, h: 1080 });
+    let r = ui::edge::strip(area, DRAWER_PERCENT);
+    (r.x, r.y, r.w, r.h)
+}
+
+/// Whether the panel's window is in i3's scratchpad, which is where the
+/// drawer goes when hidden: GPUI ends the app when its last window closes,
+/// so hiding never closes it.
+fn in_scratchpad() -> bool {
+    sh_ok(
+        r#"i3-msg -t get_tree | jq -e 'any(.. | objects | select(.name? == "__i3_scratch") | .. | objects | select(.window_properties?.class? == "control-panel"); true)' >/dev/null"#,
+    )
+}
+
+/// Set while the panel has the agent drawer put away; it holds the agent
+/// drawer's `push`, to bring it back as it was. Runtime dir: a reboot
+/// forgets it.
+fn agent_flag() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("control-panel-agent-drawer")
+}
+
+/// Show the drawer: out of the scratchpad, on every workspace, in its strip,
+/// focused. The agent drawer sits on the same edge, so it is put away while
+/// the panel is out, and comes back when the panel goes.
+fn show_drawer() {
+    let agent = Command::new("sh")
+        .args(["-c", "drawer ctl state 2>/dev/null | jq -r 'select(.visible) | .push'"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    if !agent.is_empty() {
+        let _ = std::fs::write(agent_flag(), &agent);
+        let _ = Command::new("drawer").args(["ctl", "hide"]).stdout(Stdio::null()).status();
+    }
+    let (x, y, w, h) = drawer_rect();
+    let out = if in_scratchpad() { "scratchpad show, " } else { "" };
+    i3(&format!(
+        r#"[class="^control-panel$"] {out}fullscreen disable, floating enable, sticky enable, border pixel 0, resize set {w} px {h} px, move position {x} px {y} px, focus"#
+    ));
+}
+
+/// Hide the drawer, and bring back the agent drawer if the panel put it away.
+fn hide_drawer() {
+    i3(r#"[class="^control-panel$"] move scratchpad"#);
+    give_back_agent_drawer();
+}
+
+fn give_back_agent_drawer() {
+    let flag = agent_flag();
+    if let Ok(push) = std::fs::read_to_string(&flag) {
+        let _ = std::fs::remove_file(&flag);
+        let _ = Command::new("drawer").args(["ctl", "show", "--push", push.trim()]).stdout(Stdio::null()).status();
+    }
+}
+
+/// Start the panel through i3, so it is i3's child and not this process's.
+fn start() {
+    i3("exec --no-startup-id control-panel");
+}
+
+/// `control-panel --open`: the panel shown, started first if it is not
+/// running. In full screen mode, its workspace with the panel focused.
 fn open() {
-    let i3 = |cmd: &str| {
-        let _ = Command::new("i3-msg").args(["-q", cmd]).status();
-    };
     let running = panel_window_exists();
+    if !fullscreen_mode() {
+        return if running { show_drawer() } else { start() };
+    }
     i3(&format!("workspace number {}", workspace_number()));
     if running {
         i3(r#"[class="^control-panel$"] focus"#);
     } else {
-        // Through i3, so the panel is i3's child and not this process's.
-        i3("exec --no-startup-id control-panel");
+        start();
+    }
+}
+
+/// `control-panel --toggle` ($mod+s): in drawer mode, hide if shown, show if
+/// hidden; in full screen mode, the same as `--open`.
+fn toggle() {
+    if fullscreen_mode() || !panel_window_exists() {
+        open()
+    } else if in_scratchpad() {
+        show_drawer()
+    } else {
+        hide_drawer()
+    }
+}
+
+/// `control-panel --make-way`, run by $mod+a before the agent drawer: hide
+/// the drawer without bringing the agent drawer back, since it is about to
+/// come back by itself.
+fn make_way() {
+    if !fullscreen_mode() && panel_window_exists() && !in_scratchpad() {
+        let _ = std::fs::remove_file(agent_flag());
+        i3(r#"[class="^control-panel$"] move scratchpad"#);
+    }
+}
+
+/// The panel's API: every control in the window, as a table. The CLI
+/// (`control-panel ctl`), its help and the MCP server (`control-panel mcp`)
+/// are all generated from it, so adding a row here adds it everywhere. Each
+/// row runs what its button runs; an open panel shows the change within 2
+/// seconds, its status poll.
+struct Api {
+    name: &'static str,
+    /// Its entries' icon in the launcher (Vicinae, $mod+d), or None to leave
+    /// it out there: one entry per choice, so only rows that make sense as
+    /// one-shot actions.
+    launcher: Option<&'static str>,
+    /// Asks before running, in the launcher.
+    confirm: bool,
+    help: &'static str,
+    args: &'static [Arg],
+    /// Gets the arguments in `args` order, checked: a flag as "1" or "0", an
+    /// optional choice left out as its first choice.
+    run: fn(&[String]) -> Result<String, String>,
+}
+
+enum Arg {
+    /// One of these words.
+    Choice(&'static str, &'static [&'static str]),
+    /// One of these words, or left out for the first.
+    Optional(&'static str, &'static [&'static str]),
+    /// A whole number, min to max.
+    Int(&'static str, u64, u64),
+    Text(&'static str),
+    /// `--name` on the command line, a boolean over MCP.
+    Flag(&'static str),
+}
+
+const ON_OFF: &[&str] = &["on", "off"];
+const OUTPUTS: &[&str] = &["headphones", "speaker", "laptop"];
+const BLUETOOTH: &[&str] = &["headphones", "speaker"];
+
+/// A panel.zsh command, its last line as the answer.
+fn sh(cmd: String) -> Result<String, String> {
+    match shell(&cmd) {
+        (true, line) => Ok(line),
+        (false, line) => Err(line),
+    }
+}
+
+/// A bluetooth device: its MAC's variable in panel.zsh, its name, and the
+/// function that connects it.
+fn bt(device: &str) -> (&'static str, &'static str, &'static str) {
+    match device {
+        "headphones" => ("$_AUDIO_HEADPHONES", "Blue Matrix", "bt"),
+        _ => ("$_AUDIO_SPEAKER", "JBL", "jbl"),
+    }
+}
+
+static API: &[Api] = &[
+    Api {
+        name: "state",
+        launcher: None,
+        confirm: false,
+        help: "Everything the panel shows, as JSON (the same as --json)",
+        args: &[],
+        run: |_| Ok(state_json()),
+    },
+    Api {
+        name: "output",
+        launcher: Some("🎧"),
+        confirm: false,
+        help: "Connect a device and make it the only output",
+        args: &[Arg::Choice("device", OUTPUTS)],
+        run: |a| match a[0].as_str() {
+            "laptop" => sh("sp".into()),
+            d => {
+                let (mac, _, connect) = bt(d);
+                sh(format!("_audio_only {mac} {connect}"))
+            }
+        },
+    },
+    Api {
+        name: "disconnect",
+        launcher: Some("🔌"),
+        confirm: false,
+        help: "Turn a bluetooth device off",
+        args: &[Arg::Choice("device", BLUETOOTH)],
+        run: |a| {
+            let (mac, name, _) = bt(&a[0]);
+            sh(format!("_audio_bt_off {mac} \"{name}\""))
+        },
+    },
+    Api {
+        name: "meeting",
+        launcher: Some("📞"),
+        confirm: false,
+        help: "Headphones in meeting mode, with their mic on",
+        args: &[Arg::Choice("state", ON_OFF)],
+        run: |a| sh(format!("_audio_only $_AUDIO_HEADPHONES meet {}", a[0])),
+    },
+    Api {
+        name: "laptop-mic",
+        launcher: Some("🎙"),
+        confirm: false,
+        help: "The laptop's own mic: on makes it the mic in use, off mutes it",
+        args: &[Arg::Choice("state", ON_OFF)],
+        run: |a| sh(format!("_audio_laptop_mic {}", a[0])),
+    },
+    Api {
+        name: "volume",
+        launcher: Some("🔊"),
+        confirm: false,
+        help: "An output's volume, in percent",
+        args: &[Arg::Choice("device", OUTPUTS), Arg::Int("percent", 0, 100)],
+        run: |a| sh(format!("_audio_set_volume {} {}", a[0], a[1])),
+    },
+    Api {
+        name: "mute",
+        launcher: Some("🔇"),
+        confirm: false,
+        help: "Mute or unmute the current output (sound) or mic",
+        args: &[Arg::Choice("what", &["sound", "mic"]), Arg::Choice("state", ON_OFF)],
+        run: |a| sh(format!("_audio_mute {} {}", a[0], a[1])),
+    },
+    Api {
+        name: "screen",
+        launcher: Some("💻"),
+        confirm: false,
+        help: "The laptop screen; off only with an external monitor",
+        args: &[Arg::Choice("state", ON_OFF)],
+        run: |a| sh(format!("_video_screen {}", a[0])),
+    },
+    Api {
+        name: "sticky",
+        launcher: None,
+        confirm: false,
+        help: "Pin an i3 window (its con_id) to the laptop screen, or 0 to let it go",
+        args: &[Arg::Int("window", 0, u64::MAX)],
+        run: |a| match a[0].as_str() {
+            "0" => sh("_sticky_clear".into()),
+            id => sh(format!("_sticky_set {id}")),
+        },
+    },
+    Api {
+        name: "wallpaper",
+        launcher: None,
+        confirm: false,
+        help: "Set the wallpaper by file name, as in state's \"wallpaper\"",
+        args: &[Arg::Text("file")],
+        run: |a| sh(format!("_wallpaper_set {}", shell_quote(&a[0]))),
+    },
+    Api {
+        name: "rebuild",
+        launcher: Some("🛠️"),
+        confirm: true,
+        help: "Rebuild NixOS from the checkout; asks for the password in a window",
+        args: &[
+            Arg::Optional("apply", &["switch", "test", "boot"]),
+            Arg::Flag("update"),
+            Arg::Flag("clean"),
+        ],
+        run: |a| sh(format!("_system_rebuild {} {} {}", a[0], a[1], a[2])),
+    },
+    Api {
+        name: "rollback",
+        launcher: Some("⏪"),
+        confirm: true,
+        help: "Back to the previous NixOS generation; asks for the password in a window",
+        args: &[],
+        run: |_| sh("_system_rollback".into()),
+    },
+    Api {
+        name: "disk-encryption",
+        launcher: Some("🔐"),
+        confirm: true,
+        help: "Disk encryption at boot (off is easy boot); asks for the password in a window",
+        args: &[Arg::Choice("state", ON_OFF)],
+        run: |a| sh(format!("_easy_boot {}", if a[0] == "on" { "off" } else { "on" })),
+    },
+    Api {
+        name: "mode",
+        launcher: Some("🪟"),
+        confirm: false,
+        help: "The panel as a drawer on $mod+s, or full screen on its own workspace",
+        args: &[Arg::Choice("mode", &["drawer", "fullscreen"])],
+        run: |a| {
+            set_mode(a[0] == "fullscreen");
+            Ok(format!("Mode: {}", a[0]))
+        },
+    },
+    Api {
+        name: "workspace",
+        launcher: Some("🗂️"),
+        confirm: false,
+        help: "The workspace full screen mode lives on, as its $mod key (0 is workspace 10)",
+        args: &[Arg::Int("key", 0, 9)],
+        run: |a| {
+            set_workspace_key(a[0].parse().unwrap_or(0));
+            if fullscreen_mode() && panel_window_exists() {
+                move_to_workspace();
+            }
+            Ok(format!("Lives on $mod+{}", a[0]))
+        },
+    },
+    Api {
+        name: "at-login",
+        launcher: Some("🔑"),
+        confirm: false,
+        help: "Whether the panel starts when you log in",
+        args: &[Arg::Choice("state", ON_OFF)],
+        run: |a| {
+            set_setting("no-login", a[0] == "off");
+            Ok(format!("Open at login: {}", a[0]))
+        },
+    },
+    Api {
+        name: "esc-closes",
+        launcher: Some("⎋"),
+        confirm: false,
+        help: "Whether Esc closes the drawer, as $mod+s does",
+        args: &[Arg::Choice("state", ON_OFF)],
+        run: |a| {
+            set_setting("no-esc-close", a[0] == "off");
+            Ok(format!("Esc closes the drawer: {}", a[0]))
+        },
+    },
+    Api {
+        name: "window",
+        launcher: Some("🎛️"),
+        confirm: false,
+        help: "Show, hide or toggle the panel window",
+        args: &[Arg::Choice("action", &["show", "hide", "toggle"])],
+        run: |a| {
+            match a[0].as_str() {
+                "show" => open(),
+                "toggle" => toggle(),
+                _ if !fullscreen_mode() && panel_window_exists() && !in_scratchpad() => hide_drawer(),
+                _ => {}
+            }
+            Ok(format!("Window: {}", a[0]))
+        },
+    },
+];
+
+impl Arg {
+    fn name(&self) -> &'static str {
+        match self {
+            Arg::Choice(n, _) | Arg::Optional(n, _) | Arg::Int(n, ..) | Arg::Text(n) | Arg::Flag(n) => n,
+        }
+    }
+
+    /// A value from either side, checked; None for an optional one left out.
+    fn check(&self, v: Option<&str>) -> Result<String, String> {
+        let name = self.name();
+        match (self, v) {
+            (Arg::Optional(_, c), None) => Ok(c[0].to_string()),
+            (Arg::Flag(_), v) => Ok(if v == Some("true") { "1" } else { "0" }.into()),
+            (_, None) => Err(format!("{name} is missing")),
+            (Arg::Choice(_, c) | Arg::Optional(_, c), Some(v)) if c.contains(&v) => Ok(v.into()),
+            (Arg::Choice(_, c) | Arg::Optional(_, c), Some(v)) => Err(format!("{name}: {v}? one of {}", c.join(", "))),
+            (Arg::Int(_, lo, hi), Some(v)) => match v.parse::<u64>() {
+                Ok(n) if (*lo..=*hi).contains(&n) => Ok(n.to_string()),
+                _ => Err(format!("{name}: a whole number from {lo} to {hi}")),
+            },
+            (Arg::Text(_), Some(v)) => Ok(v.into()),
+        }
+    }
+
+    fn usage(&self) -> String {
+        match self {
+            Arg::Choice(_, c) => c.join("|"),
+            Arg::Optional(_, c) => format!("[{}]", c.join("|")),
+            Arg::Int(n, lo, hi) if *hi == u64::MAX => format!("{}({lo}+)", n.to_uppercase()),
+            Arg::Int(_, lo, hi) => format!("{lo}-{hi}"),
+            Arg::Text(n) => n.to_uppercase(),
+            Arg::Flag(n) => format!("[--{n}]"),
+        }
+    }
+
+    fn schema(&self) -> serde_json::Value {
+        use serde_json::json;
+        match self {
+            Arg::Choice(_, c) => json!({ "type": "string", "enum": c }),
+            Arg::Optional(_, c) => json!({ "type": "string", "enum": c, "default": c[0] }),
+            Arg::Int(_, lo, hi) if *hi == u64::MAX => json!({ "type": "integer", "minimum": lo }),
+            Arg::Int(_, lo, hi) => json!({ "type": "integer", "minimum": lo, "maximum": hi }),
+            Arg::Text(_) => json!({ "type": "string" }),
+            Arg::Flag(_) => json!({ "type": "boolean", "default": false }),
+        }
+    }
+}
+
+impl Api {
+    /// Command-line words after the command's name: the words in order, and
+    /// `--flag` anywhere.
+    fn parse_cli(&self, words: &[String]) -> Result<Vec<String>, String> {
+        let (flags, mut words): (Vec<_>, Vec<_>) = words.iter().map(String::as_str).partition(|w| w.starts_with("--"));
+        words.reverse();
+        let out = self
+            .args
+            .iter()
+            .map(|arg| match arg {
+                Arg::Flag(n) => arg.check(flags.contains(&format!("--{n}").as_str()).then_some("true")),
+                Arg::Optional(_, c) if words.last().is_none_or(|w| !c.contains(w)) => arg.check(None),
+                _ => arg.check(words.pop()),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let known = |f: &&str| self.args.iter().any(|a| matches!(a, Arg::Flag(n) if f[2..] == **n));
+        match (words.last(), flags.iter().find(|f| !known(f))) {
+            (Some(w), _) | (_, Some(w)) => Err(format!("{w}? usage: {}", self.usage())),
+            _ => Ok(out),
+        }
+    }
+
+    /// An MCP tool call's arguments object.
+    fn parse_json(&self, args: &serde_json::Value) -> Result<Vec<String>, String> {
+        self.args
+            .iter()
+            .map(|arg| {
+                let v = args.get(arg.name()).filter(|v| !v.is_null());
+                let text = v.map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()));
+                arg.check(text.as_deref())
+            })
+            .collect()
+    }
+
+    fn usage(&self) -> String {
+        std::iter::once(self.name.to_string()).chain(self.args.iter().map(Arg::usage)).collect::<Vec<_>>().join(" ")
+    }
+
+    fn tool(&self) -> serde_json::Value {
+        let props: serde_json::Map<_, _> = self.args.iter().map(|a| (a.name().to_string(), a.schema())).collect();
+        let required: Vec<_> =
+            self.args.iter().filter(|a| matches!(a, Arg::Choice(..) | Arg::Int(..) | Arg::Text(_))).map(Arg::name).collect();
+        serde_json::json!({
+            "name": self.name,
+            "description": self.help,
+            "inputSchema": { "type": "object", "properties": props, "required": required },
+        })
+    }
+}
+
+fn ctl_help() -> String {
+    let rows: Vec<_> = API.iter().map(|a| (a.usage(), a.help)).collect();
+    let width = rows.iter().map(|(u, _)| u.len()).max().unwrap_or(0);
+    let mut out = String::from(
+        "control-panel ctl COMMAND — every control in the panel, for scripts and agents.\n\
+         The same commands are MCP tools: control-panel mcp.\n\n",
+    );
+    for (usage, help) in rows {
+        out += &format!("  {usage:width$}  {help}\n");
+    }
+    out
+}
+
+/// `control-panel ctl …`. Returns the exit code.
+fn ctl(words: &[String]) -> i32 {
+    let Some((name, rest)) = words.split_first() else {
+        eprint!("{}", ctl_help());
+        return 2;
+    };
+    if matches!(name.as_str(), "help" | "--help" | "-h") {
+        print!("{}", ctl_help());
+        return 0;
+    }
+    let Some(api) = API.iter().find(|a| a.name == name) else {
+        eprint!("{name}?\n\n{}", ctl_help());
+        return 2;
+    };
+    match api.parse_cli(rest).map(|a| (api.run)(&a)) {
+        Err(e) => {
+            eprintln!("{e}");
+            2
+        }
+        Ok(Err(e)) => {
+            eprintln!("{e}");
+            1
+        }
+        Ok(Ok(out)) => {
+            println!("{out}");
+            0
+        }
+    }
+}
+
+/// The launcher's entries for an API row: one per combination of its
+/// choices, with any number or text asked for as a Vicinae argument. Each is
+/// (the words after `ctl`, the arguments to ask for). Flags stay off.
+fn launcher_entries(api: &Api) -> Vec<(Vec<&'static str>, Vec<&'static Arg>)> {
+    let mut combos: Vec<Vec<&'static str>> = vec![vec![]];
+    let mut asked = vec![];
+    for arg in api.args {
+        match arg {
+            Arg::Choice(_, c) | Arg::Optional(_, c) => {
+                combos = combos.iter().flat_map(|w| c.iter().map(move |x| [w.clone(), vec![*x]].concat())).collect()
+            }
+            Arg::Int(..) | Arg::Text(_) => asked.push(arg),
+            Arg::Flag(_) => {}
+        }
+    }
+    combos.into_iter().map(|words| (words, asked.clone())).collect()
+}
+
+/// `control-panel --vicinae-scripts DIR EXE`: the API as Vicinae script
+/// commands, so every launcher row is found on $mod+d. Run at every rebuild
+/// (home.nix); replaces the ones it wrote before. Returns how many.
+fn vicinae_scripts(dir: &std::path::Path, exe: &str) -> std::io::Result<usize> {
+    std::fs::create_dir_all(dir)?;
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("control-panel-") && name.ends_with(".sh") {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    let mut count = 0;
+    for api in API {
+        let Some(icon) = api.launcher else { continue };
+        let pretty = {
+            let n = api.name.replace('-', " ");
+            n[..1].to_uppercase() + &n[1..]
+        };
+        for (words, asked) in launcher_entries(api) {
+            let title = if words.is_empty() { pretty.clone() } else { format!("{pretty}: {}", words.join(" ")) };
+            let keywords: Vec<&str> = ["control panel", "settings", api.name].into_iter().chain(words.iter().copied()).collect();
+            let mut script = format!(
+                "#!/bin/sh\n\
+                 # Generated by `control-panel --vicinae-scripts` (home.nix) from its API table. Edits are overwritten.\n\
+                 # @vicinae.schemaVersion 1\n\
+                 # @vicinae.title {title}\n\
+                 # @vicinae.description {}\n\
+                 # @vicinae.packageName Control Panel\n\
+                 # @vicinae.mode silent\n\
+                 # @vicinae.icon {icon}\n\
+                 # @vicinae.keywords {}\n",
+                api.help,
+                serde_json::json!(keywords),
+            );
+            if api.confirm {
+                script += "# @vicinae.needsConfirmation true\n";
+            }
+            for (i, arg) in asked.iter().enumerate() {
+                let placeholder = match arg {
+                    Arg::Int(n, lo, hi) => format!("{n} ({lo}-{hi})"),
+                    a => a.name().to_string(),
+                };
+                script += &format!("# @vicinae.argument{} {}\n", i + 1, serde_json::json!({ "type": "text", "placeholder": placeholder }));
+            }
+            let passed: String = (1..=asked.len()).map(|i| format!(" \"${i}\"")).collect();
+            script += &format!(
+                "# @vicinae.exec [\"/bin/sh\"]\n\nexec {} ctl {}{passed}\n",
+                shell_quote(exe),
+                std::iter::once(api.name).chain(words.iter().copied()).collect::<Vec<_>>().join(" "),
+            );
+            let file = dir.join(format!("control-panel-{}.sh", std::iter::once(api.name).chain(words).collect::<Vec<_>>().join("-")));
+            std::fs::write(&file, script)?;
+            let mut perms = std::fs::metadata(&file)?.permissions();
+            std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o755);
+            std::fs::set_permissions(&file, perms)?;
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+/// `control-panel mcp`: the API as an MCP server on stdio, one JSON-RPC
+/// message a line. Add it to Claude Code once:
+///   claude mcp add --scope user control-panel -- control-panel mcp
+fn mcp() {
+    use serde_json::{Value, json};
+    let mut stdout = std::io::stdout();
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+        // Notifications have no id and want no answer.
+        let Some(id) = msg.get("id").cloned() else { continue };
+        let params = msg.get("params").cloned().unwrap_or(Value::Null);
+        let reply = match msg["method"].as_str().unwrap_or("") {
+            "initialize" => Ok(json!({
+                "protocolVersion": params.get("protocolVersion").cloned().unwrap_or(json!("2025-06-18")),
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "control-panel", "version": env!("CARGO_PKG_VERSION") },
+                "instructions": "The desktop's control panel: audio outputs and volume, mute, meeting mode, the laptop screen, wallpaper, NixOS rebuild and rollback, disk encryption, and the panel window itself. Call state first to see what is on.",
+            })),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({ "tools": API.iter().map(Api::tool).collect::<Vec<_>>() })),
+            "tools/call" => {
+                let name = params["name"].as_str().unwrap_or("");
+                match API.iter().find(|a| a.name == name) {
+                    None => Err((-32602, format!("no tool {name}"))),
+                    Some(api) => {
+                        let result = api.parse_json(&params["arguments"]).and_then(|a| (api.run)(&a));
+                        let (text, is_error) = match result {
+                            Ok(t) => (t, false),
+                            Err(e) => (e, true),
+                        };
+                        Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+                    }
+                }
+            }
+            m => Err((-32601, format!("no method {m}"))),
+        };
+        let out = match reply {
+            Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+            Err((code, message)) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }),
+        };
+        let _ = writeln!(stdout, "{out}");
+        let _ = stdout.flush();
+    }
+}
+
+/// Switch mode from the Settings section, without restarting.
+fn set_mode(fullscreen: bool) {
+    set_setting("fullscreen-mode", fullscreen);
+    if fullscreen {
+        i3(r#"[class="^control-panel$"] sticky disable, floating disable"#);
+        move_to_workspace();
+        set_fullscreen(true);
+        open();
+        give_back_agent_drawer();
+    } else {
+        show_drawer();
     }
 }
 
@@ -416,8 +1050,9 @@ fn one_output(s: &Status) -> Option<(&'static str, &'static str)> {
 /// existing means the setting is set. Kept outside Nix so changing one needs
 /// no rebuild.
 ///   sidebar-collapsed   the sidebar as icons
-///   fullscreen          start full screen
+///   fullscreen-mode     full screen mode rather than drawer mode
 ///   no-login            do not open at login (`--login`)
+///   no-esc-close        Esc does not close the drawer
 ///   workspace           which workspace it lives on, 0-9 ($mod+N)
 fn state_file(name: &str) -> Option<PathBuf> {
     let state = std::env::var_os("XDG_STATE_HOME")
@@ -484,23 +1119,6 @@ fn set_fullscreen(on: bool) {
 }
 
 /// A tooltip: one line of text, for the collapsed sidebar's icons.
-struct Tip(SharedString);
-
-impl Render for Tip {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .bg(rgb(OVERLAY))
-            .border_1()
-            .border_color(rgb(HIGHLIGHT))
-            .text_xs()
-            .text_color(rgb(TEXT))
-            .child(self.0.clone())
-    }
-}
-
 /// The wallpapers to pick from: (filename, thumbnail), from the thumbnails the
 /// package builds (PANEL_WALLPAPER_THUMBS), in wallpaper-N order.
 fn wallpapers() -> Vec<(String, PathBuf)> {
@@ -550,11 +1168,12 @@ struct Panel {
     /// The control the running command is changing, and the value it is
     /// changing it to, shown at once rather than when the command finishes.
     pending: Option<(&'static str, bool)>,
-    /// A scroll bar drag in progress: where the pointer and the offset were
-    /// when it started.
-    drag: Option<(Pixels, Pixels)>,
     /// The sidebar as a strip of icons. Remembered across restarts.
     collapsed: bool,
+    /// Drawer mode: bumped each time the drawer comes back from hiding, so
+    /// it slides in again; and whether it is hidden now.
+    shown: usize,
+    hidden: bool,
     /// When the panel last switched outputs on its own (see `one_output`), so
     /// a switch that keeps failing is not retried every poll.
     last_enforced: Option<Instant>,
@@ -610,8 +1229,9 @@ impl Panel {
             busy: None,
             busy_since: None,
             pending: None,
-            drag: None,
             collapsed: setting("sidebar-collapsed"),
+            shown: 0,
+            hidden: false,
             last_enforced: None,
             message: "".into(),
             failed: false,
@@ -684,6 +1304,10 @@ impl Panel {
         let shift = k.modifiers.shift;
         let g_pending = self.last_g.take().is_some_and(|t| t.elapsed() < Duration::from_millis(800));
         match k.key.as_str() {
+            // Off the UI thread: hiding asks i3 and may bring the agent drawer back.
+            "escape" if !fullscreen_mode() && !setting("no-esc-close") => {
+                cx.background_executor().spawn(async { hide_drawer() }).detach()
+            }
             "down" | "j" if !ctrl => self.scroll_by(step, cx),
             "up" | "k" if !ctrl => self.scroll_by(-step, cx),
             "pagedown" | "space" => self.scroll_by(page, cx),
@@ -709,19 +1333,6 @@ impl Panel {
     fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.collapsed = !self.collapsed;
         set_setting("sidebar-collapsed", self.collapsed);
-        cx.notify();
-    }
-
-    /// Set the scroll position from a pointer y over the scroll bar's track.
-    fn scroll_to_track(&mut self, y: Pixels, cx: &mut Context<Self>) {
-        let bounds = self.scroll.bounds();
-        let max = self.scroll.max_offset().height;
-        if bounds.size.height <= px(0.) || max <= px(0.) {
-            return;
-        }
-        let fraction = ((y - bounds.top()) / bounds.size.height).clamp(0., 1.);
-        self.scroll_gen += 1;
-        self.scroll.set_offset(point(px(0.), -(max * fraction)));
         cx.notify();
     }
 
@@ -753,92 +1364,6 @@ impl Panel {
         })
         .detach();
     }
-}
-
-/// An iOS-proportioned switch.
-fn switch(id: &'static str, on: bool, enabled: bool) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .w(px(42.))
-        .h(px(26.))
-        .p(px(2.))
-        .rounded_full()
-        .bg(rgb(if on { FOAM } else { HIGHLIGHT }))
-        .when(on, |d| d.justify_end())
-        .when(enabled, |d| d.cursor_pointer())
-        .when(!enabled, |d| d.opacity(0.4))
-        .child(div().size(px(22.)).rounded_full().bg(rgb(TEXT)).shadow_sm())
-}
-
-/// A tinted capsule button.
-fn button(id: &'static str, label: &'static str, enabled: bool) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .px(px(14.))
-        .py(px(5.))
-        .rounded_full()
-        .text_sm()
-        .font_weight(FontWeight::SEMIBOLD)
-        .bg(rgb(OVERLAY))
-        .text_color(rgb(if enabled { FOAM } else { MUTED }))
-        .when(enabled, |d| d.cursor_pointer().hover(|d| d.bg(rgb(HIGHLIGHT))))
-        .when(!enabled, |d| d.opacity(0.6))
-        .child(label)
-}
-
-fn icon(path: &'static str, size: f32, color: u32) -> gpui::Svg {
-    svg().path(path).size(px(size)).flex_none().text_color(rgb(color))
-}
-
-/// The round icon at the start of a row: filled with `tint` while the thing
-/// it stands for is on, quiet grey otherwise.
-fn badge(path: &'static str, on: bool, tint: u32) -> gpui::Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(34.))
-        .rounded_full()
-        .bg(rgb(if on { tint } else { OVERLAY }))
-        .child(icon(path, 18., if on { BASE } else { SUBTLE }))
-}
-
-/// A setting inside a card, under its main row: smaller, with a hairline
-/// above, and indented to line up with the row's text.
-fn sub_row(
-    path: &'static str,
-    title: &'static str,
-    detail: String,
-    detail_color: u32,
-    dim: bool,
-    control: impl IntoElement,
-) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_3()
-        .ml(px(62.))
-        .mr_4()
-        .py(px(6.))
-        .border_t_1()
-        .border_color(rgb(OVERLAY))
-        .when(dim, |d| d.opacity(0.45))
-        .child(icon(path, 15., SUBTLE))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .line_height(px(18.))
-                .child(div().text_sm().text_color(rgb(TEXT)).child(title))
-                .child(div().text_xs().line_height(px(15.)).text_color(rgb(detail_color)).child(detail)),
-        )
-        .child(control)
 }
 
 /// A device's volume, as ten bars rising left to right: click one to set
@@ -904,61 +1429,6 @@ fn volume_row(
 }
 
 /// Small all-caps section label, like a grouped list in Settings.
-fn heading(text: &'static str) -> gpui::Div {
-    div()
-        .px_1()
-        .text_xs()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(MUTED))
-        .child(text.to_uppercase())
-}
-
-fn card() -> gpui::Div {
-    div()
-        .flex()
-        .flex_col()
-        .rounded_xl()
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(rgb(OVERLAY))
-        .overflow_hidden()
-}
-
-/// Badge, name, up to two lines under it, and a control on the right.
-fn row(
-    badge: gpui::Div,
-    name: String,
-    lines: Vec<(String, u32)>,
-    control: impl IntoElement,
-) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_3()
-        .px_4()
-        .py(px(10.))
-        .child(badge)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .gap(px(1.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(TEXT))
-                        .child(name),
-                )
-                .children(
-                    lines
-                        .into_iter()
-                        .map(|(text, color)| div().text_xs().text_color(rgb(color)).child(text)),
-                ),
-        )
-        .child(control)
-}
-
 /// A device's lines while a command is changing it: the state line becomes
 /// "Connecting…" or "Disconnecting…", in amber.
 fn working(mut lines: Vec<(String, u32)>, busy: bool, turning_on: bool) -> Vec<(String, u32)> {
@@ -996,6 +1466,7 @@ fn device_lines(d: &Device, kind: &str, playing: bool) -> Vec<(String, u32)> {
 
 impl Render for Panel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let drawer = !fullscreen_mode();
         // What the screen shows: the latest status, with the control being
         // changed already at its new value.
         let mut s = self.status.clone();
@@ -1007,6 +1478,7 @@ impl Render for Panel {
                 "meeting" => s.meeting = to,
                 "muted" => s.muted = to,
                 "mic" => s.mic_muted = s.mic_muted.map(|_| to),
+                "laptop_mic" => s.laptop_mic = Some(to),
                 "screen_off" => s.screen_off = to,
                 "easyboot" => s.easy_boot = Some(to),
                 _ => {}
@@ -1048,9 +1520,9 @@ impl Render for Panel {
                 if mic == Some(true) { MIC_OFF } else { MIC },
                 "Mute microphone",
                 match mic {
-                    None => "No mic in use · turn on meeting mode".to_string(),
-                    Some(true) => "Muted · the headphone mic".to_string(),
-                    Some(false) => "Live · the headphone mic".to_string(),
+                    None => "No mic in use".to_string(),
+                    Some(true) => format!("Muted · {}", s.mic_name),
+                    Some(false) => format!("Live · {}", s.mic_name),
                 },
                 if mic == Some(true) { LOVE } else { MUTED },
                 mic.is_none(),
@@ -1064,6 +1536,19 @@ impl Render for Panel {
                     },
                 )),
             ));
+        let sound = sound.when_some(s.laptop_mic, |d, on| {
+            d.child(sub_row(
+                LAPTOP,
+                "Laptop mic",
+                if on { "In use" } else { "Off" }.to_string(),
+                if on { FOAM } else { MUTED },
+                false,
+                switch("laptop-mic", on, idle).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    let (to, busy) = if on { ("off", "Turning the laptop mic off…") } else { ("on", "Turning the laptop mic on…") };
+                    this.toggle("laptop_mic", !on, format!("_audio_laptop_mic {to}"), busy, cx);
+                })),
+            ))
+        });
 
         let headphones_row = row(
             badge(HEADPHONES, hp.on, FOAM),
@@ -1564,10 +2049,12 @@ impl Render for Panel {
                 .pb_2()
                 .child(heading(name))
         };
+        // Audio and the laptop screen on one page: Video's card goes under the
+        // audio cards, with a heading of its own, when there is a screen to drive.
         let mut sections: Vec<(&'static str, &'static str, AnyElement)> = vec![(
-            "Audio",
+            "Audio & Video",
             VOLUME,
-            section("Audio")
+            section("Audio & Video")
                 .child(sound)
                 .child(
                     card()
@@ -1585,11 +2072,9 @@ impl Render for Panel {
                         .child(laptop)
                         .child(volume_row("laptop", s.laptop_volume, s.output == "laptop", idle, cx)),
                 )
+                .when_some(video, |d, video| d.child(div().pt_3().child(heading("Video"))).child(card().child(video)))
                 .into_any_element(),
         )];
-        if let Some(video) = video {
-            sections.push(("Video", DISPLAY, section("Video").child(card().child(video)).into_any_element()));
-        }
         sections.push((
             "Workspaces",
             WORKSPACE,
@@ -1607,8 +2092,16 @@ impl Render for Panel {
         }
 
         // The panel's own settings.
-        let fullscreen = setting("fullscreen");
+        let fullscreen = fullscreen_mode();
         let at_login = !setting("no-login");
+        let mode_picker = ui::segmented([(false, "Drawer"), (true, "Full screen")].map(|(full, label)| {
+            ui::chip(("mode", full as usize), label, full == fullscreen).on_click(cx.listener(
+                move |_, _: &ClickEvent, _, cx| {
+                    set_mode(full);
+                    cx.notify();
+                },
+            ))
+        }));
         sections.push((
             "Settings",
             SETTINGS,
@@ -1616,21 +2109,19 @@ impl Render for Panel {
                 .child(
                     card()
                         .child(row(
-                            badge(EXPAND, fullscreen, FOAM),
-                            "Start full screen".to_string(),
+                            badge(if fullscreen { EXPAND } else { SIDEBAR }, true, FOAM),
+                            "Mode".to_string(),
                             vec![(
-                                if fullscreen { "Opens full screen" } else { "Opens beside other windows" }.to_string(),
+                                if fullscreen {
+                                    format!("Full screen on $mod+{}", workspace_key())
+                                } else {
+                                    "A drawer on the right, on $mod+s".to_string()
+                                },
                                 MUTED,
                             )],
-                            switch("fullscreen", fullscreen, true).on_click(cx.listener(
-                                move |_, _: &ClickEvent, _, cx| {
-                                    set_setting("fullscreen", !fullscreen);
-                                    set_fullscreen(!fullscreen);
-                                    cx.notify();
-                                },
-                            )),
+                            mode_picker,
                         ))
-                        .child(sub_row(
+                        .when(fullscreen, |card| card.child(sub_row(
                             WORKSPACE,
                             "Workspace",
                             format!("Lives on $mod+{}", workspace_key()),
@@ -1664,11 +2155,16 @@ impl Render for Panel {
                                             cx.notify();
                                         }))
                                 })),
-                        ))
+                        )))
                         .child(sub_row(
                             LOGIN,
                             "Open at login",
-                            if at_login { "When you log in" } else { "Only when opened" }.to_string(),
+                            match (at_login, fullscreen) {
+                                (false, _) => "Only when opened",
+                                (true, true) => "When you log in",
+                                (true, false) => "Started hidden at login, ready on $mod+s",
+                            }
+                            .to_string(),
                             MUTED,
                             false,
                             switch("at-login", at_login, true).on_click(cx.listener(
@@ -1677,7 +2173,23 @@ impl Render for Panel {
                                     cx.notify();
                                 },
                             )),
-                        )),
+                        ))
+                        .when(!fullscreen, |card| {
+                            let esc = !setting("no-esc-close");
+                            card.child(sub_row(
+                                CLOSE,
+                                "Esc closes it",
+                                if esc { "As $mod+s does" } else { "Only $mod+s closes it" }.to_string(),
+                                MUTED,
+                                false,
+                                switch("esc-closes", esc, true).on_click(cx.listener(
+                                    move |_, _: &ClickEvent, _, cx| {
+                                        set_setting("no-esc-close", esc);
+                                        cx.notify();
+                                    },
+                                )),
+                            ))
+                        }),
                 )
                 .into_any_element(),
         ));
@@ -1687,7 +2199,7 @@ impl Render for Panel {
         let low = |d: &Device| d.on && d.battery.is_some_and(|b| b <= 20);
         let alert = |name: &str| -> Option<u32> {
             match name {
-                "Audio" if low(&s.headphones) || low(&s.speaker) => Some(LOVE),
+                "Audio & Video" if low(&s.headphones) || low(&s.speaker) => Some(LOVE),
                 "System" if s.disk_boot.is_some_and(|(free, size)| size > 0 && free * 10 < size) => {
                     Some(LOVE)
                 }
@@ -1697,10 +2209,6 @@ impl Render for Panel {
 
         // One tab at a time; a section that went away (the monitor came
         // unplugged, say) falls back to the last tab.
-        let handle = &self.scroll;
-        let max = handle.max_offset().height;
-        let offset = -handle.offset().y;
-        let viewport = handle.bounds().size.height;
         let active = self.tab.min(sections.len() - 1);
         self.tabs = sections.len();
 
@@ -1751,7 +2259,7 @@ impl Render for Panel {
                 } else {
                     "Hide sidebar".into()
                 };
-                cx.new(|_| Tip(text)).into()
+                cx.new(|_| Tooltip(text)).into()
             })
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_sidebar(cx)));
 
@@ -1765,9 +2273,11 @@ impl Render for Panel {
             // Level with the page's first heading.
             .pt(px(8.))
             .pb_3()
-            .bg(rgb(SURFACE))
-            .border_r_1()
-            .border_color(rgb(OVERLAY))
+            .map(|d| match drawer {
+                // A shade lighter than the glass, as SURFACE is than BASE.
+                true => d.bg(white(0x08)).border_r_1().border_color(hairline()),
+                false => d.bg(rgb(SURFACE)).border_r_1().border_color(rgb(OVERLAY)),
+            })
             .child(
                 div()
                     .flex()
@@ -1801,7 +2311,7 @@ impl Render for Panel {
                                     d.child(dot.mr_1())
                                 }
                             })
-                            .when(collapsed, |d| d.tooltip(move |_, cx| cx.new(|_| Tip(name.into())).into()))
+                            .when(collapsed, |d| d.tooltip(move |_, cx| cx.new(|_| Tooltip(name.into())).into()))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_tab(k, cx)))
                     })),
             )
@@ -1827,47 +2337,21 @@ impl Render for Panel {
             })
             .child(div().flex().when(collapsed, |d| d.justify_center()).child(toggle));
 
-        // The scroll bar on the right edge: the thumb's length is how much of
-        // the page is on screen, its place is how far down it is. Drag the
-        // thumb, or click the track to jump there.
-        let dragging = self.drag.is_some();
-        let scrollbar = (max > px(0.) && viewport > px(0.)).then(|| {
-            let content = viewport + max;
-            let thumb = (viewport * (viewport / content)).max(px(32.));
-            let top = (viewport - thumb) * (offset / max).clamp(0., 1.);
-            div()
-                .id("scroll-track")
-                .absolute()
-                .top_0()
-                .right_0()
-                .w(px(14.))
-                .h_full()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, ev: &MouseDownEvent, _, cx| this.scroll_to_track(ev.position.y, cx)),
-                )
-                .child(
-                    div()
-                        .id("scroll-thumb")
-                        .absolute()
-                        .top(top)
-                        .right(px(3.))
-                        .w(px(if dragging { 8. } else { 6. }))
-                        .h(thumb)
-                        .rounded_full()
-                        .bg(rgb(if dragging { SUBTLE } else { HIGHLIGHT }))
-                        .hover(|d| d.bg(rgb(SUBTLE)))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                                this.drag = Some((ev.position.y, this.scroll.offset().y));
-                                this.scroll_gen += 1;
-                                cx.stop_propagation();
-                                cx.notify();
-                            }),
-                        ),
-                )
-        });
+        // The drawer's scroll bar: drag the thumb, or click the track to jump.
+        // A move cancels any smooth scroll still running.
+        let scrollbar = {
+            let panel = cx.entity();
+            ui::scrollbar(
+                "scroll",
+                &self.scroll,
+                std::rc::Rc::new(move |_, cx| {
+                    panel.update(cx, |this, cx| {
+                        this.scroll_gen += 1;
+                        cx.notify()
+                    })
+                }),
+            )
+        };
 
         let content = div()
             .id("panel")
@@ -1883,35 +2367,17 @@ impl Render for Panel {
             .child(title_and_banner)
             .children(sections.into_iter().nth(active).map(|(_, _, element)| element));
 
-        div()
+        let root = div()
             .id("root")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| this.on_key(ev, cx)))
             .flex()
             .size_full()
-            .bg(rgb(BASE))
-            // The drag follows the pointer anywhere in the window, and ends
-            // on release or once the button is no longer held.
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                let Some((y0, offset0)) = this.drag else {
-                    return;
-                };
-                if ev.pressed_button != Some(MouseButton::Left) {
-                    this.drag = None;
-                    cx.notify();
-                    return;
-                }
-                let viewport = this.scroll.bounds().size.height;
-                let max = this.scroll.max_offset().height;
-                let thumb = (viewport * (viewport / (viewport + max))).max(px(32.));
-                let track = viewport - thumb;
-                if track <= px(0.) {
-                    return;
-                }
-                let y = (offset0 - (ev.position.y - y0) * (max / track)).clamp(-max, px(0.));
-                this.scroll.set_offset(point(px(0.), y));
-                cx.notify();
-            }))
+            .font_family(FONT)
+            .map(|d| match drawer {
+                true => d.bg(glass()).border_l_1().border_color(hairline()),
+                false => d.bg(rgb(BASE)),
+            })
             // PANEL_DEBUG_SCROLL=1 logs every wheel event the window gets, to
             // tell "no events arrive" from "events arrive but do not scroll".
             .when(std::env::var_os("PANEL_DEBUG_SCROLL").is_some(), |d| {
@@ -1926,14 +2392,6 @@ impl Render for Panel {
                     );
                 })
             })
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                    if this.drag.take().is_some() {
-                        cx.notify();
-                    }
-                }),
-            )
             .child(sidebar)
             .child(
                 div()
@@ -1942,7 +2400,18 @@ impl Render for Panel {
                     .h_full()
                     .child(content)
                     .children(scrollbar),
-            )
+            );
+        if !drawer {
+            return root.into_any_element();
+        }
+        // As the agent drawer: the window covers the strip from the start,
+        // transparent, and the panel slides across it from the right edge.
+        div()
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .child(ui::slide_in_from_right(("slide-in", self.shown), root.absolute().top_0()))
+            .into_any_element()
     }
 }
 
@@ -1997,15 +2466,37 @@ fn shell_quote(s: &str) -> String {
 }
 
 fn main() {
-    match std::env::args().nth(1).as_deref() {
+    let arg = std::env::args().nth(1);
+    match arg.as_deref() {
         Some("--json") => return print_json(),
         Some("--bar") => return print_bar(),
         Some("--open") => return open(),
+        Some("--toggle") => return toggle(),
+        Some("--make-way") => return make_way(),
+        Some("ctl") => std::process::exit(ctl(&std::env::args().skip(2).collect::<Vec<_>>())),
+        Some("mcp") => return mcp(),
+        Some("--vicinae-scripts") => {
+            // EXE is the wrapper (bin/control-panel), which sets PATH and the
+            // rest; this process is the bare binary it runs, so it cannot
+            // name it itself.
+            let args: Vec<String> = std::env::args().collect();
+            let (Some(dir), Some(exe)) = (args.get(2), args.get(3)) else {
+                eprintln!("usage: control-panel --vicinae-scripts DIR EXE");
+                std::process::exit(2);
+            };
+            match vicinae_scripts(std::path::Path::new(dir), exe) {
+                Ok(n) => return println!("{n} launcher entries in {dir}"),
+                Err(e) => {
+                    eprintln!("control-panel: cannot write the launcher entries: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         // From i3 at login: open unless "Open at login" is off.
         Some("--login") if setting("no-login") => return,
         Some("--login") => {}
         Some("--help" | "-h") => {
-            println!("control-panel [--json | --bar | --open | --login]");
+            println!("control-panel [--json | --bar | --open | --toggle | --make-way | --login | ctl COMMAND | mcp | --vicinae-scripts DIR EXE]");
             return;
         }
         Some(other) => {
@@ -2014,38 +2505,94 @@ fn main() {
         }
         None => {}
     }
-    // One panel: a second start focuses the one already open.
+    // One panel: a second start shows the one already open.
     if panel_window_exists() {
         return open();
     }
+    let login = arg.is_some();
+    let drawer = !fullscreen_mode();
     Application::new().with_assets(Assets).run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(420.), px(720.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Control Panel".into()),
+        // A drawer opens in its strip, as a notification-type window so i3
+        // floats it from the start rather than tiling it for a moment.
+        let bounds = if drawer {
+            let (x, y, w, h) = drawer_rect();
+            Bounds::new(point(px(x as f32), px(y as f32)), size(px(w as f32), px(h as f32)))
+        } else {
+            Bounds::centered(None, size(px(420.), px(720.)), cx)
+        };
+        let window = cx
+            .open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("Control Panel".into()),
+                        ..Default::default()
+                    }),
+                    kind: if drawer { WindowKind::PopUp } else { WindowKind::Normal },
+                    // Transparent in both modes, as the mode can change while
+                    // it runs: full screen paints it opaque, the drawer glass.
+                    window_background: WindowBackgroundAppearance::Transparent,
+                    app_id: Some("control-panel".into()),
                     ..Default::default()
-                }),
-                app_id: Some("control-panel".into()),
-                ..Default::default()
-            },
-            |window, cx| {
-                let panel = cx.new(Panel::new);
-                // Focused from the start, so the scroll keys work at once.
-                window.focus(&panel.read(cx).focus.clone());
-                panel
-            },
-        )
-        .unwrap();
+                },
+                |window, cx| {
+                    let panel = cx.new(|cx| {
+                        // Hidden is the scratchpad (hide_drawer, from any
+                        // process); back from there, it slides in again.
+                        cx.observe_window_activation(window, |this: &mut Panel, window, cx| {
+                            if window.is_window_active() {
+                                if this.hidden {
+                                    this.hidden = false;
+                                    this.shown += 1;
+                                    cx.notify();
+                                }
+                            } else if !fullscreen_mode() {
+                                cx.spawn(async move |this, cx| {
+                                    let hidden = cx.background_executor().spawn(async { in_scratchpad() }).await;
+                                    this.update(cx, |this, _| this.hidden = hidden).ok();
+                                })
+                                .detach();
+                            }
+                        })
+                        .detach();
+                        Panel::new(cx)
+                    });
+                    // Focused from the start, so the scroll keys work at once.
+                    window.focus(&panel.read(cx).focus.clone());
+                    panel
+                },
+            )
+            .unwrap();
+        // In drawer mode closing (i3's kill) only hides, as the agent
+        // drawer does; in full screen mode it quits.
+        window
+            .update(cx, |_, window, cx| {
+                window.on_window_should_close(cx, |_, _| {
+                    if fullscreen_mode() {
+                        return true;
+                    }
+                    hide_drawer();
+                    false
+                });
+            })
+            .ok();
         cx.on_window_closed(|cx| cx.quit()).detach();
-        // Once i3 has mapped the window: onto its workspace, and full screen
-        // if that is set.
-        std::thread::spawn(|| {
-            std::thread::sleep(Duration::from_millis(400));
-            move_to_workspace();
-            if setting("fullscreen") {
+        // Once i3 has mapped the window: onto its workspace full screen, or
+        // into its strip as a drawer — hidden at login, ready for $mod+s.
+        std::thread::spawn(move || {
+            for _ in 0..50 {
+                if panel_window_exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if !drawer {
+                move_to_workspace();
                 set_fullscreen(true);
+            } else if login {
+                i3(r#"[class="^control-panel$"] sticky enable, border pixel 0, move scratchpad"#);
+            } else {
+                show_drawer();
             }
         });
         cx.activate(true);
@@ -2056,14 +2603,79 @@ fn main() {
 mod tests {
     use super::*;
 
+    fn api(name: &str) -> &'static Api {
+        API.iter().find(|a| a.name == name).unwrap()
+    }
+
+    fn words(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn api_parses_the_same_from_cli_and_mcp() {
+        let rebuild = api("rebuild");
+        assert_eq!(rebuild.parse_cli(&words("")).unwrap(), ["switch", "0", "0"]);
+        assert_eq!(rebuild.parse_cli(&words("--clean test")).unwrap(), ["test", "0", "1"]);
+        assert_eq!(rebuild.parse_json(&serde_json::json!({"apply": "boot", "update": true})).unwrap(), ["boot", "1", "0"]);
+        assert!(rebuild.parse_cli(&words("--force")).is_err());
+        assert!(rebuild.parse_cli(&words("now")).is_err());
+
+        let volume = api("volume");
+        assert_eq!(volume.parse_cli(&words("speaker 40")).unwrap(), ["speaker", "40"]);
+        assert_eq!(volume.parse_json(&serde_json::json!({"device": "laptop", "percent": 70})).unwrap(), ["laptop", "70"]);
+        assert!(volume.parse_cli(&words("speaker 101")).is_err());
+        assert!(volume.parse_cli(&words("tv 10")).is_err());
+        assert!(volume.parse_cli(&words("speaker")).is_err());
+        assert!(volume.parse_cli(&words("speaker 10 extra")).is_err());
+        assert!(volume.parse_json(&serde_json::json!({"device": "speaker"})).is_err());
+    }
+
+    #[test]
+    fn launcher_entries_cover_every_choice_and_ask_for_the_rest() {
+        let words = |name| launcher_entries(api(name)).into_iter().map(|(w, a)| (w.join(" "), a.len())).collect::<Vec<_>>();
+        assert_eq!(words("mute"), [("sound on".into(), 0), ("sound off".into(), 0), ("mic on".into(), 0), ("mic off".into(), 0)]);
+        assert_eq!(words("volume"), [("headphones".into(), 1), ("speaker".into(), 1), ("laptop".into(), 1)]);
+        assert_eq!(words("rebuild"), [("switch".into(), 0), ("test".into(), 0), ("boot".into(), 0)]);
+
+        let dir = std::env::temp_dir().join(format!("control-panel-vicinae-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("control-panel-old.sh"), "").unwrap();
+        std::fs::write(dir.join("someone-else.sh"), "").unwrap();
+        let n = vicinae_scripts(&dir, "/x/control panel").unwrap();
+        assert!(!dir.join("control-panel-old.sh").exists());
+        assert!(dir.join("someone-else.sh").exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), n + 1);
+        let volume = std::fs::read_to_string(dir.join("control-panel-volume-speaker.sh")).unwrap();
+        assert!(volume.contains("# @vicinae.title Volume: speaker\n"));
+        assert!(volume.contains("# @vicinae.argument1 {") && volume.contains(r#""placeholder":"percent (0-100)""#));
+        assert!(volume.ends_with("exec '/x/control panel' ctl volume speaker \"$1\"\n"));
+        assert!(std::fs::read_to_string(dir.join("control-panel-rollback.sh")).unwrap().contains("needsConfirmation true"));
+        assert!(!dir.join("control-panel-state.sh").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn every_api_row_has_a_unique_name_and_a_tool() {
+        let mut names: Vec<_> = API.iter().map(|a| a.name).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), API.len());
+        let vol = api("volume").tool();
+        assert_eq!(vol["inputSchema"]["required"], serde_json::json!(["device", "percent"]));
+        assert_eq!(vol["inputSchema"]["properties"]["percent"]["maximum"], 100);
+        assert!(ctl_help().contains("volume headphones|speaker|laptop 0-100"));
+    }
+
     #[test]
     fn parses_status() {
         let s = Status::parse(
             "headphones on\nheadphones_mac BC:87:FA:BC:1A:4B\nheadphones_alias Blue Matrix\n\
              headphones_name Blue Matrix\nheadphones_vendor Bose\nheadphones_battery 10\n\
              speaker off\nspeaker_alias JBL 1\nspeaker_name JBL Go 4\n\
-             output headphones\nmeeting on\n",
+             output headphones\nmeeting on\nmic on\nmic_name the laptop mic\nlaptop_mic on\n",
         );
+        assert_eq!((s.mic_muted, s.mic_name.as_str(), s.laptop_mic), (Some(false), "the laptop mic", Some(true)));
+        assert_eq!(Status::parse("laptop_mic none\n").laptop_mic, None);
         assert!(s.headphones.on && !s.speaker.on && s.meeting);
         assert_eq!(s.output, "headphones");
         assert_eq!(s.headphones.battery, Some(10));

@@ -5,7 +5,9 @@
 use gpui::{Rgba, rgba};
 
 pub const BASE: u32 = 0x191724;
+pub const SURFACE: u32 = 0x1f1d2e;
 pub const OVERLAY: u32 = 0x26233a;
+pub const HIGHLIGHT: u32 = 0x403d52;
 pub const TEXT: u32 = 0xe0def4;
 pub const SUBTLE: u32 = 0x908caa;
 pub const MUTED: u32 = 0x6e6a86;
@@ -19,6 +21,11 @@ pub const PINE: u32 = 0x31748f;
 /// The panel: Base, a little see-through.
 pub fn glass() -> Rgba {
     rgba(BASE << 8 | 0xd8)
+}
+
+/// The hairline at a glass panel's edge, and between rows on it.
+pub fn hairline() -> Rgba {
+    white(0x14)
 }
 
 /// White at `alpha` (0–255): fills, hovers and hairlines on the glass.

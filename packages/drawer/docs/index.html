@@ -143,9 +143,13 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 </ul>
 <p>The mark on a tab tells you its state: <span class="love">red</span> waits for you, <span class="gold">gold</span> is working, <span class="foam">blue</span> has an answer you have not read. The small <code>2/5</code> is how far its plan is.</p>
 <h3>Closing and finding things again</h3>
-<p>Closing a tab never loses a chat. The <span class="i">󰋚</span> history lists every one, with pin, fork, rename, export to markdown, and delete. If Claude was still working when you closed it, it finishes first.</p>
+<p>Closing a tab never loses a chat. Click <span class="i">󰋚</span> and the chat list opens its <b>History</b>: closed chats show again, dimmed, under their folder or project. Click one to open it; right-click for pin, fork, rename, export to markdown and delete. If Claude was still working when you closed it, it finishes first.</p>
 <p>The history also lists your <b>Claude Code sessions from the terminal</b>. Click one to carry on with it here.</p>
-<figure><img loading="lazy" src="img/history.webp" width="1916" height="1000" alt="The history: every chat, with buttons to pin, fork, rename, export and delete."></figure>
+<h3>Folders and projects</h3>
+<p>The chat list groups your chats by <b>project</b>, the folder they work in, the way Codex and T3 Code do. Hover over a project and click <span class="i">󰐕</span> to start a chat there. Click its name to fold it.</p>
+<p>Make your own <b>folders</b> too: right-click a tab and choose <b>Move to folder</b>, or drag a tab onto a folder. Right-click a folder to rename it or remove it. Its chats stay.</p>
+<h3>Scheduled and read-only chats</h3>
+<p>Write a prompt, then right-click the tab and choose <b>Schedule…</b>. Pick a time, such as weekdays at 9:00, or type a cron line. The chat then sends that prompt by itself at each time. A scheduled chat is read-only: its bar can <b>Run now</b>, <b>Pause</b>, change the time, <b>Fork</b> it to write in, or delete it. Any chat can be made read-only from the same menu.</p>
 </section>
 
 <section id="panes">
@@ -175,6 +179,10 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 <p>Paste a screenshot with <kbd>Ctrl</kbd> <kbd>V</kbd>, or drop files anywhere on the drawer. They wait above the prompt until you send. Click an image to see it whole, and a sound to play it.</p>
 <h3>Model, effort and permission mode</h3>
 <p>The chips under the prompt change them for this chat, at any time. <kbd>Alt</kbd> <kbd>M</kbd> steps through the permission modes: ask about everything, accept edits, plan first, or auto.</p>
+<h3 id="models">Claude and OpenAI in one chat</h3>
+<p>The model chip lists Claude's models and OpenAI's. Pick any, in the middle of a chat too. OpenAI's run in Codex on your ChatGPT plan; the first time, your browser opens so you can sign in.</p>
+<p>When you go from one to the other, the new one gets the conversation so far with your next message. Go back, and the first one carries on with everything it remembers and hears only what it missed. A model cannot see the other's private thinking, so say it again if something important was never written down.</p>
+<p>To keep the menu short, choose the models you want in the settings.</p>
 </section>
 
 <section id="refs">
@@ -204,6 +212,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 <p><b>Permission.</b> The card shows the whole command. With an empty prompt, <kbd>Enter</kbd> allows it once, and <kbd>1</kbd> to <kbd>9</kbd> choose: once, always, or no.</p>
 <p><b>A question.</b> Click one answer, or several where it says <i>Pick any</i>, then <b>Answer</b>. To answer in your own words, type in the prompt instead. <b>Skip</b> lets Claude decide.</p>
 <figure><img loading="lazy" src="img/question.webp" width="1440" height="790" alt="A question from Claude with two answers to choose from, and Skip and Answer buttons."></figure>
+<p><b>Questions in a reply.</b> When a reply asks you something in its text, a card under it has a row per question: answers to click (<b>Yes</b> and <b>No</b> for a yes/no question, and the agent's recommendation, marked ➡️) and a field for your own words. A quest's questions open at once, and so does a single yes/no question that ends the reply, where a click on <b>Yes</b> or <b>No</b> sends it straight away; other questions show an <b>Answer</b> button. <b>Use recommended</b> fills every empty row, and you can change any row after. <b>Submit</b> sends them all as one message, <code>Q1: …</code> a line; a single question that is not a quest's is sent alone, just <code>Yes</code>, say. <kbd>Tab</kbd> in an empty prompt goes into the card, <kbd>Tab</kbd> moves between rows, <kbd>Enter</kbd> submits. Sending anything else puts the card away.</p>
 <p><b>A plan.</b> In plan mode, Claude writes what it wants to do and waits for you to start it.</p>
 <p><b>Your password.</b> When a command needs <code>sudo</code>, a dialog asks you for it. Claude never sees it. <i>Don't ask me again</i> keeps it in your keyring.</p>
 </section>
@@ -218,10 +227,13 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 <tr><td><kbd>Esc</kbd></td><td>Closes the mic and forgets what it heard</td></tr>
 <tr><td><kbd>F3</kbd></td><td>Reads this chat's replies aloud, as they are being written. Press it again to stop</td></tr>
 </tbody></table></div>
-<p>The voice skips code blocks and reads a question out when Claude asks one. It falls silent when you open the mic or send a message. To hear a single message, right-click it and choose <b>Read aloud</b>.</p>
-<p>The first words take about four seconds, while the voice starts. It uses about 1 GB of memory, and gives it back after five quiet minutes. Dictation understands 25 languages; the voice speaks English.</p>
+<p>A speaker <span class="i">󰕾</span> on a tab shows which chat is talking. Click it to mute that chat, and again to let it speak. What it writes while muted is not read later.</p>
+<p>The voice skips code blocks and reads a question out when Claude asks one. It falls silent when you open the mic or send a message. To hear a single reply, hover it and click the play button <span class="i">󰐊</span> beside the copy button (or right-click it and choose <b>Read aloud</b>). While it plays, the button is a stop button <span class="i">󰓛</span>.</p>
+<p>A reply you have heard once plays again at once: its sound is kept in <code>/tmp/drawer-voice/</code>, for each voice and language, and cleared after a week. Pick the voice in the voice settings, from the 27 the speech engine offers (alba by default); your choice is kept.</p>
+<p>The first words take about four seconds, while the voice starts. It uses about 1 GB of memory, and gives it back after five quiet minutes. Dictation understands 25 languages; the voice speaks English, French or Italian, as set in the voice settings.</p>
+<p>Spoken commands run when you end a dictation with their words: say <b>send now</b> and the message goes. They are set in the settings file. In the voice settings, turn one off for 15 minutes, 1 hour, 8 hours, or with no end; it stays off after the drawer restarts, until the time is up or you click <b>Turn on</b>.</p>
 <h3>Check your mic</h3>
-<p>Open the settings and click <b>Check the mic</b>, then say something. You see the level, and the words it heard. If something is wrong it says what: no mic, muted, or headphones that are connected for music only. Those get a button that turns on meeting mode, and with it their mic.</p>
+<p>If there is no working mic, <kbd>F2</kbd> takes you to the voice settings, which say what is wrong. You can also open the settings yourself and click <b>Check the mic</b>, then say something. You see the level, and the words it heard. It tells apart no mic, a muted one, and headphones that are connected for music only. Those get a button that turns on meeting mode, and with it their mic. Another button switches to the laptop's own mic.</p>
 <figure><img loading="lazy" src="img/settings.webp" width="1916" height="1160" alt="The settings page. Under Voice, the mic check says the mic works and shows what it heard."></figure>
 </section>
 
@@ -229,7 +241,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 <h2 class="t">Reading a chat</h2>
 <ul>
   <li>What Claude <b>runs, reads and edits</b> shows as a card. Click its title to see all of it.</li>
-  <li>The chips at the top <b>filter</b> the chat: only your messages, only tools, only errors. Pick several at once. Drag them into the order you like.</li>
+  <li>The chips at the top <b>filter</b> the chat: only your messages, only tools, only errors. <kbd>Shift</kbd> click to pick several. Drag them into the order you like.</li>
   <li><kbd>Ctrl</kbd> <kbd>F</kbd> <b>searches</b>. <kbd>Enter</kbd> goes to older matches, <kbd>Shift</kbd> <kbd>Enter</kbd> to newer ones.</li>
   <li>Drag over text to <b>select</b> it and press <kbd>Ctrl</kbd> <kbd>C</kbd>. The badge on a message's corner copies all of it, and code blocks have their own button.</li>
   <li>If you scroll up, the chat stays where you are. A button at the bottom counts the new messages and takes you back down.</li>
@@ -280,7 +292,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
   <li>“Track the release checklist, and which version each environment runs.”</li>
 </ul>
 <p>An item can have a mark, a description, an age, and something that happens when you click it. <span class="i">󰏌</span> opens a web page. <span class="i">󰐊</span> runs something: asks Claude, opens a chat, runs a command. Right-click one to see what it would run, ask about it, pin it, or hide it.</p>
-<p>Click a list's title to fold it. Its <span class="i">󰇘</span> menu moves it up or down, refreshes it, stops its updates, or removes it.</p>
+<p>Click a list's title to fold it. <b>Drag a list onto another</b> to put it there; Claude will not move it back. Its <span class="i">󰇘</span> menu moves it up or down, refreshes it, stops its updates, or removes it. Settings → <b>Layout</b> puts the plan and widgets on the left or the right, whole or as a strip, and sets their width.</p>
 <h3>Make one yourself</h3>
 <p>A list is plain text, one item a line. Separate the parts with <code>|</code>, in any order:</p>
 <pre><code><span class="k">drawer ctl widget</span> ci --title <span class="s">"CI"</span> --text <span class="s">"[x] lint | 12 s | @4m | https://example.com/run/1
@@ -291,6 +303,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 <tr><td><code>@5m</code></td><td>Its age: <code>@5m</code>, <code>@2h</code>, <code>@3d</code>, or a date and time. Without one, when the line last changed</td></tr>
 <tr><td><code>https://…</code></td><td>A click opens this page</td></tr>
 <tr><td><code>&gt; send "…"</code></td><td>A click runs this, or <a href="#api">any other command</a>: <code>&gt; open 7</code>, <code>&gt; shell "make test"</code></td></tr>
+<tr><td><code>on done &gt; …</code></td><td>Runs this when the item is done. Also <code>on change</code>, <code>on fail</code>, <code>on remove</code></td></tr>
 <tr><td><code>pinned</code> <code>hidden</code></td><td>Keep it at the top, or tuck it away</td></tr>
 <tr><td>anything else</td><td>The description under it</td></tr>
 </tbody></table></div>
@@ -301,11 +314,16 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
   --template "{{range .}}#{{.number}} {{.title}} | @{{.updatedAt}} | {{.url}}{{\"\\n\"}}{{end}}"'</span></code></pre>
 <p>Or change one line when something happens, for example at the end of a script:</p>
 <pre><code>cargo test &amp;&amp; <span class="k">drawer ctl widget</span> ci --patch <span class="s">"[x] unit tests | all pass"</span></code></pre>
+<h3>Run something when a list changes</h3>
+<p>Ask Claude, for example “tell me out loud when a build fails”, or set a hook yourself:</p>
+<pre><code><span class="k">drawer ctl widget</span> ci --hooks <span class="s">'{"fail": "say \"{item} failed\"", "done": "$ ./deploy.sh"}'</span></code></pre>
+<p>A hook runs on <code>add</code>, <code>change</code>, <code>done</code>, <code>fail</code> or <code>remove</code>. It is <a href="#api">any command</a>, or <code>$</code> and a shell command, which finds the item in <code>$DRAWER_ITEM</code>. <code>before</code> is a shell filter: only the new lines it prints get into the list. An empty hook turns it off.</p>
 </section>
 
 <section id="notify">
 <h2 class="t">Notifications</h2>
 <p>The drawer plays a sound when Claude finishes, and another when it needs you. If the drawer is hidden, a banner shows what it said or asked; click it to go there. The status bar counts the chats that <span class="love">wait for you</span>, <span class="gold">are working</span>, and <span class="foam">are done</span>. Click it to go to the one that needs you most.</p>
+<p>A small popup, without a sound, also tells you when something new lands in the plan or a <a href="#widgets">widget</a>. To stop it for one list, open its <span class="i">󰇘</span> menu and choose <b>No popup for new items</b>.</p>
 </section>
 
 <section id="footer">
@@ -318,6 +336,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
   <li><b>5h and 7d</b>: how much of your plan's limits is used.</li>
 </ul>
 <p>The line below shows the permission mode, running commands and subagents, your MCP servers, the skills every new chat starts with (click to choose them), and what you saved.</p>
+<p>The <span class="i">󰄨</span> page adds it all up, for Claude and OpenAI: your plans' limits and when they reset, tokens by day and by model over 30 days, and your heaviest chats. It counts what you did in the terminal too, but only on this computer.</p>
 </section>
 
 <section id="shortcuts">
@@ -336,7 +355,8 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 <tr><td>A tool card, a thought</td><td>Click its title to see all of it</td></tr>
 <tr><td>A line of a change</td><td>Click to quote it in the prompt</td></tr>
 <tr><td>An image</td><td>Click to see it whole; click again to close</td></tr>
-<tr><td>A filter</td><td>Click to add or remove it, <b>All</b> to clear, drag to reorder</td></tr>
+<tr><td>A filter</td><td>Click to see only that, <kbd>Shift</kbd> click to add or remove one, <b>All</b> to clear, drag to reorder</td></tr>
+<tr><td>The prompt's top edge</td><td>Drag to make it taller, up to half the drawer. Double-click to put it back</td></tr>
 <tr><td>A plan step, a widget item</td><td>Click what it offers. Right-click for its menu</td></tr>
 <tr><td>A list's title</td><td>Click to fold or open the list</td></tr>
 <tr><td>The gap between panes</td><td>Drag to resize both</td></tr>
@@ -349,7 +369,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 
 <section id="settings">
 <h2 class="t">Settings</h2>
-<p>The <span class="i">󰒓</span> page has the width, the text size, the opacity, the character that mentions a chat, where the tab bar goes (top, right, bottom or left), and voice. A tab bar at the side can fold to marks only.</p>
+<p>The <span class="i">󰒓</span> page has the width, the text size, the opacity, the character that mentions a chat, the models in the model menu, where the tab bar goes (top, right, bottom or left), and voice. A tab bar at the side can fold to marks only.</p>
 <h3>The settings file</h3>
 <p>To keep your settings in your dotfiles, write <code>~/.config/drawer/settings.json</code>. Everything in it is optional. The file wins over the page: it is read at every start, so what you change on the page lasts until then.</p>
 <pre><code>{
@@ -364,6 +384,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
   <span class="k">"todo_width"</span>: 240,            <span class="c">// 180 to 480</span>
   <span class="k">"agent_key"</span>: <span class="s">"&gt;"</span>,             <span class="c">// mentions a chat: one of &gt; # % &amp; ^ +</span>
   <span class="k">"skills"</span>: [<span class="s">"drawer"</span>],        <span class="c">// what every new chat knows</span>
+  <span class="k">"hidden_models"</span>: [<span class="s">"haiku"</span>], <span class="c">// left out of the model menu</span>
   <span class="k">"filter_order"</span>: [<span class="s">"user"</span>, <span class="s">"agent"</span>, <span class="s">"tool"</span>, <span class="s">"changes"</span>]
 }</code></pre>
 <p class="quiet">The comments are for you; leave them out, JSON has none. A name it does not know is refused with a message, so a typo does not go unnoticed. <code>drawer api --settings</code> prints the file's JSON Schema.</p>
@@ -374,6 +395,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 <p>Everything you can do with a key or a click, a script can do with <code>drawer ctl</code>. Claude uses the same commands, which is how one chat can open, read and drive another.</p>
 <pre><code><span class="k">drawer ctl state</span>                                          <span class="c"># everything there is to know</span>
 <span class="k">drawer ctl new_chat</span>                                       <span class="c"># {"ok":true,"chat":7}</span>
+<span class="k">drawer ctl new_chat</span> --background true                     <span class="c"># made in its tab, your screen stays as it is</span>
 <span class="k">drawer ctl set_folder</span> ~/code/shop --chat 7
 <span class="k">drawer ctl send</span> <span class="s">"Run the tests and fix what fails"</span> --chat 7 --wait
 <span class="k">drawer ctl export</span> ~/notes/fix.md --chat 7</code></pre>
@@ -404,23 +426,21 @@ printf <span class="s">'{"query":"state"}\n'</span> | socat - UNIX-CONNECT:<span
 
 <section id="inside">
 <h2 class="t">How it works</h2>
-<p>The drawer is one native program, written in Rust, that draws on the graphics card. Each chat runs its own Claude Code with your subscription login. The drawer talks to it over the Agent Client Protocol, so your skills, MCP servers, hooks and <code>CLAUDE.md</code> files work as in the terminal.</p>
+<p>The drawer is one native program, written in Rust, that draws on the graphics card. Each chat runs its own Claude Code, or Codex for OpenAI's models, with your subscription login. The drawer talks to it over the Agent Client Protocol, so your skills, MCP servers, hooks and <code>CLAUDE.md</code> files work as in the terminal.</p>
 <div class="scroll"><table class="keys"><thead><tr><th>Where</th><th>What</th></tr></thead><tbody>
 <tr><td><code>~/.local/state/drawer/</code></td><td>Your chats, drafts and layout, and the images you pasted</td></tr>
 <tr><td><code>~/.config/drawer/settings.json</code></td><td>Your settings file, if you made one</td></tr>
 <tr><td><code>$XDG_RUNTIME_DIR/drawer.sock</code></td><td>The socket that <code>drawer ctl</code> talks to</td></tr>
 <tr><td><code>$XDG_RUNTIME_DIR/drawer-status.json</code></td><td>How many chats wait, work and are done, for a status bar</td></tr>
 </tbody></table></div>
-<p>The voice is <a href="https://github.com/kyutai-labs/pocket-tts">Pocket TTS</a> by Kyutai, with their voice “alba” (CC BY 4.0). Dictation is Parakeet Ultra by Moondream (CC BY 4.0), run by <a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a>. What the mic hears stays in memory and is never written to a file.</p>
+<p>The voice is <a href="https://github.com/kyutai-labs/pocket-tts">Pocket TTS</a> by Kyutai, with the voices Kyutai publishes for it (“alba”, the default, is CC BY 4.0). Dictation is Parakeet Ultra by Moondream (CC BY 4.0), run by <a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a>. What the mic hears stays in memory and is never written to a file.</p>
 <p>The last button but one at the top, <span class="i">󰑓</span>, restarts the drawer as its newest build. Your chats come back, but an answer being written is lost, so wait until Claude is done.</p>
 </section>
 
 <section id="trouble">
 <h2 class="t">When something is wrong</h2>
 <h3>“Could not continue the earlier session”</h3>
-<p>Claude Code no longer has that conversation. You can still read the chat here, but Claude starts fresh. Tell it what matters, or quote it.</p>
-<h3>Retry says the message cannot be sent again</h3>
-<p>That message was sent before the drawer could go back to it. Copy it and send it as new.</p>
+<p>Claude Code or Codex no longer has that conversation. The drawer starts a new one and tells it what was said here, so just carry on.</p>
 <h3>An MCP server is gold in the footer</h3>
 <p>It is not connected. Click it to see which one. If it needs you to sign in, run <code>claude</code> in a terminal and type <code>/mcp</code>.</p>
 <h3>No words from the mic, or no voice</h3>
@@ -437,7 +457,7 @@ printf <span class="s">'{"query":"state"}\n'</span> | socat - UNIX-CONNECT:<span
 const KEYS = [
   ["Anywhere on the desktop", [
     ["Super+A", "Show or hide the drawer"],
-    ["Super+Shift+A", "The same, with your windows making room"],
+    ["Super+Shift+A", "Show the drawer, with your windows making room (never hides it, never starts a chat)"],
     ["Super+N", "Show it; if it is open, start a new chat"]]],
   ["The drawer", [
     ["F1", "Open this page"],
@@ -455,6 +475,7 @@ const KEYS = [
     ["Ctrl+9", "Go to the last tab in the row"],
     ["Ctrl+B Tab", "Back to the tab you were in before"],
     ["Ctrl+B C", "New tab"],
+    ["Ctrl+B N", "New tab, asking for its title first. Esc skips the title"],
     ["Ctrl+H|Ctrl+L", "Previous, next chat in this tab (when it is not split)"],
     ["Ctrl+R", "Rename the chat"],
     ["Ctrl+B R", "Rename the tab"]]],
@@ -465,7 +486,7 @@ const KEYS = [
     ["Ctrl+B H|Ctrl+B J|Ctrl+B K|Ctrl+B L", "The same, with the prefix"],
     ["Ctrl+B O", "Next pane; with one pane, next chat in the tab"],
     ["Ctrl+B Z", "Make this pane fill the drawer, and back"],
-    ["Ctrl+B X", "Close the pane: Y or Enter to confirm, any other key to keep it"]]],
+    ["Ctrl+B X", "Close the pane, or the tab if it has only one. Y or Enter confirms, any other key keeps it"]]],
   ["The prompt", [
     ["Ctrl+Enter", "Send"],
     ["Enter", "New line"],

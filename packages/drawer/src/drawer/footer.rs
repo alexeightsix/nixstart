@@ -53,7 +53,9 @@ impl Drawer {
                         .child(context)
                         .child(dot())
                         .child(stat("󰁝", tokens(m.input)))
-                        .child(stat("󰁅", tokens(m.output))),
+                        .child(stat("󰁅", tokens(m.output)))
+                        // What Claude Code counts it at, at API prices: a subscription is not billed it.
+                        .when(m.cost > 0., |d| d.child(dot()).child(stat("󰇁", format!("{:.2} API", m.cost)))),
                 )
                 .children(limits)
                 .into_any_element(),
@@ -115,7 +117,7 @@ impl Drawer {
             );
         }
         // The first server and a count; a click lists them all.
-        if let Some((first, _)) = self.mcp.first() {
+        if let Some((first, _)) = self.mcp.first().filter(|_| chat.agent == agent::Agent::Claude) {
             let more = self.mcp.len() - 1;
             let text = if more == 0 { mcp_name(first).to_string() } else { format!("{}, +{more} more", mcp_name(first)) };
             let trouble = self.mcp.iter().any(|(_, s)| !connected(s));
@@ -140,7 +142,7 @@ impl Drawer {
         let notes = notes(chat).len();
         if notes > 0 {
             items.push(
-                item("󰃀", IRIS, count(notes, "note"))
+                item("󰃀", IRIS, format!("{notes} saved"))
                     .id("notes")
                     .cursor_pointer()
                     .hover(|d| d.opacity(0.8))

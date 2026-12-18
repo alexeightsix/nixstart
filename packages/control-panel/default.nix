@@ -64,15 +64,18 @@ let
   '';
 
   # Only what the binary is built from, so editing home.nix or nixos.nix does
-  # not recompile it.
+  # not recompile it. Rooted at packages/ for the ui crate it shares with the
+  # drawer (packages/drawer/ui, by path); the build runs in control-panel/.
   src = lib.fileset.toSource {
-    root = ./.;
+    root = ../.;
     fileset = lib.fileset.unions [
       ./Cargo.toml
       ./Cargo.lock
       ./src
       ./panel.zsh
       ./icons
+      ../drawer/ui/Cargo.toml
+      ../drawer/ui/src
     ];
   };
 
@@ -96,12 +99,21 @@ let
       })
     else
       drv;
-  cargoVendorDir = craneLib.vendorCargoDeps { inherit src overrideVendorCargoPackage; };
+  cargoVendorDir = craneLib.vendorCargoDeps {
+    cargoLock = ./Cargo.lock;
+    inherit overrideVendorCargoPackage;
+  };
 
   common = {
     inherit src cargoVendorDir;
     pname = "control-panel";
     version = "0.1.0";
+    cargoLock = ./Cargo.lock;
+    cargoToml = ./Cargo.toml;
+    postUnpack = ''
+      cd $sourceRoot/control-panel
+      sourceRoot="."
+    '';
     strictDeps = true;
     nativeBuildInputs = [ pkg-config ];
     buildInputs = [

@@ -1,28 +1,39 @@
 ---
 name: drawer
-description: Drive or inspect the drawer, the side-panel Claude Code chat on this desktop ($mod+a), with `drawer ctl`. Use when asked to do anything in the drawer or one of its chats (open, rename, close, pin, export a chat, change its model or mode, type or send a prompt, search), to read what a drawer chat said or is doing, or to hand a task to a drawer chat and wait for Claude's reply.
+description: Drive or inspect the drawer, the side-panel Claude Code and Codex chats on this desktop ($mod+a), with `drawer ctl`. Use when asked to do anything in the drawer or one of its chats (open, rename, close, pin, export a chat, change its model or mode, type or send a prompt, search), to read what a drawer chat said or is doing, or to hand a task to a drawer chat and wait for Claude's reply.
 ---
 
 # Driving the drawer
 
-The drawer (`packages/drawer`) is a GPUI panel of chats with Claude Code,
-each a tab. Everything the user can do in it with keys and clicks is also an
+The drawer (`packages/drawer`) is a GPUI panel of chats with Claude Code or
+Codex (OpenAI's models), in tabs that hold one or several. Everything the user can do in it with keys and clicks is also an
 **action** over its control socket, and its state can be read with
 **queries**. `drawer ctl` is the client.
 
 ## Rules
 
 - **Never answer a permission prompt or a question in a chat (`answer`,
-  `pick`, `answer_question`, `skip_question`) unless the user asked you to.**
-  Those are the user's decisions about what Claude may do. Report them
-  instead (`state` shows `chat.permission` and `chat.question`).
-- Sending a prompt (`send`) runs Claude on the user's subscription: only
-  when the user asked for it.
+  `pick`, `answer_question`, `skip_question`, or the answer card's
+  `fill_answer`, `use_recommended`, `submit_answers`) unless the user asked
+  you to.** Those are the user's decisions about what Claude may do. Report
+  them instead (`state` shows `chat.permission`, `chat.question`, and
+  `chat.answers`: the questions the latest reply asks in its text, a row
+  each with its `options`, `recommended` and `answer`).
+- Sending a prompt (`send`) runs Claude or Codex on the user's subscription:
+  only when the user asked for it. Neither switch a chat to another agent
+  (`agent`) unasked.
 - Do not `delete`, `close`, `reload`, `hide` or `stop` unless asked: a
   reload loses any running turn, and the user may be mid-chat.
 - Prefer passing `chat` explicitly. Without it an action goes to the chat
   on screen, which the user can change at any moment.
-- Paths (`path`, `folder`, `files`) must be absolute.
+- Paths (`path`, `folder`, `files`, `before`, `after`) must be absolute.
+- Where things go is the user's: do not file chats in folders (`file_chat`,
+  `folder`), schedule, unschedule or mark chats read-only (`schedule`,
+  `read_only`), move widgets (`move_widget`) or change the layout
+  (`todo_sidebar`, `tab_bar`) unasked. A read-only or scheduled chat
+  refuses `send`; `run_schedule` runs its schedule's text, only when asked.
+- Changes you make to files outside Edit and Write go into the chat's
+  Changes filter with `change`: see the `drawer-changes` skill.
 
 ## Using `drawer ctl`
 
@@ -39,8 +50,8 @@ it says so and exits 1; it never starts one.
   that reads as JSON (a number, `true`, a list, `null`) is sent as that,
   except fields that are always text (`text`, `title`, `query`, `pattern`,
   `command`, `keys`, `setting`, `value`, `option`, `session`, `path`,
-  `folder`).
-- A lone word fills the obvious field: `send`/`set_prompt` text, `rename`
+  `folder`, `before`, `after`, `patch`, `id`, `item`, `widget`).
+- A lone word fills the obvious field: `send`/`set_prompt`/`say`/`notify` text, `widget` id, `rename`
   title, `search` query, `files` pattern, `shell` command, `keys` keys,
   `open` chat, `import` session, `export` path, `set_folder` folder.
 - `--wait` after an action that answers with a `chat` (such as `send`)

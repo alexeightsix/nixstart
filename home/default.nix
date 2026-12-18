@@ -30,11 +30,13 @@
 
     ./desktop/apps/ghostty.nix
     ./desktop/apps/vicinae.nix
+    ./desktop/apps/drawer.nix
     ./desktop/apps/flameshot.nix
     ./desktop/apps/dunst.nix
     ./desktop/apps/gtk.nix
     ./desktop/apps/network.nix
     ./desktop/apps/google-drive.nix
+    ./desktop/apps/hex.nix
 
     ./dev/git.nix
     ./dev/neovim.nix

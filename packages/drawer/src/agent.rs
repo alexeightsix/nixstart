@@ -1,6 +1,7 @@
-//! The agent: Claude Code through claude-agent-acp, the Agent Client Protocol
-//! adapter (agentclientprotocol.com), on the subscription login. One process
-//! per chat, JSON-RPC over its stdin and stdout.
+//! The agents: Claude Code through claude-agent-acp and Codex through
+//! codex-acp, the Agent Client Protocol adapters (agentclientprotocol.com),
+//! on the subscription logins. One process per chat, JSON-RPC over its stdin
+//! and stdout.
 //!
 //! The adapter does the protocol's edge cases (permission choices, modes,
 //! models, resuming, titles, context and rate limits); this turns what it
@@ -8,7 +9,7 @@
 //! thread owns the protocol; nothing here blocks the UI.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     io::{self, BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
@@ -21,13 +22,56 @@ use std::{
 
 use serde_json::{Value, json};
 
-/// What Claude is told about where it runs.
+/// Which agent answers a chat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Agent {
+    #[default]
+    Claude,
+    /// OpenAI's models.
+    Codex,
+}
+
+impl Agent {
+    pub const ALL: [Agent; 2] = [Agent::Claude, Agent::Codex];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Agent::Claude => "Claude",
+            Agent::Codex => "Codex",
+        }
+    }
+
+    /// Its adapter's process. With an API key set the agent bills the key per
+    /// token instead of using the subscription login, so none is passed on.
+    fn command(self) -> Command {
+        let mut command = Command::new(match self {
+            Agent::Claude => "claude-agent-acp",
+            Agent::Codex => "codex-acp",
+        });
+        command.env_remove("ANTHROPIC_API_KEY").env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY");
+        command
+    }
+}
+
+/// Codex's Stop hook, the one Claude Code gets from home/dev/claude-plugins.nix.
+const STOP_HOOK: &str = "drawer hook stop";
+
+/// For Codex alone: its sandbox, which Claude Code does not have.
+const CODEX_PROMPT: &str = "Your commands run in a sandbox. `drawer ctl state`, `messages`, `tag`, `change` and \
+`widget todo` are let out of it when each is a command of its own, not in a pipe or with `&&`. Every other \
+`drawer ctl` command, and `sudo -A`, needs `sandbox_permissions: require_escalated`.";
+
+/// What the agent is told about where it runs.
 const SYSTEM_PROMPT: &str = "You are running in a side drawer on the user's Linux desktop, not \
 in a terminal. There is no terminal for a sudo password: run elevated commands as \
 `sudo -A ...`, which asks the user for their password in a dialog.";
 
 pub struct Options {
+    pub agent: Agent,
     pub cwd: PathBuf,
+    /// The model to start on, if not the agent's own choice.
+    pub model: Option<String>,
     /// A session id from an earlier `Event::SessionStarted`, to continue it.
     pub resume: Option<String>,
     /// Continue a copy of `resume` instead, leaving it as it was.
@@ -37,16 +81,21 @@ pub struct Options {
     pub load: bool,
     /// More for Claude's system prompt, after the drawer's own lines.
     pub instructions: String,
+    /// The drawer chat it answers, as `DRAWER_CHAT` for its hooks (`drawer hook stop`).
+    pub chat: Option<usize>,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
+            agent: Agent::Claude,
+            model: None,
             cwd: std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from),
             resume: None,
             fork: false,
             load: false,
             instructions: String::new(),
+            chat: None,
         }
     }
 }
@@ -78,6 +127,8 @@ pub enum Event {
     Permission { request: Value, tool: ToolCall, choices: Vec<Choice> },
     /// How full the context is, and the subscription's rate limits.
     Context { used: u64, size: u64, model: Option<String>, limits: Option<Limits> },
+    /// What the session has cost so far at API prices, in USD, as Claude Code works it out.
+    Cost(f64),
     /// The turn ended, with the tokens it read and wrote.
     TurnDone { stop_reason: String, input: u64, output: u64 },
     Error(String),
@@ -96,6 +147,8 @@ pub struct ToolCall {
     /// The input on one line: a command, a path, a pattern.
     pub input: Option<String>,
     pub output: Option<String>,
+    /// More of the output, to go after what came before (Codex streams it).
+    pub more: Option<String>,
     pub diff: Option<Diff>,
     /// The subagent's tool call (Task) this one ran under, if any.
     pub parent: Option<String>,
@@ -152,8 +205,17 @@ impl Form {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct PlanEntry {
     pub content: String,
-    /// "pending", "in_progress", "completed".
+    /// "pending", "in_progress", "completed"; in a widget also "failed", or "" for none.
     pub status: String,
+    /// A description, under it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// What a click on it does: a URL to open, or what would follow `drawer ctl`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub click: Option<String>,
+    /// What runs when it changes, by event (`change`, `done`, `fail`, `remove`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub hooks: std::collections::BTreeMap<String, String>,
     /// When its text or status last changed, in Unix seconds; the drawer sets it.
     #[serde(default)]
     #[schemars(skip)]
@@ -166,9 +228,10 @@ pub struct SlashCommand {
     pub description: String,
 }
 
-/// A session Claude Code has stored, from `list_sessions`.
+/// A session an agent has stored, from `list_sessions`.
 #[derive(Clone, Debug)]
 pub struct StoredSession {
+    pub agent: Agent,
     pub id: String,
     pub cwd: PathBuf,
     pub title: String,
@@ -209,6 +272,7 @@ pub struct Limits {
 }
 
 pub struct Session {
+    agent: Agent,
     child: Child,
     out: Arc<Mutex<Writer>>,
 }
@@ -223,8 +287,10 @@ struct Writer {
     /// Ids of `session/prompt` requests not yet answered. A prompt sent
     /// during a turn joins it, so the turn ends with the last answer.
     prompts: HashSet<u64>,
-    /// Tokens of the prompts answered so far in this turn.
-    turn: (u64, u64),
+    /// Messages steered into Codex's running turn and not yet taken, by request.
+    steers: HashMap<u64, Value>,
+    /// Why the last prompt ended, and the tokens of those answered so far in this turn.
+    turn: (String, u64, u64),
 }
 
 impl Writer {
@@ -258,6 +324,15 @@ impl Writer {
         }
     }
 
+    /// The turn's end, once nothing sent in it is still to be answered.
+    fn turn_end(&mut self) -> Option<Event> {
+        if !self.prompts.is_empty() || !self.steers.is_empty() || self.turn.0.is_empty() {
+            return None;
+        }
+        let (stop_reason, input, output) = std::mem::take(&mut self.turn);
+        Some(Event::TurnDone { stop_reason, input, output })
+    }
+
     fn start_session(&mut self, id: String) -> io::Result<()> {
         self.session = Some(id);
         for (method, params, notify) in std::mem::take(&mut self.queued) {
@@ -268,11 +343,21 @@ impl Writer {
 }
 
 impl Session {
+    /// Its process's id, which tells its events from those of the session before it.
+    pub fn process(&self) -> u32 {
+        self.child.id()
+    }
+
     pub fn start(opts: &Options) -> io::Result<(Session, Receiver<Event>)> {
-        let mut child = Command::new("claude-agent-acp")
-            // With ANTHROPIC_API_KEY set, Claude bills the key per token instead
-            // of using the subscription login, so it is never passed on.
-            .env_remove("ANTHROPIC_API_KEY")
+        let mut command = opts.agent.command();
+        if opts.agent == Agent::Codex {
+            let hook = json!({ "type": "command", "command": STOP_HOOK, "timeout": 10 });
+            command.env("CODEX_CONFIG", json!({ "hooks": { "Stop": [{ "hooks": [hook] }] } }).to_string());
+        }
+        if let Some(chat) = opts.chat {
+            command.env("DRAWER_CHAT", chat.to_string());
+        }
+        let mut child = command
             .current_dir(&opts.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -286,7 +371,8 @@ impl Session {
             session: None,
             queued: Vec::new(),
             prompts: HashSet::new(),
-            turn: (0, 0),
+            steers: HashMap::new(),
+            turn: Default::default(),
         }));
         let (tx, rx) = mpsc::channel();
 
@@ -296,8 +382,13 @@ impl Session {
             stderr.read_to_string(&mut text).ok();
             text
         });
-        let init = out.lock().unwrap().request("initialize", json!({ "protocolVersion": 1, "clientCapabilities": CAPABILITIES() }))?;
+        let init = out.lock().unwrap().request("initialize", json!({ "protocolVersion": 1, "clientCapabilities": capabilities(opts.agent) }))?;
         let reader = Reader {
+            agent: opts.agent,
+            model: opts.model.clone(),
+            asked: None,
+            signing_in: None,
+            hooks: None,
             out: out.clone(),
             tx: tx.clone(),
             cwd: opts.cwd.clone(),
@@ -315,7 +406,7 @@ impl Session {
             let stderr = (!stderr.is_empty()).then(|| stderr.lines().rev().take(5).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
             tx.send(Event::Exited { stderr }).ok();
         });
-        Ok((Session { child, out }, rx))
+        Ok((Session { agent: opts.agent, child, out }, rx))
     }
 
     /// Sends a message. Images go inline; other files go as links for Claude
@@ -336,13 +427,22 @@ impl Session {
                 }),
             });
         }
-        self.out.lock().unwrap().session_call("session/prompt", json!({ "prompt": prompt }), false)
+        let mut out = self.out.lock().unwrap();
+        // Claude Code takes a prompt sent mid-turn into the turn; Codex would hold it until the turn ends.
+        if self.agent == Agent::Codex && !out.prompts.is_empty() && let Some(session) = out.session.clone() {
+            let idle = json!({ "steering": { "idleBehavior": "promptRequired" } });
+            let id = out.request("_session/steering", json!({ "sessionId": session, "prompt": prompt, "_meta": idle }))?;
+            out.steers.insert(id, prompt.into());
+            return Ok(());
+        }
+        out.session_call("session/prompt", json!({ "prompt": prompt }), false)
     }
 
     /// Prompts sent and not answered yet: more than one when some joined a
     /// running turn.
     pub fn queued(&self) -> usize {
-        self.out.lock().unwrap().prompts.len()
+        let out = self.out.lock().unwrap();
+        out.prompts.len() + out.steers.len()
     }
 
     /// Stops the turn; it ends with `TurnDone { stop_reason: "cancelled", .. }`.
@@ -386,9 +486,12 @@ impl Session {
 
 /// What the drawer tells the adapter it can take: cursors before each user
 /// message, and `_session/rewind` to them (a JetBrains AIR extension that
-/// claude-agent-acp implements).
-#[allow(non_snake_case)]
-fn CAPABILITIES() -> Value {
+/// claude-agent-acp implements; codex-acp has no rewind, and for AIR it would
+/// send tool calls in a shape of AIR's own).
+fn capabilities(agent: Agent) -> Value {
+    if agent == Agent::Codex {
+        return json!({ "elicitation": { "form": {} } });
+    }
     json!({
         // AskUserQuestion's questions, as a form.
         "elicitation": { "form": {} },
@@ -397,11 +500,11 @@ fn CAPABILITIES() -> Value {
     })
 }
 
-/// The sessions Claude Code has stored, newest first, from a short-lived
+/// The sessions `agent` has stored, newest first, from a short-lived
 /// adapter. Blocks: call it off the UI thread.
-pub fn list_sessions() -> io::Result<Vec<StoredSession>> {
-    let mut child = Command::new("claude-agent-acp")
-        .env_remove("ANTHROPIC_API_KEY")
+pub fn list_sessions(agent: Agent) -> io::Result<Vec<StoredSession>> {
+    let mut child = agent
+        .command()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -427,6 +530,7 @@ pub fn list_sessions() -> io::Result<Vec<StoredSession>> {
         let result = call(2 + page, "session/list", params)?["result"].take();
         for s in result["sessions"].as_array().map_or(&[][..], |s| s) {
             sessions.push(StoredSession {
+                agent,
                 id: str_of(&s["sessionId"]),
                 cwd: PathBuf::from(str_of(&s["cwd"])),
                 title: str_of(&s["title"]),
@@ -451,6 +555,15 @@ impl Drop for Session {
 }
 
 struct Reader {
+    agent: Agent,
+    /// The model to set once the session is open.
+    model: Option<String>,
+    /// The session being opened, if an earlier one: not every adapter repeats its id.
+    asked: Option<String>,
+    /// The sign-in request, while the browser has it, and the session to open after.
+    signing_in: Option<(u64, Option<String>)>,
+    /// The request for Codex's list of hooks.
+    hooks: Option<u64>,
     out: Arc<Mutex<Writer>>,
     tx: Sender<Event>,
     cwd: PathBuf,
@@ -478,16 +591,26 @@ impl Reader {
     }
 
     fn open(&mut self, resume: Option<String>) -> io::Result<()> {
-        let mut params = json!({
+        let prompt = format!("{SYSTEM_PROMPT}\n\n{}", self.instructions);
+        let mut params = if self.agent == Agent::Codex {
+            let text = format!("{prompt}\n\n{CODEX_PROMPT}");
+            json!({
+                "cwd": self.cwd,
+                "mcpServers": [],
+                "systemPrompt": { "mode": "append", "content": [{ "type": "text", "text": text }] },
+            })
+        } else { json!({
             "cwd": self.cwd,
             "mcpServers": [],
             // Claude Code loads the MCP servers of the user's settings, plugins and
             // claude.ai account itself; Chrome's needs its flag, as on the command line.
             "_meta": {
-                "systemPrompt": { "append": format!("{SYSTEM_PROMPT}\n\n{}", self.instructions).trim_end() },
-                "claudeCode": { "options": { "extraArgs": { "chrome": null } } },
+                "systemPrompt": { "append": prompt.trim_end() },
+                // Claude Code's own result messages too, for what the session costs.
+                "claudeCode": { "options": { "extraArgs": { "chrome": null } }, "emitRawSDKMessages": [{ "type": "result" }] },
             },
-        });
+        }) };
+        self.asked = resume.clone();
         let method = match &resume {
             Some(id) => {
                 params["sessionId"] = id.clone().into();
@@ -525,28 +648,71 @@ impl Reader {
         if message["method"] == "session/update" {
             return Ok(update(&message["params"]["update"]).into_iter().collect());
         }
+        if message["method"] == "_claude/sdkMessage" {
+            return Ok(message["params"]["message"]["total_cost_usd"].as_f64().map(Event::Cost).into_iter().collect());
+        }
         // A response to one of ours.
         let Some(id) = id else { return Ok(vec![]) };
         if id == self.init {
+            if self.agent == Agent::Codex {
+                let hooks = self.out.lock().unwrap().request("_codex/hooks/list", json!({ "cwd": self.cwd }))?;
+                self.hooks = Some(hooks);
+            }
             let resume = self.resume.take();
             self.open(resume)?;
             return Ok(vec![]);
         }
+        if self.hooks == Some(id) {
+            self.hooks = None;
+            self.trust_hook(&message["result"])?;
+            return Ok(vec![]);
+        }
+        if let Some((_, resume)) = self.signing_in.take_if(|(request, _)| *request == id) {
+            if message["error"].is_null() {
+                self.open(resume)?;
+                return Ok(vec![]);
+            }
+            let why = error_text(&message["error"]);
+            return Ok(vec![Event::Error(format!("Not signed in to ChatGPT: {why}. Start a new chat to try again."))]);
+        }
         if let Some((_, resuming)) = self.opening.filter(|(opening, _)| *opening == id) {
             self.opening = None;
+            // Signed out: Codex opens ChatGPT's sign-in page in the browser, and answers once it is done.
+            if self.agent == Agent::Codex && message["error"]["code"] == AUTH_REQUIRED {
+                let request = self.out.lock().unwrap().request("authenticate", json!({ "methodId": "chat-gpt" }))?;
+                self.signing_in = Some((request, self.asked.take()));
+                return Ok(vec![Event::Error("Sign in to ChatGPT in the browser page that just opened. Your message goes once you have.".into())]);
+            }
             if !message["error"].is_null() && resuming {
                 // The session is gone (deleted, or from another machine): start afresh.
                 self.open(None)?;
                 return Ok(vec![Event::Error("Could not continue the earlier session; this is a new one.".into())]);
             }
             let result = &message["result"];
-            let Some(session) = result["sessionId"].as_str().map(String::from) else {
+            // A resumed or loaded session keeps the id it was asked for by.
+            let asked = self.asked.take().filter(|_| message["error"].is_null() && !self.fork);
+            let Some(session) = result["sessionId"].as_str().map(String::from).or(asked) else {
                 return Ok(vec![Event::Error(error_text(&message["error"]))]);
             };
-            self.out.lock().unwrap().start_session(session.clone())?;
+            let mut out = self.out.lock().unwrap();
+            // Before what waits for the session, so the first prompt is on it.
+            if let Some(model) = self.model.take() {
+                let params = json!({ "sessionId": session, "configId": "model", "value": model });
+                out.request("session/set_config_option", params)?;
+            }
+            out.start_session(session.clone())?;
             return Ok(vec![Event::SessionStarted { id: session }, Event::Settings(settings(result))]);
         }
         let mut out = self.out.lock().unwrap();
+        if let Some(prompt) = out.steers.remove(&id) {
+            // The turn ended before it could join: it is a prompt of its own.
+            if message["error"].is_null() && matches!(message["result"]["outcome"].as_str(), Some("promptRequired" | "failed")) {
+                out.session_call("session/prompt", json!({ "prompt": prompt }), false)?;
+                return Ok(vec![]);
+            }
+            let failed = (!message["error"].is_null()).then(|| Event::Error(error_text(&message["error"])));
+            return Ok(failed.into_iter().chain(out.turn_end()).collect());
+        }
         let prompt = out.prompts.remove(&id);
         let mut events = Vec::new();
         if !message["error"].is_null() {
@@ -554,18 +720,36 @@ impl Reader {
         }
         if prompt {
             let Event::TurnDone { stop_reason, input, output } = turn_done(&message) else { unreachable!() };
-            out.turn = (out.turn.0 + input, out.turn.1 + output);
             // Prompts sent during the turn joined it: it ends with the last one's answer.
-            if out.prompts.is_empty() {
-                let (input, output) = std::mem::take(&mut out.turn);
-                events.push(Event::TurnDone { stop_reason, input, output });
-            }
+            out.turn = (stop_reason, out.turn.1 + input, out.turn.2 + output);
+            events.extend(out.turn_end());
         } else if message["result"]["configOptions"].is_array() {
             events.push(Event::Settings(settings(&message["result"])));
         }
         Ok(events)
     }
 }
+
+impl Reader {
+    /// Codex runs a hook only once it is trusted: the drawer trusts its own,
+    /// by its exact command, and no other.
+    fn trust_hook(&self, listed: &Value) -> io::Result<()> {
+        let hooks: Vec<Value> = listed["hooks"]
+            .as_array()
+            .map_or(&[][..], |h| h)
+            .iter()
+            .filter(|h| h["command"] == STOP_HOOK && h["trustStatus"] != "trusted")
+            .map(|h| json!({ "key": h["key"], "currentHash": h["currentHash"] }))
+            .collect();
+        if !hooks.is_empty() {
+            self.out.lock().unwrap().request("_codex/hooks/trust", json!({ "cwd": self.cwd, "hooks": hooks }))?;
+        }
+        Ok(())
+    }
+}
+
+/// The protocol's error code for an agent that is not signed in.
+const AUTH_REQUIRED: i64 = -32000;
 
 fn error_text(error: &Value) -> String {
     let message = error["message"].as_str().unwrap_or("The agent failed.");
@@ -590,6 +774,8 @@ fn settings(v: &Value) -> Vec<Setting> {
                 .map_or(&[][..], |a| a)
                 .iter()
                 .map(|v| (str_of(&v["value"]), str_of(&v["name"])))
+                // codex-acp calls GPT-6.3 Astra "6.3 Astra".
+                .map(|(value, name)| if value.starts_with("gpt-") && !name.starts_with("GPT") { (value, format!("GPT-{name}")) } else { (value, name) })
                 .collect(),
         })
         .collect()
@@ -604,6 +790,10 @@ fn update(u: &Value) -> Option<Event> {
     match u["sessionUpdate"].as_str()? {
         // A subagent's own words stay inside it: its result comes back as its tool's output.
         "agent_message_chunk" | "agent_thought_chunk" if !u["_meta"]["claudeCode"]["parentToolUseId"].is_null() => None,
+        // What the Stop hook said to Codex: the adapter sends it as reply text, with no message id.
+        "agent_message_chunk" if u["messageId"].is_null() && str_of(&u["content"]["text"]).starts_with("Stop hook ") => {
+            u["content"]["text"].as_str().map(|t| Event::ThoughtDelta(t.into()))
+        }
         "agent_message_chunk" => u["content"]["text"].as_str().map(|t| Event::TextDelta(t.into())),
         "agent_thought_chunk" => u["content"]["text"].as_str().map(|t| Event::ThoughtDelta(t.into())),
         "user_message_chunk" => u["content"]["text"]
@@ -658,13 +848,18 @@ fn tool_call(u: &Value) -> ToolCall {
     };
     // A completed command with nothing to say.
     let output = output.or_else(|| (response["noOutputExpected"] == true).then(|| "done".into()));
+    // Codex's chunks can miss some of a command's output; its end has all of it (default.nix).
+    let whole = text(&u["_meta"]["terminal_output_whole"]);
+    let input = u["rawInput"].as_object().filter(|o| !o.is_empty()).map(|_| input_summary(&u["rawInput"]));
     ToolCall {
         id: str_of(&u["toolCallId"]),
-        title: text(&u["title"]),
+        // Codex titles a command with the command, on its own lines: as the input, it shows once.
+        title: text(&u["title"]).map(|t| if input.as_ref().is_some_and(|i| *i == one_line(&t)) { one_line(&t) } else { t }),
         kind: text(&u["kind"]),
         status: text(&u["status"]),
-        input: u["rawInput"].as_object().filter(|o| !o.is_empty()).map(|_| input_summary(&u["rawInput"])),
-        output,
+        input,
+        more: text(&u["_meta"]["terminal_output_delta"]["data"]).filter(|_| whole.is_none()),
+        output: whole.or(output),
         diff,
         parent: text(&u["_meta"]["claudeCode"]["parentToolUseId"]),
         plan: text(&u["rawInput"]["plan"]),
@@ -698,6 +893,10 @@ fn turn_done(response: &Value) -> Event {
 fn input_summary(input: &Value) -> String {
     let keys = ["command", "file_path", "path", "pattern", "url", "query", "description", "prompt"];
     let text = keys.iter().find_map(|k| input[k].as_str()).map_or_else(|| input.to_string(), String::from);
+    one_line(&text)
+}
+
+fn one_line(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() > 400 { line.chars().take(400).chain(['…']).collect() } else { line }
 }
@@ -759,6 +958,8 @@ mod tests {
     fn text_title_and_context_updates() {
         let chunk = parse(r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hi"}}"#);
         assert_eq!(update(&chunk), Some(Event::TextDelta("Hi".into())));
+        let hook = parse(r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Stop hook blocked the request: todo\n\n"}}"#);
+        assert_eq!(update(&hook), Some(Event::ThoughtDelta("Stop hook blocked the request: todo\n\n".into())));
         let title = parse(r#"{"sessionUpdate":"session_info_update","title":"Three-word greeting"}"#);
         assert_eq!(update(&title), Some(Event::Title("Three-word greeting".into())));
         let usage = parse(
@@ -773,6 +974,18 @@ mod tests {
                 limits: Some(Limits { five_hour: 0.47, seven_day: 0.14 }),
             })
         );
+    }
+
+    #[test]
+    fn a_codex_commands_end_has_all_its_output() {
+        let call = |u: &str| match update(&parse(u)) {
+            Some(Event::Tool(call)) => (call.output, call.more),
+            other => panic!("{other:?}"),
+        };
+        let chunk = r#"{"sessionUpdate":"tool_call_update","toolCallId":"t","_meta":{"terminal_output_delta":{"data":"two\n"}}}"#;
+        assert_eq!(call(chunk), (None, Some("two\n".into())));
+        let end = r#"{"sessionUpdate":"tool_call_update","toolCallId":"t","status":"completed","_meta":{"terminal_output_whole":"one\ntwo\n","terminal_output_delta":{"data":"two\n"}}}"#;
+        assert_eq!(call(end), (Some("one\ntwo\n".into()), None));
     }
 
     #[test]

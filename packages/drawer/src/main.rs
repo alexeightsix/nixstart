@@ -5,7 +5,8 @@
 //!
 //!   drawer           show, or hide the shown one ($mod+a)
 //!   drawer --new     show, or start another chat in the shown one ($mod+n)
-//!   drawer --push    as `drawer`, with tiled windows pushed aside ($mod+Shift+a)
+//!   drawer --push    only show, with tiled windows pushed aside ($mod+Shift+a):
+//!                    never hides, never starts a chat
 //!   drawer --attend  show the chat waiting on you, else one with an unread answer
 //!   drawer ctl …     drive the running drawer: any action or query (instance.rs)
 //!
@@ -17,13 +18,19 @@
 #![recursion_limit = "256"]
 
 mod agent;
+mod answers;
 mod chat;
 mod clipboard;
 mod drawer;
 mod i3;
 mod instance;
 mod nvim;
+mod settings;
 mod store;
+mod schedule;
+mod usage;
+mod voice;
+mod widget;
 
 use std::time::Duration;
 
@@ -42,23 +49,31 @@ fn main() {
     if args.first().is_some_and(|a| a == "ctl") {
         std::process::exit(instance::ctl(&args[1..]));
     }
+    // Claude Code's hooks for drawer chats: `drawer hook stop`.
+    if args.first().is_some_and(|a| a == "hook") {
+        std::process::exit(instance::hook(&args[1..]));
+    }
     // The control API's reference, generated from the code: markdown, or the JSON Schema.
     if args.first().is_some_and(|a| a == "api") {
         match args.get(1).map(String::as_str) {
             Some("--json") => println!("{:#}", drawer::api::schema()),
+            // The settings file's schema: `drawer api --settings`.
+            Some("--settings") => println!("{:#}", serde_json::json!(schemars::schema_for!(settings::Settings))),
             _ => print!("{}", drawer::api::reference()),
         }
         return;
     }
     let flag = |name: &str| args.iter().any(|a| a == name);
     let push = flag("--push");
-    // The first protocol's words, which an older running drawer also takes.
+    // The first protocol's words, which an older running drawer also takes;
+    // `--push` sends a `show` action instead of the old `toggle-push`.
     let word = if flag("--new") {
         "new-chat"
     } else if flag("--attend") {
         "attend"
     } else if push {
-        "toggle-push"
+        // Show only: a running drawer stays up (and makes room) rather than hiding.
+        r#"{"action":"show","push":true}"#
     } else {
         "toggle"
     };
@@ -114,6 +129,8 @@ fn main() {
                     d.save_when_settled();
                     d.write_status();
                     d.check_waiters();
+                    d.refresh_widgets(cx);
+                    d.run_schedules(cx);
                 });
                 if checked.is_err() {
                     break;

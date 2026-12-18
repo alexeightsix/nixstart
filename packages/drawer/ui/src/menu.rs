@@ -38,28 +38,42 @@ pub fn menu(title: impl Into<SharedString>, items: Vec<(SharedString, bool, OnCl
         .children(items)
 }
 
-/// A right-click menu: actions with an optional key hint, each closing it.
-pub fn context_menu(items: Vec<(SharedString, &'static str, OnClick)>) -> impl IntoElement {
-    let items = items.into_iter().enumerate().map(|(i, (label, hint, handler))| {
-        div()
-            .id(("context-item", i))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_6()
-            .px_3()
-            .py_1()
-            .rounded_md()
-            .text_sm()
-            .cursor_pointer()
-            .hover(|d| d.bg(iris(0x33)))
-            .on_click(move |_, window, cx| handler(window, cx))
-            .child(label)
-            .child(div().text_xs().text_color(rgb(MUTED)).child(hint))
+/// A row of a context menu: an icon in its colour, a label, a quiet hint at
+/// the right (a key, or the chevron of a row that opens a page).
+pub struct MenuItem {
+    pub icon: &'static str,
+    pub color: u32,
+    pub label: SharedString,
+    pub hint: &'static str,
+    pub on_click: OnClick,
+}
+
+/// A right-click menu: its rows in groups, a line between them. Empty groups
+/// leave no line.
+pub fn context_menu(groups: Vec<Vec<MenuItem>>) -> impl IntoElement {
+    let groups = groups.into_iter().filter(|g| !g.is_empty()).enumerate().map(|(g, items)| {
+        let rows = items.into_iter().enumerate().map(move |(i, MenuItem { icon, color, label, hint, on_click })| {
+            div()
+                .id(("context-item", g * 100 + i))
+                .flex()
+                .items_center()
+                .gap_2p5()
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .cursor_pointer()
+                .hover(|d| d.bg(iris(0x33)))
+                .on_click(move |_, window, cx| on_click(window, cx))
+                .child(crate::chip_glyph(icon).w(gpui::rems(1.)).text_color(rgb(color)))
+                .child(div().flex_1().child(label))
+                .child(div().pl_4().font_family(MONO).text_xs().text_color(rgb(MUTED)).child(hint))
+        });
+        div().flex().flex_col().when(g > 0, |d| d.mt_1().pt_1().border_t_1().border_color(white(0x12))).children(rows)
     });
     div()
         .id("context-menu")
-        .min_w(gpui::px(180.))
+        .min_w(gpui::px(200.))
         .p_1()
         .flex()
         .flex_col()
@@ -72,7 +86,7 @@ pub fn context_menu(items: Vec<(SharedString, &'static str, OnClick)>) -> impl I
         .text_color(rgb(TEXT))
         // Clicks on the menu are its own, not the backdrop's that closes it.
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .children(items)
+        .children(groups)
 }
 
 /// A short note floating over the window, such as "Copied".

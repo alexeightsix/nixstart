@@ -18,13 +18,37 @@ pub struct Saved {
     /// How opaque the drawer's background is, in percent (25 to 100).
     #[serde(default = "crate::drawer::default_opacity")]
     pub opacity: f32,
+    /// Off, the background is opaque whatever `opacity` says.
+    #[serde(default = "crate::drawer::default_transparent")]
+    pub transparent: bool,
     /// The filter chips' order, by message kind.
     #[serde(default)]
     pub filter_order: Vec<String>,
+    /// The key that starts a reference to another chat.
+    #[serde(default)]
+    pub agent_key: Option<char>,
     /// The skills loaded into each new chat's base prompt.
     #[serde(default = "crate::drawer::default_skills")]
     pub skills: Vec<String>,
-    /// The panes, row by row, by chat.
+    /// Each agent's models, as its last session listed them.
+    #[serde(default)]
+    pub models: std::collections::BTreeMap<crate::agent::Agent, Vec<(String, String)>>,
+    /// Claude's plan limits as a turn last told them, and when (Unix seconds).
+    #[serde(default)]
+    pub claude_limits: Option<(u64, crate::agent::Limits)>,
+    /// The models left out of the model menu.
+    #[serde(default)]
+    pub hidden_models: Vec<String>,
+    /// Folders folded in the chat list.
+    #[serde(default)]
+    pub folded_folders: Vec<String>,
+    /// The chat list shows the history.
+    #[serde(default)]
+    pub history_open: bool,
+    /// The tabs in order, each with its split.
+    #[serde(default)]
+    pub tabs: Vec<crate::drawer::Tab>,
+    /// Older saves' one grid for the whole drawer, row by row (`from_rows`).
     #[serde(default)]
     pub panes: Vec<Vec<usize>>,
     /// The todo sidebar's side and whether it is collapsed.
@@ -35,17 +59,30 @@ pub struct Saved {
     /// Its width in px; None until it has been dragged.
     #[serde(default)]
     pub todo_width: Option<f32>,
+    /// The prompt's height in px; 0 until it has been dragged.
+    #[serde(default)]
+    pub prompt_height: f32,
+    /// The todo statuses shown; all when empty.
+    #[serde(default)]
+    pub todo_filter: Vec<String>,
     #[serde(default)]
     pub tab_side: crate::drawer::TabSide,
     #[serde(default)]
+    pub banner_position: crate::drawer::BannerPosition,
+    #[serde(default)]
     pub tabs_collapsed: bool,
     #[serde(default)]
+    pub diff_split: bool,
+    #[serde(default)]
+    pub todos_board: bool,
+    #[serde(default)]
     pub notifications: Vec<crate::drawer::Notification>,
-    /// Pane sizes as weights: by chat within its row, and by a row's first chat.
+    /// The spoken commands turned off, by their words: until when (Unix seconds), or no end.
     #[serde(default)]
-    pub pane_widths: std::collections::HashMap<usize, f32>,
+    pub hooks_off: std::collections::BTreeMap<String, Option<u64>>,
+    /// The voice replies are read in (`alba` when none).
     #[serde(default)]
-    pub row_heights: std::collections::HashMap<usize, f32>,
+    pub voice: Option<String>,
 }
 
 /// The drawer's own folder: the saved chats and pasted images.

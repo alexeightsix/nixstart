@@ -18,20 +18,26 @@ use super::*;
 #[serde(tag = "query", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
     /// The window (`visible`, `push`, `width`, `percent`, `text_size`, `view`), `active` (the
-    /// focused pane's chat), `panes` (the chats on screen, row by row), `zoomed`, `tabs` in order
-    /// (`chat`, `title`, `pinned`, `busy`, `unread`, `waiting`), every chat in `chats` (open or in
-    /// history, with `folder`), `stored` Claude Code sessions (after `toggle_history`),
+    /// focused pane's chat), `panes` (the chats on screen, each with its place as shares of the
+    /// whole: `x`, `y`, `width`, `height`), `zoomed`, `tabs` in order (`title`, `chat`: the one it
+    /// shows, `chats`: each chat in it with `chat`, `title`, `pinned`, `busy`, `unread`,
+    /// `waiting`), every chat in `chats` (open or in
+    /// history, with `folder` (where it works), `in_folder`, `read_only`, `scheduled`), `folders` (of
+    /// the chat list: `name`, `folded`), `history_open`, `stored` sessions of both agents (after `toggle_history`), `models` (each agent's) and
+    /// `hidden_models`, `usage` (tokens by day and model, after `toggle_usage`), `talking` (the chat read aloud),
     /// `renaming`, `search`, `focused`, `menu`, `footer_menu`, `completion`, `mcp`, `skills` (each
     /// skill there is: `name`, `description`, `loaded` into new chats' prompts); and `chat`: that
     /// chat's `busy`, `waiting`, `queued` (prompts not answered yet), `prompt` (text, Neovim
     /// mode), `vim` (vim editing on), `files`, `settings` (id, current, options), `permission`,
-    /// `question`, `notes`, `todo` (the todo list: `content`, `status`), `expanded`, `meta`
-    /// (model, context, tokens, limits), `messages` (count), `commands`.
+    /// `question`, `notes` (saved messages), `tags` (each with its count), `todo` (the todo list: `content`, `status`), `widgets` (the
+    /// sidebar's other lists, with `items`, `hidden` and `error`: why a command failed), `expanded`, `meta`
+    /// (model, context, tokens, limits), `in_folder`, `read_only`, `schedule` (`cron`, `text`,
+    /// `paused`, `since`, `next`), `messages` (count), `commands`.
     State { chat: Option<usize> },
     /// `messages` from index `from`: each with `index`, `kind` (user, agent, thought, plan,
     /// question, tool, error) and `text` (what its copy button copies); tools add `title`,
     /// `tool_kind`, `status`, `waiting`, `parent`; questions add `answer`, `waiting`; user
-    /// messages `files`; notes `noted`.
+    /// messages `files`; saved ones `noted`; hidden ones `hidden`; tagged ones `tags`.
     Messages { chat: Option<usize>, from: Option<usize> },
     /// `files`: what `@pattern` would offer: the chat folder's files, or any folder's entries for
     /// a path from `/` or `~`.
@@ -157,26 +163,38 @@ impl Drawer {
         let tabs: Vec<Value> = self
             .tab_order()
             .into_iter()
-            .filter_map(|id| self.chat(id))
-            .map(|c| {
-                json!({ "chat": c.id, "title": c.title, "pinned": c.pinned, "busy": c.busy, "unread": c.unread, "waiting": c.waiting() })
+            .map(|id| {
+                let chats: Vec<Value> = self
+                    .tab_chats(id)
+                    .into_iter()
+                    .filter_map(|id| self.chat(id))
+                    .map(|c| {
+                        json!({ "chat": c.id, "title": c.title, "pinned": c.pinned, "busy": c.busy, "unread": c.unread, "waiting": c.waiting() })
+                    })
+                    .collect();
+                json!({ "chat": id, "title": self.tab_title(id), "chats": chats })
             })
             .collect();
+        let tab = self.tab();
+        let places = if tab.zoomed { vec![(self.active, [0., 0., 1., 1.])] } else { tab.layout.rects() };
+        let panes: Vec<Value> =
+            places.into_iter().map(|(id, [x, y, w, h])| json!({ "chat": id, "x": x, "y": y, "width": w, "height": h })).collect();
         let chats: Vec<Value> = self
             .chats
             .iter()
             .map(|c| {
                 let updated = c.updated.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
                 json!({
-                    "chat": c.id, "title": c.title, "open": c.open, "pinned": c.pinned,
+                    "chat": c.id, "title": c.title, "agent": c.agent, "open": c.open, "pinned": c.pinned,
                     "folder": self.folder(c), "messages": c.messages.len(), "updated": updated,
+                    "in_folder": c.in_folder, "read_only": c.read_only, "scheduled": c.schedule.is_some(),
                 })
             })
             .collect();
         let stored: Vec<Value> = self
             .stored
             .iter()
-            .map(|s| json!({ "session": s.id, "title": s.title, "folder": s.cwd, "updated": s.updated }))
+            .map(|s| json!({ "session": s.id, "agent": s.agent, "title": s.title, "folder": s.cwd, "updated": s.updated }))
             .collect();
         let settings: Vec<Value> = chat
             .settings
@@ -199,29 +217,43 @@ impl Drawer {
             "percent": self.width as f32 * 100. / self.area.w as f32,
             "text_size": self.text_size,
             "opacity": self.opacity,
+            "transparent": self.transparent,
             "filter_order": conversation::filter_order(&self.filter_order),
+            "agent_key": self.agent_key,
             "view": match self.view {
                 View::Chat => "chat",
-                View::History => "history",
                 View::Settings => "settings",
+                View::Usage => "usage",
+                View::Todos => "todos",
             },
             "active": self.active,
-            "panes": self.pane_rows(),
-            "zoomed": self.zoomed,
-            "pane_sizes": self.pane_sizes(),
+            "panes": panes,
+            "zoomed": tab.zoomed,
             "tab_side": self.tab_side,
+            "banner_position": self.banner_position,
             "tabs_collapsed": self.tabs_collapsed,
+            "diff_split": self.diff_split,
+            "todos_board": self.todos_board,
             "notifications": self.notifications.len(),
+            "prompt_height": self.prompt_height,
             "todo_sidebar": {
                 "left": self.todo_left,
                 "collapsed": self.todo_collapsed,
                 "width": self.todo_width,
+                "filter": self.todo_filter,
                 "editing": self.todo_edit.as_ref().map(|(id, p)| json!({ "chat": id, "text": p.text })),
             },
+            "voice": self.voice_state(),
+            "talking": self.talking(),
+            "models": self.models,
+            "hidden_models": self.hidden_models,
+            "usage": self.usage,
             "tabs": tabs,
             "chats": chats,
+            "folders": self.folders().into_iter().map(|f| json!({ "folded": self.folded_folders.contains(&f), "name": f })).collect::<Vec<_>>(),
+            "history_open": self.history_open,
             "stored": stored,
-            "renaming": self.renaming.as_ref().map(|(id, p)| json!({ "chat": id, "text": p.text })),
+            "renaming": self.renaming.as_ref().map(|(id, p)| json!({ "chat": id, "text": p.text, "tags_of": self.tagging })),
             "search": self.search.as_ref().map(|s| json!({ "query": s.prompt.text, "matches": s.matches, "current": s.current })),
             "focused": self.focused,
             "menu": self.menu,
@@ -242,14 +274,34 @@ impl Drawer {
                 "queued": self.sessions.get(&id).map_or(0, |s| s.queued()),
                 "prompt": { "text": chat.prompt.text, "mode": chat.prompt.mode },
                 "vim": chat.vim,
+                "voice": chat.voice,
+                "muted": chat.muted,
+                "agent": chat.agent,
+                "in_folder": chat.in_folder,
+                "read_only": chat.read_only,
+                // With the next time it runs (Unix seconds), within a week and a day.
+                "schedule": chat.schedule.as_ref().map(|s| {
+                    let mut json = json!(s);
+                    json["next"] = json!(s.next(crate::schedule::now(), self.utc_offset));
+                    json
+                }),
+                // What the agent has not been told yet: messages from this one on.
+                "unseen": chat.unseen,
                 "filter": chat.filter,
+                "todo_hidden": chat.todo_hidden,
                 "files": chat.files,
                 "shell_output_pending": !chat.shell_context.is_empty(),
                 "settings": settings,
                 "permission": permission(chat),
                 "question": question(chat),
+                "answers": super::answers::state(chat),
                 "notes": notes(chat),
+                "tags": chat.tag_counts(),
                 "todo": chat.todo(),
+                "widgets": chat.widgets,
+                // The todo list changed since the user's last message.
+                "todo_turn": chat.todo_turn,
+                "quest": chat.quest,
                 "expanded": self.expanded.iter().filter(|(c, _)| *c == id).map(|(_, i)| i).collect::<Vec<_>>(),
                 "meta": chat.meta,
                 "messages": chat.messages.len(),
@@ -274,7 +326,22 @@ pub(super) fn wait_reason(chat: &Chat) -> Option<&'static str> {
 
 /// Messages from `from` on, as JSON.
 pub(super) fn messages(chat: &Chat, from: usize) -> Vec<Value> {
-    chat.messages.iter().enumerate().skip(from).map(|(i, m)| message(i, m, chat.bookmarks.contains(&i))).collect()
+    chat.messages
+        .iter()
+        .enumerate()
+        .skip(from)
+        .map(|(i, m)| {
+            let mut json = message(i, m, chat.bookmarks.contains(&i));
+            if chat.hidden.contains(&i) {
+                json["hidden"] = true.into();
+            }
+            let tags = chat.tags_of(i);
+            if !tags.is_empty() {
+                json["tags"] = json!(tags);
+            }
+            json
+        })
+        .collect()
 }
 
 /// A message as JSON: its index, kind and text (what its copy button copies),

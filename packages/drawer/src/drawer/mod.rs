@@ -4,6 +4,7 @@
 //! over the files below, by concern.
 
 mod action;
+mod answers;
 pub mod api;
 mod chats;
 mod composer;
@@ -13,6 +14,7 @@ mod footer;
 mod format;
 mod history;
 mod keys;
+mod layout;
 mod memo;
 mod notice;
 mod prefs;
@@ -20,17 +22,23 @@ mod menus;
 mod panes;
 mod prompt;
 mod query;
+mod quest;
+mod scheduled;
 mod search;
 mod session;
 mod tab_bar;
 pub use tab_bar::TabSide;
-pub use notice::Notification;
+pub use layout::Tab;
+pub use notice::{BannerPosition, Notification};
 mod todo;
+mod usage;
+mod voice;
+mod widgets;
 mod window;
 
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -51,7 +59,7 @@ use crate::{
 };
 use composer::{mode_color, text_field};
 use files::attachment;
-use format::{ago, count, model_name, tilde, tokens};
+use format::{age, ago, count, model_name, tilde, tokens};
 use memo::Memo;
 use prompt::start_nvim;
 
@@ -68,18 +76,25 @@ const MAX_PERCENT: f32 = 100.;
 /// The quick-size buttons.
 const PRESETS: [i32; 5] = [25, 33, 50, 75, 100];
 /// The background's opacity, in percent: its range, and the start (the glass look).
-const OPACITIES: std::ops::RangeInclusive<f32> = 25.0..=100.0;
+const OPACITIES: std::ops::RangeInclusive<f32> = 25.0..=95.0;
 pub fn default_opacity() -> f32 {
     85.
 }
+pub fn default_transparent() -> bool {
+    true
+}
+/// The todo sidebar's width in px: where it starts, and how far its edge drags.
+const TODO_WIDTH: f32 = 240.;
+const TODO_WIDTHS: std::ops::RangeInclusive<f32> = 180.0..=480.0;
+/// The key that starts a reference to another chat, unless set otherwise;
+/// and those it may be: not one with a meaning of its own (/, @, !).
+const AGENT_KEY: char = '>';
+pub const AGENT_KEYS: [char; 6] = ['>', '#', '%', '&', '^', '+'];
+/// The todo steps' statuses, as the filter names them.
+pub const TODO_STATUSES: [&str; 3] = ["pending", "in_progress", "completed"];
 /// What Ctrl+Shift+Left and Ctrl+Shift+Right change the width by.
 const STEP_PERCENT: f32 = 5.;
 /// The rem size, in px, and what Ctrl+= and Ctrl+- move between.
-/// The todo sidebar's width in px, until it is dragged, and how far a drag
-/// can take it.
-const TODO_WIDTH: f32 = 240.;
-const TODO_WIDTHS: std::ops::RangeInclusive<f32> = 180.0..=480.0;
-
 const TEXT_SIZE: f32 = 16.;
 const TEXT_SIZES: std::ops::RangeInclusive<f32> = 12.0..=24.0;
 /// How long the window must sit still before its position is checked.
@@ -105,7 +120,7 @@ pub fn opening_rect(area: Rect) -> Rect {
 
 /// Rounded, so a width in px survives the trip through a percentage.
 fn percent_of(area: Rect, percent: f32) -> i32 {
-    (area.w as f32 * percent / 100.).round() as i32
+    ui::edge::percent_of(area, percent)
 }
 
 /// Neovim's buffer for a chat's prompt.
@@ -142,13 +157,43 @@ struct Search {
     current: usize,
 }
 
+/// What the one-line field (the `RENAME` buffer) edits, besides titles and tags.
+#[derive(Clone, Debug, PartialEq)]
+enum Field {
+    /// A folder's name, by its name before.
+    Folder(String),
+    /// When chat N's message is sent: a cron line, in the schedule card.
+    Cron(usize),
+    /// Chat N's answer card, row R's answer.
+    Answer(usize, usize),
+}
+
 /// What a right-click menu is for.
 #[derive(Clone, Copy)]
 enum MenuFor {
     /// A message of the chat on screen, by index.
     Message(usize),
-    /// A tab, by chat id.
+    /// A chat's entry, in the tab bar or in its tab's strip, by chat id.
     Tab(usize),
+    /// A tab of several chats, by one of them.
+    Group(usize),
+    /// A page of a chat's menu: the tabs it can move to.
+    MoveTo(usize),
+    /// A step of the todo list of the chat on screen, by index.
+    Todo(usize),
+    /// An item of a widget: its chat, the widget's place there, the item's.
+    Item(usize, usize, usize),
+    /// A widget: its chat and its place there.
+    Widget(usize, usize),
+    /// Pages of a message's menu: the ready-made questions, and the chat's tags.
+    Ask(usize),
+    Tags(usize),
+    /// A page of a tab's menu: closing the tabs around it.
+    CloseTabs(usize),
+    /// A page of a chat's menu: the folders it can go in.
+    FileTo(usize),
+    /// A folder of the chat list, by its place among them (`folders`).
+    Folder(usize),
 }
 
 /// The completions for the prompt: the stretch they replace, and each
@@ -162,9 +207,12 @@ struct Completion {
 #[derive(PartialEq)]
 enum View {
     Chat,
-    History,
     /// The drawer's settings page (prefs.rs).
     Settings,
+    /// What the agents have used (usage.rs).
+    Usage,
+    /// Every chat's plan and todo lists (widgets.rs).
+    Todos,
 }
 
 pub struct Drawer {
@@ -174,12 +222,17 @@ pub struct Drawer {
     active: usize,
     next_id: usize,
     view: View,
-    history_scroll: ScrollHandle,
+    settings_scroll: ScrollHandle,
     tab_scroll: ScrollHandle,
     /// The chat the tab strip last scrolled to.
     scrolled_to: Option<usize>,
-    /// The chat whose title is being edited, and the edit.
+    /// The chat whose title is being edited, and the edit; with `tagging`,
+    /// the tags of that message of it instead, in the same one-line field.
     renaming: Option<(usize, Prompt)>,
+    /// Means something only while `renaming` is set.
+    tagging: Option<usize>,
+    /// What is renamed is that chat's tab, not the chat. Likewise.
+    naming_tab: bool,
     /// Ctrl+F: the search over the chat on screen.
     search: Option<Search>,
     /// Text selected with the mouse: a message of the chat on screen, and
@@ -216,19 +269,43 @@ pub struct Drawer {
     /// Neovim was last in insert mode: switching chats keeps it there.
     inserting: bool,
     text_size: f32,
-    /// The background's opacity, in percent.
+    /// The background's opacity, in percent, while `transparent`; off, it is opaque.
     opacity: f32,
+    transparent: bool,
     /// Ctrl+Up's place in a chat's sent messages: the chat, how far back, the
     /// draft from before, and the text it put in the prompt (prompt.rs).
     recalled: Option<(usize, usize, String, String)>,
+    /// The key that starts a reference to another chat in the prompt (">").
+    agent_key: char,
     /// The filter chips' order, by message kind (dragged; conversation.rs).
     filter_order: Vec<String>,
     /// The skills loaded into each new chat's base prompt, by name.
     skills: Vec<String>,
-    /// The panes, row by row, by chat (see panes.rs).
-    panes: Vec<Vec<usize>>,
-    /// The focused pane alone fills the drawer (Ctrl+B z).
-    zoomed: bool,
+    /// Each agent's models (value, name), as its last session listed them.
+    models: BTreeMap<agent::Agent, Vec<(String, String)>>,
+    /// Claude's plan limits as a turn last told them, and when (Unix seconds).
+    claude_limits: Option<(u64, agent::Limits)>,
+    /// The models left out of the model menu, by value.
+    hidden_models: Vec<String>,
+    /// Folders folded in the chat list, by name.
+    folded_folders: Vec<String>,
+    /// The chat list shows the history: closed chats, and terminal sessions.
+    history_open: bool,
+    /// What the field in `renaming` names, when not a chat or its tab or tags.
+    field: Option<Field>,
+    /// A schedule is sending: a read-only chat takes it.
+    scheduled_send: bool,
+    /// The minute schedules were last looked at (Unix minutes).
+    scheduled_at: u64,
+    /// Local time's offset from UTC (seconds), as of then.
+    utc_offset: i64,
+    /// What the agents have used, once the usage page has read it.
+    usage: Option<crate::usage::Usage>,
+    /// The tabs, each with its chats' split (layout.rs). The tab on screen is
+    /// the active chat's.
+    tabs: Vec<Tab>,
+    /// The chat that was on screen in the tab before this one (Ctrl+B Tab).
+    last: Option<usize>,
     /// Ctrl+B was pressed: the next key is a pane command.
     prefix: bool,
     /// The todo sidebar is on the left of the conversation, not the right.
@@ -237,22 +314,32 @@ pub struct Drawer {
     todo_collapsed: bool,
     /// The todo sidebar's width, in px, within `TODO_WIDTHS`.
     todo_width: f32,
+    /// The prompt's height in px as dragged; 0 until it has been.
+    prompt_height: f32,
+    /// Hooks are running: what they change runs none.
+    hooking: bool,
+    /// The todo statuses shown (`TODO_STATUSES`); all of them when empty.
+    todo_filter: Vec<String>,
     /// The todo list being edited: its chat, and the editor's text and caret.
     todo_edit: Option<(usize, Prompt)>,
     /// The edge the tab bar is on.
     tab_side: TabSide,
+    /// Where notification banners show on the screen.
+    banner_position: BannerPosition,
     /// The tab bar shows only each tab's mark.
     tabs_collapsed: bool,
+    /// Diffs show side by side, not unified.
+    diff_split: bool,
+    /// The todos page is a board of status columns, not a list by chat.
+    todos_board: bool,
     /// Every notification, oldest first (notice.rs), and the banners on screen.
     notifications: Vec<notice::Notification>,
     banners: Vec<gpui::AnyWindowHandle>,
-    /// Each pane's share of its row's width, and each row's share of the
-    /// height (by the row's first chat), as weights; 1 when unset.
-    pane_widths: HashMap<usize, f32>,
-    row_heights: HashMap<usize, f32>,
+    /// The full title of the tab under the pointer, and where the pointer came onto it.
+    hovered_tab: Option<(String, gpui::Point<gpui::Pixels>)>,
     /// The image shown whole over the drawer.
     viewing: Option<PathBuf>,
-    /// Ctrl+B x asked to close this chat's pane: waiting on y or n.
+    /// Ctrl+B x asked to close this chat's pane, or its tab: waiting on y or n.
     confirm_close: Option<usize>,
     focus: FocusHandle,
     area: Rect,
@@ -278,14 +365,19 @@ pub struct Drawer {
     diff_colors: Memo<Vec<Vec<(std::ops::Range<usize>, u32)>>>,
     /// The sound playing, and its player.
     playing: Rc<RefCell<Option<(PathBuf, std::process::Child)>>>,
+    voice: voice::Voice,
     /// Claude Code's own sessions (a terminal's), listed in the history.
     stored: Vec<agent::StoredSession>,
     /// The completion picked in the menu over the composer.
     pick: usize,
     /// `wait` requests from the control socket, answered by `check_waiters`.
     waiters: Vec<query::Waiter>,
-    /// Where those processes' events go, tagged with their chat.
-    agent_events: smol::channel::Sender<(usize, agent::Event)>,
+    /// The sidebars' scrolls and their lists', by name (widgets.rs).
+    list_scrolls: RefCell<HashMap<String, ScrollHandle>>,
+    /// When the "5m ago"s were last drawn afresh (widgets.rs).
+    aged: Instant,
+    /// Where those processes' events go, tagged with their chat and process.
+    agent_events: smol::channel::Sender<(usize, u32, agent::Event)>,
     _moves: Subscription,
     _nvim_events: Task<()>,
     _agent_events: Task<()>,
@@ -299,8 +391,8 @@ impl Drawer {
         let (nvim, nvim_events) = start_nvim(cx);
         let (agent_events, agent_rx) = smol::channel::unbounded();
         let agent_task = cx.spawn(async move |this, cx| {
-            while let Ok((id, event)) = agent_rx.recv().await {
-                if this.update(cx, |d, cx| d.on_agent(id, event, cx)).is_err() {
+            while let Ok((id, process, event)) = agent_rx.recv().await {
+                if this.update(cx, |d, cx| d.on_agent(id, process, event, cx)).is_err() {
                     break;
                 }
             }
@@ -309,30 +401,43 @@ impl Drawer {
         let width = saved.as_ref().map_or(percent_of(area, OPEN_PERCENT), |s| (s.width * area.w as f32) as i32);
         let text_size = saved.as_ref().map_or(TEXT_SIZE, |s| s.text_size);
         let saved_opacity = saved.as_ref().map_or_else(default_opacity, |s| s.opacity);
+        let transparent = saved.as_ref().is_none_or(|s| s.transparent);
         let filter_order = saved.as_ref().map(|s| s.filter_order.clone()).unwrap_or_default();
-        let skills = saved.as_ref().map_or_else(session::default_skills, |s| s.skills.clone());
-        let panes = saved.as_ref().map(|s| s.panes.clone()).unwrap_or_default();
-        let (todo_left, todo_collapsed) = saved.as_ref().map_or((false, false), |s| (s.todo_left, s.todo_collapsed));
+        let agent_key = saved.as_ref().and_then(|s| s.agent_key).unwrap_or(AGENT_KEY);
         let todo_width = saved.as_ref().and_then(|s| s.todo_width).unwrap_or(TODO_WIDTH).clamp(*TODO_WIDTHS.start(), *TODO_WIDTHS.end());
+        let prompt_height = saved.as_ref().map_or(0., |s| s.prompt_height);
+        let todo_filter = saved.as_ref().map(|s| s.todo_filter.clone()).unwrap_or_default();
+        let skills = saved.as_ref().map_or_else(session::default_skills, |s| s.skills.clone());
+        let (models, hidden_models) = saved.as_ref().map(|s| (s.models.clone(), s.hidden_models.clone())).unwrap_or_default();
+        let (folded_folders, history_open) = saved.as_ref().map_or((Vec::new(), false), |s| (s.folded_folders.clone(), s.history_open));
+        let claude_limits = saved.as_ref().and_then(|s| s.claude_limits);
+        let (todo_left, todo_collapsed) = saved.as_ref().map_or((false, false), |s| (s.todo_left, s.todo_collapsed));
         let tab_side = saved.as_ref().map(|s| s.tab_side).unwrap_or_default();
+        let banner_position = saved.as_ref().map(|s| s.banner_position).unwrap_or_default();
         let tabs_collapsed = saved.as_ref().is_some_and(|s| s.tabs_collapsed);
+        let (diff_split, todos_board) = saved.as_ref().map_or((false, false), |s| (s.diff_split, s.todos_board));
         let notifications = saved.as_ref().map(|s| s.notifications.clone()).unwrap_or_default();
-        let (pane_widths, row_heights) =
-            saved.as_ref().map(|s| (s.pane_widths.clone(), s.row_heights.clone())).unwrap_or_default();
-        let (mut chats, mut active) = saved.map_or((Vec::new(), 0), |s| (s.chats, s.active));
-        if !chats.iter().any(|c| c.id == active && c.open) {
-            active = chats.iter().map(|c| c.id).max().unwrap_or(0) + 1;
-            chats.push(Chat::new(active));
-        }
+        let mut voice = voice::Voice::default();
+        voice.off = saved.as_ref().map(|s| s.hooks_off.clone()).unwrap_or_default();
+        voice.name = saved.as_ref().and_then(|s| crate::voice::VOICES.into_iter().find(|v| Some(*v) == s.voice.as_deref())).unwrap_or("alba");
+        // Clips read aloud more than a week ago.
+        std::thread::spawn(|| crate::voice::clean(&crate::voice::cache(), crate::voice::KEEP));
+        let (mut chats, active, mut tabs, panes) =
+            saved.map_or_else(Default::default, |s| (s.chats, s.active, s.tabs, s.panes));
+        let active = layout::starting_chat(&mut chats, active);
+        layout::from_rows(&mut tabs, &mut chats, &panes, active);
+        layout::sync(&mut tabs, &mut chats);
         let mut drawer = Self {
             next_id: chats.iter().map(|c| c.id).max().unwrap_or(0) + 1,
             chats,
             active,
             view: View::Chat,
-            history_scroll: ScrollHandle::new(),
+            settings_scroll: ScrollHandle::new(),
             tab_scroll: ScrollHandle::new(),
             scrolled_to: None,
             renaming: None,
+            tagging: None,
+            naming_tab: false,
             search: None,
             selection: None,
             copied: None,
@@ -352,24 +457,41 @@ impl Drawer {
             inserting: true,
             text_size: text_size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end()),
             opacity: saved_opacity.clamp(*OPACITIES.start(), *OPACITIES.end()),
+            transparent,
             filter_order,
             recalled: None,
+            agent_key,
             skills,
-            panes,
-            zoomed: false,
+            models,
+            claude_limits,
+            hidden_models,
+            folded_folders,
+            history_open,
+            field: None,
+            scheduled_send: false,
+            scheduled_at: 0,
+            utc_offset: crate::schedule::offset(),
+            usage: None,
+            tabs,
+            last: None,
             prefix: false,
             todo_left,
             todo_collapsed,
             todo_width,
+            prompt_height,
+            hooking: false,
+            todo_filter,
             todo_edit: None,
             tab_side,
+            banner_position,
             tabs_collapsed,
+            diff_split,
+            todos_board,
             notifications,
             banners: Vec::new(),
-            pane_widths,
-            row_heights,
             confirm_close: None,
             viewing: None,
+            hovered_tab: None,
             focus: cx.focus_handle(),
             area,
             width: width.clamp(percent_of(area, MIN_PERCENT), percent_of(area, MAX_PERCENT)),
@@ -386,18 +508,72 @@ impl Drawer {
             expanded: HashSet::new(),
             diff_colors: Default::default(),
             playing: Default::default(),
+            voice,
             stored: Vec::new(),
             pick: 0,
             waiters: Vec::new(),
+            list_scrolls: Default::default(),
+            aged: Instant::now(),
             agent_events,
             _moves: moves,
             _nvim_events: nvim_events,
             _agent_events: agent_task,
         };
+        drawer.apply_settings(cx);
         drawer.show_buffer(active);
         drawer.ensure_session(active);
         drawer.watch_mcp(cx);
         drawer
+    }
+
+    /// The settings file's values over the saved ones (settings.rs). A file
+    /// that cannot be read changes nothing and says why in a toast.
+    fn apply_settings(&mut self, cx: &mut Context<Self>) {
+        let s = match crate::settings::load() {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("drawer: settings: {e}");
+                return self.show_toast(&format!("Settings not applied: {e}"), cx);
+            }
+        };
+        if let Some(percent) = s.width {
+            self.width = percent_of(self.area, percent).clamp(percent_of(self.area, MIN_PERCENT), percent_of(self.area, MAX_PERCENT));
+        }
+        if let Some(size) = s.text_size {
+            self.text_size = size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end());
+        }
+        if let Some(opacity) = s.opacity {
+            self.opacity = opacity.clamp(*OPACITIES.start(), *OPACITIES.end());
+        }
+        self.transparent = s.transparent.unwrap_or(self.transparent);
+        self.tab_side = s.tab_side.unwrap_or(self.tab_side);
+        self.banner_position = s.banner_position.unwrap_or(self.banner_position);
+        self.tabs_collapsed = s.tabs_collapsed.unwrap_or(self.tabs_collapsed);
+        self.diff_split = s.diff_split.unwrap_or(self.diff_split);
+        self.todos_board = s.todos_board.unwrap_or(self.todos_board);
+        self.todo_left = s.todo_left.unwrap_or(self.todo_left);
+        self.todo_collapsed = s.todo_collapsed.unwrap_or(self.todo_collapsed);
+        if let Some(key) = s.agent_key {
+            match key.chars().next().filter(|c| key.chars().count() == 1 && AGENT_KEYS.contains(c)) {
+                Some(c) => self.agent_key = c,
+                None => self.show_toast(&format!("Settings: agent_key must be one of {AGENT_KEYS:?}"), cx),
+            }
+        }
+        if let Some(width) = s.todo_width {
+            self.todo_width = width.clamp(*TODO_WIDTHS.start(), *TODO_WIDTHS.end());
+        }
+        if let Some(skills) = s.skills {
+            let known = session::skills();
+            let (ok, unknown): (Vec<String>, Vec<String>) = skills.into_iter().partition(|name| known.iter().any(|k| &k.name == name));
+            if !unknown.is_empty() {
+                self.show_toast(&format!("Settings: no skill {}", unknown.join(", ")), cx);
+            }
+            self.skills = ok;
+        }
+        self.hidden_models = s.hidden_models.unwrap_or(std::mem::take(&mut self.hidden_models));
+        self.filter_order = s.filter_order.unwrap_or(std::mem::take(&mut self.filter_order));
+        self.voice.hooks = s.voice_hooks.unwrap_or_default();
+        self.voice.language = s.language.unwrap_or_default();
     }
 
     pub fn focus(&self) -> &FocusHandle {
@@ -458,16 +634,18 @@ impl Render for Drawer {
                     .children(self.settings_menu(cx))
                     .children(self.completion_menu(cx))
                     .children(self.footer_menu(cx))
-                    .child(self.composer(cx))
+                    .children(self.voice_line(cx))
+                    .map(|d| if self.active_chat().read_only { d.child(self.read_only_bar(cx)) } else { d.child(self.composer(cx)) })
                     .children(self.usage_line())
                     .children(self.activity_line(cx))
                     .into_any_element();
-                let focused = div().flex_1().min_h_0().flex().overflow_hidden().child(self.with_todo(self.active, main, cx)).into_any_element();
+                let focused = div().flex_1().min_h_0().flex().overflow_hidden().child(self.with_sidebar(self.active, main, cx)).into_any_element();
                 let panes = self.panes_view(focused, cx);
-                div().flex_1().min_h_0().min_w_0().flex().flex_col().overflow_hidden().child(panes)
+                div().flex_1().min_h_0().min_w_0().flex().flex_col().overflow_hidden().children(self.chat_strip(cx)).child(panes)
             }
-            View::History => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.history(cx)),
             View::Settings => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.prefs(cx)),
+            View::Usage => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.usage_page(cx)),
+            View::Todos => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.todos_page(cx)),
         };
         // Once a frame, after every pane: each keeps what any pane drew.
         self.markdown.sweep();
@@ -478,14 +656,34 @@ impl Render for Drawer {
             .size_full()
             .flex()
             .flex_col()
-            .bg(gpui::rgba(BASE << 8 | (self.opacity * 2.55).round() as u32))
+            .bg(gpui::rgba(BASE << 8 | if self.transparent { (self.opacity * 2.55).round() as u32 } else { 0xff }))
             .border_l_1()
-            .border_color(white(0x14))
+            .border_color(ui::theme::hairline())
             .font_family(FONT)
             .text_color(rgb(TEXT))
             .map(|d| {
                 let bar = self.tab_bar(cx).into_any_element();
                 let body = body.into_any_element();
+                // A row of tabs leaves the chat list (folders, history) to a column on the left.
+                let body = if !self.tab_side.vertical() && self.history_open {
+                    let scroll = self.list_scroll("chat-list");
+                    let list = div()
+                        .id("chat-list")
+                        .size_full()
+                        .p_2()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
+                        .children(self.chat_list(false, cx));
+                    // A scrollbar over its right side, so a long list shows it scrolls and can be dragged.
+                    let bar = ui::scrollbar("bar-chat-list", &scroll, Self::on(cx, |_, cx| cx.notify()));
+                    let column = div().relative().flex_none().w(px(240.)).border_r_1().border_color(white(0x0e)).child(list).children(bar);
+                    div().flex_1().min_h_0().flex().child(column).child(body).into_any_element()
+                } else {
+                    body
+                };
                 match self.tab_side {
                     TabSide::Top => d.child(bar).child(body),
                     TabSide::Bottom => d.child(body).child(bar),
@@ -497,7 +695,10 @@ impl Render for Drawer {
                 }
             })
             .children(self.close_confirm(cx))
+            .children(self.title_card(cx))
+            .children(self.schedule_card(cx))
             .children(self.image_viewer(cx))
+            .children(self.tab_popup())
             .children(self.toast.clone().map(|text| {
                 div().absolute().bottom_32().w_full().flex().justify_center().child(ui::toast(text))
             }))

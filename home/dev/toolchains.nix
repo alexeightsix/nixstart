@@ -30,7 +30,10 @@ let
       lua
       luarocks
     ]
-    ++ lib.optionals (has "rust") [ rustup ]
+    ++ lib.optionals (has "rust") [
+      rustup
+      sccache
+    ]
     ++ lib.optionals (has "android") [
       # The SDK puts adb, emulator, sdkmanager and avdmanager on PATH itself,
       # so there is no separate android-tools here — two adbs on one machine
@@ -103,6 +106,12 @@ in
     (lib.mkIf (has "rust") {
       RUSTUP_HOME = "${config.home.homeDirectory}/.rustup";
       CARGO_HOME = "${config.home.homeDirectory}/.cargo";
+      # cargo outside Nix (~/dev): compiled crates are cached across projects
+      # and `cargo clean` (~/.cache/sccache, 10 GiB), and builds use four jobs,
+      # as Nix builds do (system/nix/settings.nix), so they never take every
+      # core.
+      RUSTC_WRAPPER = "sccache";
+      CARGO_BUILD_JOBS = "4";
     })
 
     # This is what `expo start` reads. It is a login-session variable, so a

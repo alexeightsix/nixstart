@@ -69,7 +69,8 @@ fn choices(prop: &Value, defs: &Value) -> Vec<String> {
 }
 
 fn row(v: &Variant) -> String {
-    format!("| `{}` | {} | {} |\n", v.name, v.fields.join(", "), v.description)
+    // A bar in a cell would end it.
+    format!("| `{}` | {} | {} |\n", v.name, v.fields.join(", "), v.description.replace('|', "\\|"))
 }
 
 /// Markdown tables of every query and action, for agents.

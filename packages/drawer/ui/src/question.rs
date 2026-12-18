@@ -49,19 +49,25 @@ impl RenderOnce for QuestionCard {
                 .flex_col()
                 .gap_1p5()
                 .when(!field.title.is_empty(), |d| d.child(div().text_xs().text_color(rgb(MUTED)).child(field.title)))
-                .when(!field.text.is_empty(), |d| d.child(field.text))
+                .when(!field.text.is_empty(), |d| d.child(div().min_w_0().child(field.text)))
                 .when(typed && open, |d| d.child(div().text_xs().text_color(rgb(SUBTLE)).child("Or type an answer in the prompt.")))
                 .when(!typed, |d| {
-                    // Options with a description go one a line, the description beside.
+                    // Options with a description go one a line, each over its own.
+                    // All may shrink to the card's width, and then wrap.
                     let described = field.options.iter().any(|(_, description, _, _)| !description.is_empty());
                     let options = field.options.into_iter().enumerate().map(|(o, (label, description, on, handler))| {
-                        let button = pill(SharedString::from(format!("option-{f}-{o}")), label, on, handler).flex_none();
+                        let button = pill(SharedString::from(format!("option-{f}-{o}")), label, on, handler).min_w_0().max_w_full().rounded_2xl();
                         div()
                             .flex()
-                            .items_center()
-                            .gap_2()
+                            .flex_col()
+                            .items_start()
+                            .min_w_0()
+                            .max_w_full()
+                            .gap_1()
                             .child(button)
-                            .when(!description.is_empty(), |r| r.child(div().text_xs().text_color(rgb(SUBTLE)).child(description)))
+                            .when(!description.is_empty(), |r| {
+                                r.child(div().w_full().px_3().text_xs().text_color(rgb(SUBTLE)).child(description))
+                            })
                     });
                     d.child(div().flex().gap_2().when(described, |o| o.flex_col()).when(!described, |o| o.flex_wrap()).children(options))
                 })
@@ -77,7 +83,14 @@ impl RenderOnce for QuestionCard {
             .bg(white(0x08))
             .when(open, |c| c.border_1().border_color(iris(0x66)))
             .text_sm()
-            .child(div().flex().gap_2().child(div().font_family(MONO).text_color(rgb(IRIS)).child("󰘥")).child(self.message))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(div().flex_none().font_family(MONO).text_color(rgb(IRIS)).child("󰘥"))
+                    // Takes the room left and wraps, rather than running off the card.
+                    .child(div().flex_1().min_w_0().child(self.message)),
+            )
             .children(fields)
             .children(self.answered.map(|a| div().text_xs().text_color(rgb(FOAM)).child(format!("󰄬 {a}"))))
             .when_some(self.on_answer.zip(self.on_skip).filter(|_| open), |c, (answer, skip)| {

@@ -120,8 +120,9 @@ function Drawer.open(name, text, how)
     -- vim's own literal insert, if needed.
     map('i', '<C-v>', '<C-r><C-o>+')
     -- Ctrl+A selects all, as in other text fields, not vim's insert-the-last-text.
-    -- Without vim, in select mode, so typing replaces it.
-    map('i', '<C-a>', function()
+    -- Without vim, in select mode, so typing replaces it. In normal mode too,
+    -- in place of vim's increment, since the prompt often rests there.
+    map({ 'i', 'n' }, '<C-a>', function()
       return novim[buf] and '<Esc>ggVG<C-g>' or '<Esc>ggVG'
     end, { expr = true })
     -- Without vim, Esc keeps typing; in a title it gives up.

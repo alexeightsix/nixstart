@@ -173,10 +173,36 @@ _audio_mute() {
   esac
 }
 
+# The laptop's own mic: on makes it the one in use, off mutes it and goes back
+# to the headphones' when meeting mode has it on.
+_audio_laptop_mic() {
+  local id other
+  id=$(_audio_node Audio/Source sof_sdw)
+  [ -n "$id" ] || { echo "The laptop's mic is not there" >&2; return 1; }
+  case $1 in
+    on)
+      wpctl set-mute "$id" 0 && wpctl set-default "$id" || return 1
+      _audio_retarget Stream/Input/Audio "$id" >/dev/null
+      echo "Laptop mic on"
+      ;;
+    off)
+      wpctl set-mute "$id" 1 || return 1
+      other=$(_audio_node Audio/Source bluez_input)
+      if [ -n "$other" ]; then
+        wpctl set-default "$other"
+        _audio_retarget Stream/Input/Audio "$other" >/dev/null
+      fi
+      echo "Laptop mic off"
+      ;;
+    *) echo "usage: _audio_laptop_mic on|off" >&2; return 2 ;;
+  esac
+}
+
 # What the audio panel shows, one "key value" per line:
 #   headphones on|off   speaker on|off   output headphones|speaker|laptop|other
 #   meeting on|off   output_name <what is playing>   muted yes|no
-#   mic none|on|muted   laptop_volume N
+#   mic none|on|muted   mic_name <the mic in use>
+#   laptop_mic none|on|off (on: in use and not muted)   laptop_volume N
 # and for each of headphones and speaker, from bluez: <key>_mac, <key>_alias
 # (the name it is listed under), <key>_name (the name the device reports),
 # <key>_vendor (from its Bluetooth company ID, when known) and <key>_battery
@@ -215,14 +241,28 @@ _audio_status() {
     [ -n "$vol" ] && echo "${key}_volume $vol"
   done
 
-  # Mute state of the current output, and of the mic when there is one (only
-  # the headphones' in meeting mode: the laptop's is disabled).
+  # Mute state of the current output, and of the mic when there is one.
   echo "output_name $(wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/.*node\.description = "\(.*\)"/\1/p')"
   [[ $(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) == *MUTED* ]] && echo "muted yes" || echo "muted no"
   if [[ $(wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null) == *'media.class = "Audio/Source"'* ]]; then
     [[ $(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null) == *MUTED* ]] && echo "mic muted" || echo "mic on"
+    case $(wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | sed -n 's/.*node\.name = "\(.*\)"/\1/p') in
+      *sof_sdw*) echo "mic_name the laptop mic" ;;
+      bluez_input*) echo "mic_name the headphone mic" ;;
+      *) echo "mic_name $(wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | sed -n 's/.*node\.description = "\(.*\)"/\1/p')" ;;
+    esac
   else
     echo "mic none"
+  fi
+  local own
+  own=$(_audio_node Audio/Source sof_sdw)
+  if [ -z "$own" ]; then
+    echo "laptop_mic none"
+  elif [[ $(wpctl get-volume "$own" 2>/dev/null) != *MUTED* \
+    && $(wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null) == "id $own,"* ]]; then
+    echo "laptop_mic on"
+  else
+    echo "laptop_mic off"
   fi
 }
 
@@ -362,8 +402,8 @@ sp() {
   esac
   wpctl set-mute "$sink" 0
 
-  # No mic: the laptop's is disabled (wireplumber.conf), and the headphones'
-  # went away with the radio.
+  # The headphones' mic went away with the radio; WirePlumber falls back to the
+  # laptop's, muted or not as it was left.
 
   # The streams that were already running, which the default does not reach.
   moved=$(_audio_retarget Stream/Output/Audio "$sink")
@@ -372,8 +412,8 @@ sp() {
 }
 
 # Meeting mode for the headphones: `meet on` is the headset profile with its
-# mic, the only mic in use (the laptop's is disabled in wireplumber.conf);
-# `meet off` is A2DP (High Fidelity), which has no mic.
+# mic, which becomes the one in use; `meet off` is A2DP (High Fidelity), which
+# has no mic.
 meet() {
   local want
   case "${1:-on}" in

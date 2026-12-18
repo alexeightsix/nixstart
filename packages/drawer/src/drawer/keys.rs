@@ -18,10 +18,24 @@ impl Drawer {
         if self.context.is_some() && key.key == "escape" {
             return self.dispatch(Action::CloseMenus, cx);
         }
-        // Closing a pane waits on y (or Enter); any other key keeps it, as tmux asks.
+        if key.key == "f1" {
+            return self.dispatch(Action::Docs, cx);
+        }
+        if self.view == View::Chat {
+            let action = match key.key.as_str() {
+                "f2" => Some(Action::Dictate { chat: None, send: m.shift }),
+                "f3" => Some(Action::Voice { chat: None, on: !self.active_chat().voice }),
+                "escape" if self.listening() => Some(Action::CancelDictation),
+                _ => None,
+            };
+            if let Some(action) = action {
+                return self.dispatch(action, cx);
+            }
+        }
+        // Closing a pane or tab waits on y (or Enter); any other key keeps it, as tmux asks.
         if let Some(chat) = self.confirm_close.take() {
             if matches!(key.key.as_str(), "y" | "enter") {
-                self.run(Action::ClosePane { chat: Some(chat) }, cx).ok();
+                self.run(self.closing(chat), cx).ok();
             }
             return cx.notify();
         }
@@ -29,13 +43,30 @@ impl Drawer {
         if std::mem::take(&mut self.prefix) {
             let typed = key.key_char.as_deref().unwrap_or(key.key.as_str());
             let action = match (typed, key.key.as_str()) {
-                ("%", _) | (_, "5") if m.shift || typed == "%" => Some(Action::Split { down: false }),
-                ("\"", _) | (_, "'") if m.shift || typed == "\"" => Some(Action::Split { down: true }),
-                (_, "x") if self.pane_rows().iter().flatten().count() > 1 => {
+                ("%", _) | (_, "5") if m.shift || typed == "%" => Some(Action::Split { down: false, with: None }),
+                ("\"", _) | (_, "'") if m.shift || typed == "\"" => Some(Action::Split { down: true, with: None }),
+                // A tab of pinned chats does not close, so it is not asked about.
+                (_, "x")
+                    if self.pane_after(self.active).is_some()
+                        || self.tab_chats(self.active).iter().any(|&c| self.chat(c).is_some_and(|c| !c.pinned)) =>
+                {
                     self.confirm_close = Some(self.active);
                     None
                 }
-                (_, "r") => Some(Action::StartRename { chat: None }),
+                (_, "c") => Some(Action::NewChat { here: false, folder: None, background: false }),
+                // The same, asking for its title (title_card).
+                (_, "n") => {
+                    self.run(Action::NewChat { here: false, folder: None, background: false }, cx).ok();
+                    Some(Action::StartRename { chat: None, tab: false })
+                }
+                (_, "r") => Some(Action::StartRename { chat: None, tab: true }),
+                (_, "tab") => Some(Action::LastTab),
+                // The next pane, as tmux's; with one pane, the tab's next chat.
+                (_, "o") => {
+                    let panes = self.panes();
+                    let next = panes.iter().position(|&c| c == self.active).map(|at| panes[(at + 1) % panes.len()]);
+                    Some(next.filter(|_| panes.len() > 1).map_or(Action::StepChat { by: 1 }, |chat| Action::Open { chat }))
+                }
                 (_, "z") => Some(Action::ZoomPane),
                 (_, "h") => Some(Action::FocusPane { to: Direction::Left }),
                 (_, "j") => Some(Action::FocusPane { to: Direction::Down }),
@@ -59,25 +90,31 @@ impl Drawer {
             return cx.notify();
         }
         // Bare Ctrl+h/j/k/l move between panes, as vim-tmux-navigator does,
-        // only while there is more than one.
-        if plain_ctrl && self.view == View::Chat && self.pane_rows().iter().flatten().count() > 1 {
-            let to = match key.key.as_str() {
-                "h" => Some(Direction::Left),
-                "j" => Some(Direction::Down),
-                "k" => Some(Direction::Up),
-                "l" => Some(Direction::Right),
+        // only while there is more than one. With one pane and several chats,
+        // h and l go along the strip of them.
+        if plain_ctrl && self.view == View::Chat {
+            let split = self.tab().layout.chats().len() > 1;
+            let several = self.tab_chats(self.active).len() > 1;
+            let action = match key.key.as_str() {
+                "h" if split => Some(Action::FocusPane { to: Direction::Left }),
+                "j" if split => Some(Action::FocusPane { to: Direction::Down }),
+                "k" if split => Some(Action::FocusPane { to: Direction::Up }),
+                "l" if split => Some(Action::FocusPane { to: Direction::Right }),
+                "h" if several => Some(Action::StepChat { by: -1 }),
+                "l" if several => Some(Action::StepChat { by: 1 }),
                 _ => None,
             };
-            if let Some(to) = to {
-                return self.dispatch(Action::FocusPane { to }, cx);
+            if let Some(action) = action {
+                return self.dispatch(action, cx);
             }
         }
         if m.control && !m.alt && !m.platform {
             let percent = self.width as f32 * 100. / self.area.w as f32;
             let action = match key.key.as_str() {
                 "q" => Some(Action::Hide),
-                "r" if !m.shift && self.renaming.is_none() => Some(Action::StartRename { chat: None }),
-                "n" if !m.shift => Some(Action::NewChat),
+                "r" if !m.shift && self.renaming.is_none() => Some(Action::StartRename { chat: None, tab: false }),
+                // With Shift, in this tab.
+                "n" => Some(Action::NewChat { here: m.shift, folder: None, background: false }),
                 "tab" => Some(Action::StepTab { by: if m.shift { -1 } else { 1 } }),
                 n @ ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9") if !m.shift => {
                     let order = self.tab_order();
@@ -95,7 +132,7 @@ impl Drawer {
                 }
                 // Like a browser tab. A pinned one stays (run refuses it), as it has no close button.
                 "w" => {
-                    self.run(Action::Close { chat: None }, cx).ok();
+                    self.run(Action::Close { chat: None, tab: false }, cx).ok();
                     return;
                 }
                 // With Shift, so Ctrl+Left/Right stay Neovim's word jumps. The left edge moves the way the arrow points.
@@ -153,6 +190,18 @@ impl Drawer {
         if in_chat && plain && self.message_keys(key.key.as_str(), m.shift, cx) {
             return;
         }
+        // The answer card's rows: Tab to the next, Shift+Tab to the one before.
+        if key.key == "tab" && !m.control && !m.alt
+            && let Some(Field::Answer(id, row)) = self.field.clone().filter(|_| self.renaming.is_some())
+        {
+            let rows = self.chat(id).and_then(|c| c.card()).map_or(1, |c| c.rows.len());
+            let row = if m.shift { (row + rows - 1) % rows } else { (row + 1) % rows };
+            return self.dispatch(Action::EditAnswer { chat: Some(id), row }, cx);
+        }
+        // Tab in an empty prompt goes into the card under the latest reply.
+        if key.key == "tab" && plain && !m.shift && in_chat && self.active_chat().prompt.text.is_empty() && self.active_chat().card().is_some() {
+            return self.dispatch(Action::EditAnswer { chat: None, row: 0 }, cx);
+        }
         // Shift+Tab: the next tab.
         if key.key == "tab" && m.shift && !m.control && !m.alt && self.renaming.is_none() {
             return self.dispatch(Action::StepTab { by: 1 }, cx);
@@ -195,11 +244,8 @@ impl Drawer {
                 return self.dispatch(Action::Scroll { by }, cx);
             }
         }
-        // The history has no prompt: Escape goes back to the chat.
-        if self.view == View::History && self.renaming.is_none() {
-            if key.key == "escape" {
-                self.dispatch(Action::ToggleHistory, cx);
-            }
+        // A read-only chat takes no typing.
+        if self.view == View::Chat && self.renaming.is_none() && self.active_chat().read_only {
             return;
         }
         if let Some(keys) = nvim::notation(key) {

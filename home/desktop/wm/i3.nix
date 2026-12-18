@@ -150,9 +150,10 @@ in
     } -b
     exec --no-startup-id ${desktop._applyWallpaper}
 
-    # The control panel (packages/control-panel), on the workspace set in its
-    # own settings ($mod+0 unless changed). --login opens it unless "Open at
-    # login" is off there. From PATH: home.packages carries it with its settings.
+    # The control panel (packages/control-panel). --login starts it unless
+    # "Open at login" is off there: hidden in drawer mode (the default), ready
+    # on $mod+s; on its own workspace in full screen mode ($mod+0 unless
+    # changed). From PATH: home.packages carries it with its settings.
     # `exec` rather than `exec_always`, so a reload does not open a second.
     exec --no-startup-id control-panel --login
 
@@ -250,17 +251,24 @@ in
     bindsym $mod+h split h
     bindsym $mod+v split v
     bindsym $mod+f fullscreen toggle
-    bindsym $mod+s layout stacking
     bindsym $mod+g layout tabbed
     bindsym $mod+e layout toggle split
     bindsym $mod+Shift+space floating toggle
     bindsym $mod+space focus mode_toggle
     # The drawer (packages/drawer): opens if closed, closes if open. With
-    # Shift it pushes the tiled windows left instead of floating over them;
-    # $mod+n opens it, or starts another chat in the open one.
-    bindsym $mod+a exec --no-startup-id ${lib.getExe pkgs.drawer}
-    bindsym $mod+Shift+a exec --no-startup-id ${lib.getExe pkgs.drawer} --push
-    bindsym $mod+n exec --no-startup-id ${lib.getExe pkgs.drawer} --new
+    # Shift it only shows (never hides, never starts a chat), pushing the
+    # tiled windows left instead of floating over them;
+    # $mod+n opens it, or starts another chat in the open one. The control
+    # panel's drawer shares its edge, so it steps aside first (--make-way).
+    # Double quotes: i3 splits commands at `;` and does not count single
+    # quotes as quoting, so 'a; b' ran as two broken halves.
+    bindsym $mod+a exec --no-startup-id "sh -c 'control-panel --make-way; exec ${lib.getExe pkgs.drawer}'"
+    bindsym $mod+Shift+a exec --no-startup-id "sh -c 'control-panel --make-way; exec ${lib.getExe pkgs.drawer} --push'"
+    bindsym $mod+n exec --no-startup-id "sh -c 'control-panel --make-way; exec ${lib.getExe pkgs.drawer} --new'"
+    # The control panel (packages/control-panel): in drawer mode, the
+    # default, opens if closed and closes if open, taking the agent drawer's
+    # place while it is out; in full screen mode, goes to its workspace.
+    bindsym $mod+s exec --no-startup-id control-panel --toggle
 
     assign [class="^zoom$"] number 7
     assign [class="^[Tt]elegram.*"] 7
@@ -272,7 +280,7 @@ in
     assign [class="(?i)obsidian"] number 6
     assign [class="^Google-chrome$"] 3
     assign [class="^com.mitchellh.ghostty.login$"] number 1
-    # No assign for the control panel: it moves itself to the workspace set
+    # No assign for the control panel: in full screen mode it moves itself to the workspace set
     # in its own settings (packages/control-panel).
 
     for_window [class=(?i)firefox] focus
@@ -316,7 +324,8 @@ in
         bindsym button7 nop
         status_command ${statusCommand}
         position bottom
-        tray_padding 0
+        # No tray: Zoom was its only icon, and statusbar.nix draws its own.
+        tray_output none
         strip_workspace_numbers yes
 
         colors {

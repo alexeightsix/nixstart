@@ -80,7 +80,10 @@ case "$MODE" in
         # vicinae caches each launcher entry's Exec, a store path, so without
         # this a new program is missing and a changed one runs its old build.
         systemctl --user try-restart vicinae.service 2>/dev/null || true
-        i3-msg restart >/dev/null 2>&1 || true
+        # Without I3SOCK, i3-msg finds the live i3 through X. One inherited
+        # from an older i3 (an agent's shell, say) names a dead socket, and
+        # the restart failed silently, leaving the old key bindings loaded.
+        env -u I3SOCK i3-msg restart >/dev/null 2>&1 || true
         warn "Done. If Ctrl+; still fails, log out and back in — the portal is a"
         warn "system service and the session needs to pick it up."
         ;;

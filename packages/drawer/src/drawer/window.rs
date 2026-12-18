@@ -18,7 +18,7 @@ impl Drawer {
     /// $mod+n: show the drawer, or start another chat if it is showing.
     pub fn new_chat_or_show(&mut self, cx: &mut Context<Self>) {
         if self.visible {
-            self.new_chat(cx);
+            self.new_chat(false, None, cx);
         } else {
             self.show(self.push, cx)
         }
@@ -105,17 +105,29 @@ impl Drawer {
             "width": self.width as f32 / self.area.w as f32,
             "text_size": self.text_size,
             "opacity": self.opacity,
+            "transparent": self.transparent,
             "filter_order": self.filter_order,
+            "agent_key": self.agent_key,
             "skills": self.skills,
-            "panes": self.panes,
+            "models": self.models,
+            "claude_limits": self.claude_limits,
+            "hidden_models": self.hidden_models,
+            "folded_folders": self.folded_folders,
+            "history_open": self.history_open,
+            "tabs": self.tabs,
             "todo_left": self.todo_left,
             "todo_collapsed": self.todo_collapsed,
             "todo_width": self.todo_width,
+            "prompt_height": self.prompt_height,
+            "todo_filter": self.todo_filter,
             "tab_side": self.tab_side,
+            "banner_position": self.banner_position,
             "tabs_collapsed": self.tabs_collapsed,
+            "diff_split": self.diff_split,
+            "todos_board": self.todos_board,
             "notifications": self.notifications,
-            "pane_widths": self.pane_widths,
-            "row_heights": self.row_heights,
+            "hooks_off": self.voice.off,
+            "voice": self.voice.name,
         })
         .to_string();
         if json != self.saved {

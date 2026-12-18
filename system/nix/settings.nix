@@ -44,6 +44,22 @@
     # the session leaves ("ensure when building we dont lock up the CPU").
     daemonCPUSchedPolicy = "idle";
     daemonIOSchedClass = "idle";
+    # Idle priority alone still let a build fill every core (heat, fans) and
+    # take as much RAM as rustc wanted ("it bogs down my pc"). So builds are
+    # also capped, by job count here and by the daemon's cgroup below: two
+    # derivations at a time, six cores each (cargo's -j, NIX_BUILD_CORES),
+    # which is all six the cgroup allows. Six, not four, so rebuilds are
+    # faster while two performance cores stay free ("limited to 6 cores").
+    settings.max-jobs = 2;
+    settings.cores = 6;
+
+    # Keep what builds were built from. The Rust apps' dependency layers
+    # (GPUI's ~700 crates, packages/control-panel and packages/drawer) are
+    # build-time only, so GC used to delete them and the next build compiled
+    # them all again, now on six cores. With these, anything the current
+    # system was built from stays until its generation goes.
+    settings.keep-outputs = true;
+    settings.keep-derivations = true;
 
     # Hard-link identical files in the store. Runs at idle priority below, so
     # the scan is never what makes the machine feel slow.
@@ -54,6 +70,26 @@
   };
 
   system.stateVersion = "25.05";
+
+  # The build caps Docker's --cpus and --memory would give, on the daemon's
+  # own cgroup, so every build is held to them with the store's cache intact
+  # ("it should never take 100% cpu", "same for RAM"). Sized for the Core
+  # Ultra 7 258V and 32 GB:
+  #   AllowedCPUs   builds run on six cores: the four efficiency cores (4-7)
+  #                 and two performance cores (2-3), so two performance
+  #                 cores (0-1) are always free for the desktop.
+  #   MemoryHigh    past 10 GiB the kernel reclaims hard (the store's file
+  #                 cache first) and slows the build. rustc itself uses 2-3.
+  #   MemoryMax     past 14 GiB the build is killed, not the desktop, which
+  #                 keeps at least 17 GiB.
+  #   MemorySwapMax a build cannot push the desktop into swap.
+  # Agents building Rust: the compiling-rust skill.
+  systemd.services.nix-daemon.serviceConfig = {
+    AllowedCPUs = "2-7";
+    MemoryHigh = "10G";
+    MemoryMax = "14G";
+    MemorySwapMax = "2G";
+  };
 
   # Collecting and optimising are both IO-bound and neither is urgent.
   systemd.services.nix-gc.serviceConfig = {

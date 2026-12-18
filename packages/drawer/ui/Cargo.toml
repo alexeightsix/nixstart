@@ -3,11 +3,19 @@ name = "ui"
 version = "0.1.0"
 edition = "2024"
 
-# The drawer's presentational components, with markdown (pulldown-cmark)
-# and code highlighting (syntect with bat's grammars from two-face,
-# pure-Rust regexes).
+# The presentational components shared by the drawer and the control panel
+# (packages/control-panel uses it by path). Markdown (pulldown-cmark) and
+# code highlighting (syntect with bat's grammars from two-face, pure-Rust
+# regexes) are the `markdown` feature: the drawer's, and the panel builds
+# without it.
+[features]
+default = ["markdown"]
+markdown = ["dep:pulldown-cmark", "dep:syntect", "dep:two-face"]
+
 [dependencies]
-gpui.workspace = true
-pulldown-cmark = { version = "0.13", default-features = false }
-syntect = { version = "5.3.0", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
-two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
+# Spelled out, not `gpui.workspace = true`: the panel builds this crate
+# from outside the drawer's workspace. The same as the workspace's.
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "x11"] }
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
+syntect = { version = "5.3.0", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"], optional = true }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"], optional = true }

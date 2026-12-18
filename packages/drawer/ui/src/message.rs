@@ -1,4 +1,4 @@
-use gpui::{AnyElement, ElementId, SharedString, div, prelude::*, relative, rgb, rgba};
+use gpui::{AnyElement, ElementId, SharedString, div, prelude::*, relative, rems, rgb, rgba};
 
 use crate::{OnClick, theme::*};
 
@@ -69,13 +69,15 @@ pub type OnPoint = std::rc::Rc<dyn Fn(gpui::Point<gpui::Pixels>, &mut gpui::Wind
 
 /// `child` with a round copy badge on its bottom-right corner, shown on
 /// hover and as a check for a moment after a copy; a right-click opens the
-/// message's menu.
+/// message's menu. `play`: a play badge beside it (whether it is playing, and
+/// its click), a stop badge shown at all times while it plays.
 pub fn copyable(
     id: impl Into<ElementId>,
     child: impl IntoElement,
     copied: bool,
     on_copy: OnClick,
     on_menu: OnPoint,
+    play: Option<(bool, OnClick)>,
 ) -> impl IntoElement {
     let id = id.into();
     let group = SharedString::from(format!("{id:?}"));
@@ -102,13 +104,60 @@ pub fn copyable(
                 .child("󰆏")
         })
         .on_click(move |_, window, cx| on_copy(window, cx));
+    // The right-click menu, for a left click too.
+    let open_menu = on_menu.clone();
+    let menu = div()
+        .id("menu")
+        .size(gpui::px(26.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(rgb(OVERLAY))
+        .border_1()
+        .border_color(white(0x18))
+        .shadow_md()
+        .font_family(MONO)
+        .text_xs()
+        .text_color(rgb(SUBTLE))
+        .cursor_pointer()
+        .opacity(0.)
+        .group_hover(group.clone(), |s| s.opacity(1.))
+        .hover(|s| s.text_color(rgb(TEXT)).border_color(white(0x30)))
+        .child("󰇘")
+        .on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
+            cx.stop_propagation();
+            open_menu(e.position, window, cx)
+        });
+    let play = play.map(|play| play_badge(play, group.clone()));
     div()
         .id(id)
         .group(group)
         .relative()
         .on_mouse_down(gpui::MouseButton::Right, move |e, window, cx| on_menu(e.position, window, cx))
         .child(child)
-        .child(div().absolute().bottom(gpui::px(-12.)).right(gpui::px(-4.)).child(badge))
+        .child(div().absolute().bottom(gpui::px(-12.)).right(gpui::px(-4.)).flex().gap_1().child(menu).children(play).child(badge))
+}
+
+/// Reads the message aloud, or stops it while `playing`.
+fn play_badge((playing, on_click): (bool, OnClick), group: SharedString) -> impl IntoElement {
+    div()
+        .id("play")
+        .size(gpui::px(26.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(rgb(OVERLAY))
+        .border_1()
+        .shadow_md()
+        .font_family(MONO)
+        .text_xs()
+        .cursor_pointer()
+        .hover(|s| s.text_color(rgb(TEXT)).border_color(white(0x30)))
+        .when(playing, |b| b.border_color(rgb(FOAM)).text_color(rgb(FOAM)).child("󰓛"))
+        .when(!playing, |b| b.border_color(white(0x18)).text_color(rgb(SUBTLE)).opacity(0.).group_hover(group, |s| s.opacity(1.)).child("󰐊"))
+        .on_click(move |_, window, cx| on_click(window, cx))
 }
 
 /// The agent's thinking: one dim line, the whole of it when expanded.
@@ -140,57 +189,139 @@ pub fn thought(text: SharedString, expanded: bool, on_toggle: OnClick) -> impl I
         .when(expanded, |d| d.child(div().italic().line_height(relative(1.5)).child(text)))
 }
 
-/// Where an entry of a plan is.
+/// Where an item of a list is; `Plain` for one that is nowhere in particular.
 #[derive(Clone, Copy, PartialEq)]
-pub enum PlanStatus {
+pub enum ItemStatus {
+    Plain,
     Pending,
     InProgress,
     Completed,
+    Failed,
 }
 
-/// The agent's to-do list, each entry ticked, running or waiting.
-/// The plan: each step's text, status, and when it last changed (as "5m ago").
-pub fn plan(entries: &[(SharedString, PlanStatus, Option<SharedString>)]) -> impl IntoElement {
-    let done = entries.iter().filter(|(_, status, _)| *status == PlanStatus::Completed).count();
+/// A row of a list (a plan's step, a widget's item): its text, a description
+/// under it, when it last changed (as "5m"), and what it does.
+pub struct ListItem {
+    pub content: SharedString,
+    pub note: SharedString,
+    pub status: ItemStatus,
+    /// Done with: dimmed, with a line through it.
+    pub struck: bool,
+    pub ago: Option<SharedString>,
+    /// Kept at the top: it shows a pin, and a click on that unpins it.
+    pub unpin: Option<OnClick>,
+    /// What a click on it does, and the icon that says so.
+    pub on_click: Option<(&'static str, OnClick)>,
+    pub on_hide: Option<OnClick>,
+    /// Opens its menu at a point: a right-click, or its `⋯` button.
+    pub on_menu: Option<OnPoint>,
+}
+
+/// A list's title line: its name and a count, a click folding it away.
+/// `menu` is its `⋯` button, if it has one.
+pub fn list_header(title: SharedString, count: SharedString, collapsed: bool, on_fold: OnClick, menu: Option<OnPoint>) -> impl IntoElement {
     div()
+        .id("list-header")
         .flex()
-        .flex_col()
-        .gap_1()
-        .px_3()
-        .py_2()
-        .rounded_xl()
-        .bg(white(0x08))
-        .text_sm()
-        .child(
-            div()
-                .flex()
-                .justify_between()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child("Plan")
-                .child(format!("{done} of {}", entries.len())),
-        )
-        .children(entries.iter().map(|(content, status, ago)| {
-            let completed = *status == PlanStatus::Completed;
-            let (glyph, color) = match status {
-                PlanStatus::Completed => ("󰄵", FOAM),
-                PlanStatus::InProgress => ("󰝦", GOLD),
-                PlanStatus::Pending => ("󰄱", MUTED),
-            };
-            div()
-                .flex()
-                .gap_2()
-                .child(div().flex_none().font_family(MONO).text_color(rgb(color)).child(glyph))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_color(rgb(if completed { MUTED } else { TEXT }))
-                        .when(completed, |d| d.line_through())
-                        .child(content.clone()),
-                )
-                .children(ago.clone().map(|ago| div().flex_none().pt_0p5().text_xs().text_color(rgb(MUTED)).child(ago)))
+        .items_center()
+        .gap_1p5()
+        .text_xs()
+        .text_color(rgb(MUTED))
+        .cursor_pointer()
+        .hover(|d| d.text_color(rgb(TEXT)))
+        .on_click(move |_, window, cx| on_fold(window, cx))
+        .child(crate::chip_glyph(if collapsed { "󰅂" } else { "󰅀" }))
+        .child(div().flex_1().min_w_0().truncate().child(title))
+        .child(div().flex_none().child(count))
+        .children(menu.clone().map(|menu| {
+            crate::button::small_icon_button("list-menu", "󰇘")
+                // The line under it would otherwise fold.
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
+                    cx.stop_propagation();
+                    menu(e.position, window, cx)
+                })
         }))
+        .when_some(menu, |d, menu| d.on_mouse_down(gpui::MouseButton::Right, move |e, window, cx| menu(e.position, window, cx)))
+}
+
+/// A list's rows: the text gets the width, and a row's buttons show over its
+/// end only while the pointer is on it.
+pub fn list_items(items: Vec<ListItem>) -> impl IntoElement {
+    let rows = items.into_iter().enumerate().map(|(i, item)| {
+        let ListItem { content, note, status, struck, ago, unpin, on_click, on_hide, on_menu } = item;
+        let (glyph, color) = match status {
+            ItemStatus::Completed => ("󰗠", FOAM),
+            ItemStatus::InProgress => ("󰪡", GOLD),
+            ItemStatus::Pending => ("󰝦", IRIS),
+            ItemStatus::Failed => ("󰅙", LOVE),
+            ItemStatus::Plain => ("󰧞", MUTED),
+        };
+        let does = on_click.as_ref().map(|(icon, _)| *icon);
+        let buttons = div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .flex()
+            .rounded_full()
+            .bg(rgb(OVERLAY))
+            .invisible()
+            .group_hover("list-item", |s| s.visible())
+            .children(on_menu.clone().map(|menu| {
+                crate::button::small_icon_button(("item-menu", i), "󰇘")
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
+                        cx.stop_propagation();
+                        menu(e.position, window, cx)
+                    })
+            }))
+            .children(on_hide.map(|hide| {
+                crate::button::small_icon_button(("item-hide", i), "󰈉").on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    hide(window, cx)
+                })
+            }));
+        div()
+            .id(("list-item", i))
+            .group("list-item")
+            .relative()
+            .flex()
+            .gap_2()
+            .rounded_md()
+            .when_some(on_click, |d, (_, handler)| {
+                d.cursor_pointer().hover(|s| s.bg(white(0x0c))).on_click(move |_, window, cx| handler(window, cx))
+            })
+            // As wide as the glyph draws (see `chip_glyph`), so it keeps clear of the text.
+            .child(div().flex_none().w(rems(0.9)).font_family(MONO).text_color(rgb(color)).child(glyph))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().text_color(rgb(if struck { MUTED } else { TEXT })).when(struck, |d| d.line_through()).child(content))
+                    .when(!note.is_empty(), |d| d.child(div().text_xs().text_color(rgb(SUBTLE)).child(note))),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .h(rems(1.25))
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .children(unpin.map(|unpin| {
+                        crate::chip_glyph("󰐃").id("unpin").text_color(rgb(IRIS)).on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            unpin(window, cx)
+                        })
+                    }))
+                    .children(does.map(|icon| crate::chip_glyph(icon).text_color(rgb(IRIS))))
+                    .children(ago),
+            )
+            .child(buttons)
+            .when_some(on_menu, |d, menu| d.on_mouse_down(gpui::MouseButton::Right, move |e, window, cx| menu(e.position, window, cx)))
+    });
+    div().flex().flex_col().gap_1().text_sm().children(rows)
 }
 
 /// A sound file: a play (or stop) button and its name.

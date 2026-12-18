@@ -59,13 +59,14 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Neovim's source, ahead of nixpkgs. Pinned to the v0.13.0 release commit;
-    # overlays.nix builds nixpkgs' neovim-unwrapped from it. Drop this and the
-    # overlay once nixpkgs carries 0.13.
-    neovim-src = {
-      url = "github:neovim/neovim/16d7f0183c8213197910de9c444f7e918d30cf30";
-      flake = false;
+    # Hex, local voice dictation, with its home-manager module used in
+    # home/desktop/apps/hex.nix. Follows nixpkgs: on its own pinned glibc it
+    # finds no Vulkan adapter and its window never opens (upstream docs/nix.md).
+    hex = {
+      url = "github:anomalyco/hex";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
+
   };
 
   outputs =

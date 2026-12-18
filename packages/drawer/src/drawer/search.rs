@@ -101,7 +101,8 @@ impl Drawer {
         self.toast = Some(text.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(1500)).await;
+            // Long enough to read it.
+            cx.background_executor().timer(Duration::from_millis((text.len() as u64 * 60).max(1500))).await;
             this.update(cx, |d, cx| {
                 // A newer toast keeps its own time.
                 if d.toast.as_ref() == Some(&text) {

@@ -1,13 +1,12 @@
-//! Each chat's Claude Code session: starting it, sending to it, answering
-//! what it asks, and its events.
+//! Each chat's agent session (Claude Code's or Codex's): starting it, sending
+//! to it, answering what it asks, its events, and switching agents.
 
 use gpui::Context;
 
 use super::*;
 
 impl Drawer {
-    /// Starts the chat's Claude Code session (resuming its saved one) if
-    /// it has none running.
+    /// Starts the chat's session (resuming its saved one) if it has none running.
     pub(super) fn ensure_session(&mut self, id: usize) {
         if self.sessions.contains_key(&id) {
             return;
@@ -16,28 +15,70 @@ impl Drawer {
         let fork = chat.fork_of.take();
         // Claude Code keeps a session only once it has a message: an empty one is started afresh.
         let resume = if chat.messages.is_empty() && !chat.load { None } else { chat.session.clone() };
-        let mut options = agent::Options { fork: fork.is_some(), load: chat.load, resume: fork.or(resume), ..Default::default() };
+        let mut options = agent::Options {
+            agent: chat.agent,
+            model: chat.model.take(),
+            fork: fork.is_some(),
+            load: chat.load,
+            resume: fork.or(resume),
+            ..Default::default()
+        };
+        let agent = chat.agent.name();
         if let Some(cwd) = chat.cwd.clone() {
             options.cwd = cwd;
         }
         options.instructions = instructions(id, &self.skills);
+        options.chat = Some(id);
         match agent::Session::start(&options) {
             Ok((session, events)) => {
                 let tx = self.agent_events.clone();
+                let process = session.process();
                 std::thread::spawn(move || {
                     for event in events {
-                        if tx.send_blocking((id, event)).is_err() {
+                        if tx.send_blocking((id, process, event)).is_err() {
                             break;
                         }
                     }
                 });
                 self.sessions.insert(id, session);
             }
-            Err(e) => self.fail(id, format!("Cannot start Claude Code: {e}")),
+            Err(e) => self.fail(id, format!("Cannot start {agent}: {e}")),
         }
     }
 
-    /// Sends a message to the chat's Claude Code session.
+    /// Hands the chat to another agent, or only changes its model if that one
+    /// answers it already. The agent is told the conversation with the next message.
+    pub(super) fn switch_agent(&mut self, id: usize, agent: agent::Agent, model: Option<String>, cx: &mut Context<Self>) -> Result<(), String> {
+        let chat = self.chat_mut(id).ok_or("no such chat")?;
+        if chat.agent == agent {
+            return model.map_or(Ok(()), |model| self.set(id, "model".into(), model, cx));
+        }
+        if chat.busy {
+            return Err(format!("{} is working: stop it first", chat.agent.name()));
+        }
+        chat.switch(agent, model);
+        self.menu = None;
+        self.sessions.remove(&id);
+        self.ensure_session(id);
+        cx.notify();
+        Ok(())
+    }
+
+    /// What the chat's agent missed, to go ahead of the next message; the
+    /// whole conversation goes to a file it can read.
+    pub(super) fn handoff(&mut self, id: usize) -> Result<String, String> {
+        let Some(chat) = self.chat_mut(id) else { return Ok(String::new()) };
+        let Some(from) = chat.unseen else { return Ok(String::new()) };
+        let dir = store::dir().join("handoff");
+        let file = dir.join(format!("chat-{id}.md"));
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(&file, chat.to_markdown()))
+            .map_err(|e| format!("cannot write the conversation for {}: {}: {e}", chat.agent.name(), file.display()))?;
+        chat.unseen = None;
+        Ok(chat.handoff(from, &file))
+    }
+
+    /// Sends a message to the chat's session.
     pub(super) fn ask(&mut self, id: usize, text: String, files: Vec<PathBuf>) {
         self.ensure_session(id);
         let sent = self.sessions.get_mut(&id).map(|s| s.send(&text, &files));
@@ -49,10 +90,16 @@ impl Drawer {
             }
             Some(Err(e)) => {
                 self.sessions.remove(&id);
-                self.fail(id, format!("Claude Code stopped: {e}"));
+                self.stopped(id, &e);
             }
             None => {}
         }
+    }
+
+    /// Its process is gone.
+    fn stopped(&mut self, id: usize, why: &std::io::Error) {
+        let agent = self.chat(id).map_or("The agent", |c| c.agent.name());
+        self.fail(id, format!("{agent} stopped: {why}"));
     }
 
     pub(super) fn fail(&mut self, id: usize, error: String) {
@@ -68,7 +115,7 @@ impl Drawer {
         let Some(approval) = self.chat_mut(id).and_then(|c| c.take_approval(index)) else { return };
         let answered = self.sessions.get_mut(&id).map(|s| s.answer(&approval.request, Some(&choice)));
         if let Some(Err(e)) = answered {
-            self.fail(id, format!("Claude Code stopped: {e}"));
+            self.stopped(id, &e);
         }
         cx.notify();
     }
@@ -100,15 +147,17 @@ impl Drawer {
         }
     }
 
-    pub(super) fn on_agent(&mut self, id: usize, event: agent::Event, cx: &mut Context<Self>) {
+    pub(super) fn on_agent(&mut self, id: usize, process: u32, event: agent::Event, cx: &mut Context<Self>) {
+        // Last words of a session closed on purpose (its tab, the chat deleted) or
+        // replaced (another agent): not the chat's any more.
+        if self.sessions.get(&id).is_none_or(|s| s.process() != process) {
+            return;
+        }
         if matches!(event, agent::Event::Exited { .. }) {
-            // Closed on purpose (its tab, or the chat deleted): nothing to say.
-            if self.sessions.remove(&id).is_none() {
-                return;
-            }
+            self.sessions.remove(&id);
         }
         let visible = self.visible;
-        let on_screen = visible && self.active == id && matches!(self.view, View::Chat);
+        let on_screen = visible && matches!(self.view, View::Chat) && self.panes().contains(&id);
         let asks = match &event {
             agent::Event::Permission { tool, .. } => tool.input.clone().or(tool.title.clone()).map(|c| format!("Wants to run: {c}")),
             agent::Event::Question { form, .. } => Some(form.message.clone()),
@@ -120,10 +169,40 @@ impl Drawer {
             self.sessions.remove(&id);
         }
         let Some(chat) = self.chat_mut(id) else { return };
+        // Not for a loaded session's history.
+        let old = (matches!(event, agent::Event::Plan(_)) && chat.busy).then(|| chat.todo().map(<[_]>::to_vec)).flatten();
+        let agent = chat.agent;
+        let models = match &event {
+            agent::Event::Settings(settings) => settings.iter().find(|s| s.id == "model").map(|s| s.options.clone()),
+            _ => None,
+        };
+        let limits = match &event {
+            agent::Event::Context { limits, .. } => *limits,
+            _ => None,
+        };
         chat.apply(event);
+        if let Some(limits) = limits {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            self.claude_limits = Some((now, limits));
+        }
+        if let Some(models) = models {
+            self.models.insert(agent, models);
+        }
+        if let Some(old) = old {
+            self.list_changed(id, crate::widget::PLAN, &old, false, cx);
+        }
+        let asks = asks.filter(|_| !self.quest_answers(id, cx));
+        let Some(chat) = self.chat_mut(id) else { return };
         if done && !on_screen && asks.is_none() {
             chat.unread = true;
         }
+        // What it asks is read too, but not a whole command.
+        let asked = asks.clone().filter(|_| chat.voice && !chat.muted).map(|a| if a.starts_with("Wants to run:") { "May I run a command?".into() } else { a });
+        self.read_on(id, done || asked.is_some(), cx);
+        if let Some(asked) = asked {
+            self.say(id, &asked, cx);
+        }
+        let Some(chat) = self.chat_mut(id) else { return };
         // A sound and the queue for every ask and every finished turn, never for
         // a turn an agent started; a banner only while the drawer is hidden, as
         // its tabs show the rest.
@@ -155,7 +234,7 @@ impl Drawer {
             self.set_prompt(id, String::new(), cx);
         }
         if let Some(Err(e)) = self.sessions.get_mut(&id).map(|s| s.reply(&request, answers)) {
-            self.fail(id, format!("Claude Code stopped: {e}"));
+            self.stopped(id, &e);
         }
         cx.notify();
     }
@@ -176,14 +255,9 @@ impl Drawer {
         let Some(Message::User { text, files, cursor }) = chat.messages.get(index) else {
             return Err(format!("message {index} is not one of the user's"));
         };
-        let (text, files, cursor) = (text.clone(), files.clone(), cursor.clone());
-        let first = !chat.messages[..index].iter().any(|m| matches!(m, Message::User { .. }));
-        if cursor.is_none() && !first {
-            let why = "This message cannot be sent again: it has no point to rewind the session to.";
-            self.fail(id, why.into());
-            cx.notify();
-            return Err(why.into());
-        }
+        // Only Claude Code's sessions can be rewound, and only to its own messages.
+        let cursor = cursor.clone().filter(|_| chat.agent == agent::Agent::Claude);
+        let (text, files) = (text.clone(), files.clone());
         if chat.busy {
             self.stop(id);
         }
@@ -202,11 +276,11 @@ impl Drawer {
                     self.fail(id, format!("Cannot rewind: {e}"));
                 }
             }
-            // Before the first message: a new session is the same thing.
+            // A new session, told what came before.
             None => {
                 self.sessions.remove(&id);
                 if let Some(chat) = self.chat_mut(id) {
-                    chat.session = None;
+                    chat.restart();
                 }
             }
         }
@@ -216,8 +290,11 @@ impl Drawer {
         }
         if edit {
             self.set_prompt(id, text, cx);
-        } else if let Some((text, files)) = self.chat_mut(id).and_then(|c| c.send(text)) {
-            self.ask(id, text, files);
+        } else {
+            let before = self.handoff(id)?;
+            if let Some((text, files)) = self.chat_mut(id).and_then(|c| c.send(text)) {
+                self.ask(id, before + &text, files);
+            }
         }
         cx.notify();
         Ok(())
@@ -277,6 +354,9 @@ pub(super) fn skills() -> Vec<Skill> {
 
 /// What chat `id`'s Claude is told: which chat it is and how to use the
 /// drawer, then the bodies of the skills `loaded`.
+/// How to use the sidebar's widgets and tags, for every chat's Claude; `{id}` is the chat.
+const GUIDE: &str = include_str!("../../skill/widgets.md");
+
 fn instructions(id: usize, loaded: &[String]) -> String {
     let bodies: Vec<String> = skills()
         .into_iter()
@@ -293,18 +373,24 @@ fn instructions(id: usize, loaded: &[String]) -> String {
          mid-turn, so it would only wait on itself. When a reply names a chat, write it as a link, \
          `[title](drawer://chat/N)`: clicking it opens that tab.\n\n\
          The todo list comes first, always: at the start of every turn, before any other tool call or \
-         reply, update your todo list with `drawer ctl todo --chat {id} --items \
-         '[{{\"content\":\"…\",\"status\":\"pending\"}}]'`, the whole list each time as it \
-         replaces the last (status `pending`, `in_progress` or `completed`): add what the user just \
-         asked for, and mark what you are starting. Then keep it current as you work: a step \
-         `in_progress` when you start it, `completed` as soon as it is done. Work on several steps \
+         reply, update it with `drawer ctl widget todo --chat {id} --patch \"[~] Read the code\\n[ ] Fix \
+         the login\\n[x] Old step\\n[-] Dropped step\"`: only the lines that changed (`[ ]` to do, `[~]` \
+         doing, `[x]` done, `[-]` drops it), or `--text` for the whole list. Add what the user just asked \
+         for, and mark what you are starting. Then keep it current as you work: a step `[~]` when you \
+         start it, `[x]` as soon as it is done. The list is always \
+         the first priority and never stale: each message from the user comes with the list as it \
+         stands (`<drawer-todo>`), which the user may have edited, and a hook (`drawer hook stop`) \
+         sends you back before a turn ends if the list was not updated since the user's last message \
+         or a step is left `[~]` that is not still running. Before your last words, mark done \
+         what is done and leave `[ ]` what waits on the user. Work on several steps \
          at once where they are independent (subagents, background shells, parallel tool calls), \
-         and mark every one of them `in_progress` while it runs, so the list shows all that is \
+         and mark every one of them `[~]` while it runs, so the list shows all that is \
          going on. Read \
          it back with `drawer ctl state --chat {id}` (`chat.todo`) when you resume or the user asks \
          where things stand; the user can edit it too, and you are then sent only what changed. \
          Another chat's list is read the same way with its id. It shows in a sidebar beside the \
-         conversation.\n\n{}",
+         conversation.\n\n{}\n\n{}",
+        GUIDE.replace("{id}", &id.to_string()),
         bodies.join("\n\n")
     )
 }
@@ -318,6 +404,7 @@ mod instruction_tests {
         assert!(text.contains("Never `wait` on, or `send` to, chat 7"));
         assert!(!text.contains("name: drawer"));
         assert!(text.contains("# Driving the drawer"));
+        assert!(text.contains("drawer ctl widget prs --chat 7") && !text.contains("{id}"));
         assert!(text.contains("| `send` |"), "the generated API reference is in");
         assert!(!super::instructions(7, &[]).contains("# Driving the drawer"));
     }

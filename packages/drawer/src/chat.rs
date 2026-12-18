@@ -8,7 +8,10 @@ use gpui::{ListAlignment, ListOffset, ListState, SharedString, px};
 use ui::ScrollState;
 use serde::{Deserialize, Serialize};
 
-use crate::agent;
+use crate::{
+    agent,
+    widget::{self, Widget},
+};
 
 /// Titles taken from the first message are cut to this many chars.
 const TITLE_CHARS: usize = 32;
@@ -74,8 +77,17 @@ pub enum Message {
 }
 
 impl Message {
-    /// Every kind of message, as `kind` names them: what the filters pick from.
-    pub const KINDS: [&str; 7] = ["user", "agent", "thought", "plan", "question", "tool", "error"];
+    /// Every kind of message, as `kind` names them, `changes` (tool calls
+    /// with a diff, a subagent's too), `hidden` (the messages the user hid,
+    /// which no other filter shows) and `saved` (`bookmarks`): what the filters
+    /// pick from, with `tag:<name>` for each tag.
+    pub const KINDS: [&str; 10] = ["user", "agent", "thought", "plan", "question", "tool", "error", "changes", "hidden", "saved"];
+
+    /// A change to a file: a tool call (Edit, Write, or one an agent added
+    /// with the `change` action) with a diff.
+    pub fn is_change(&self) -> bool {
+        matches!(self, Message::Tool { diff: Some(_), .. })
+    }
 
     /// What kind of message it is: the API's `kind`, and its filter.
     pub fn kind(&self) -> &'static str {
@@ -97,6 +109,16 @@ pub struct Approval {
     pub choices: Vec<agent::Choice>,
 }
 
+/// A quest's stage: its lead asks the user until it understands, then works
+/// through its chats, asking nothing, until the spec is met.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    Asking,
+    Working,
+    Done,
+}
+
 /// What the session reports about itself, for the composer's footer.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Meta {
@@ -109,6 +131,21 @@ pub struct Meta {
     pub output: u64,
     /// The subscription's usage windows, as of the last turn.
     pub limits: Option<agent::Limits>,
+    /// What the chat has cost at API prices, in USD, and how much of that the
+    /// session's own count, which can start over, had at its last turn.
+    #[serde(default)]
+    pub cost: f64,
+    #[serde(default)]
+    pub session_cost: f64,
+}
+
+/// The session of an agent the chat was switched from, and how many of the
+/// chat's messages that agent has seen.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Parked {
+    pub agent: agent::Agent,
+    pub session: String,
+    pub seen: usize,
 }
 
 /// The prompt as Neovim last reported it. Only the text is kept across
@@ -144,14 +181,29 @@ pub struct Chat {
     pub files: Vec<PathBuf>,
     /// Has a tab; closing the tab keeps the chat in history.
     pub open: bool,
+    /// The tab it is in, with others or alone (drawer/layout.rs); 0 for none yet.
+    #[serde(default)]
+    pub tab: usize,
     #[serde(default)]
     pub pinned: bool,
     pub updated: SystemTime,
     /// Renamed by the user: the agent's own titles no longer apply.
     pub named: bool,
-    /// The Claude Code session, to resume after a restart.
+    /// The agent answering it.
+    #[serde(default)]
+    pub agent: agent::Agent,
+    /// The agent's session, to resume after a restart.
     #[serde(default)]
     pub session: Option<String>,
+    /// The sessions of the agents it was switched from, to go back to.
+    #[serde(default)]
+    pub parked: Vec<Parked>,
+    /// The agent has not seen the messages from here on: they go with the next one.
+    #[serde(default)]
+    pub unseen: Option<usize>,
+    /// The model to start the session on, picked with the agent.
+    #[serde(skip)]
+    pub model: Option<String>,
     #[serde(default)]
     pub meta: Meta,
     /// The folder the agent works in; None for the home folder.
@@ -177,9 +229,53 @@ pub struct Chat {
     /// text field.
     #[serde(default = "on")]
     pub vim: bool,
+    /// Its replies are read aloud.
+    #[serde(default)]
+    pub voice: bool,
+    /// Its voice is muted from its tab, until unmuted there.
+    #[serde(default)]
+    pub muted: bool,
     /// The kinds of message shown (`Message::KINDS`); all of them when empty.
     #[serde(default)]
     pub filter: Vec<String>,
+    /// Todo steps the user hid from the sidebar, by their text.
+    #[serde(default)]
+    pub todo_hidden: Vec<String>,
+    /// Messages the user hid, by index: only the Hidden filter shows them.
+    #[serde(default)]
+    pub hidden: Vec<usize>,
+    /// The user's tags on messages: (message index, tag), each pair once.
+    #[serde(default)]
+    pub tags: Vec<(usize, String)>,
+    /// The messages shown when the list was last scrolled to the bottom: those
+    /// past it are new to the user ("3 new messages").
+    #[serde(skip)]
+    pub seen: std::cell::Cell<usize>,
+    /// The lists agents put in the sidebar (widget.rs).
+    #[serde(default)]
+    pub widgets: Vec<Widget>,
+    /// The folder it is in, in the chat list; none for most.
+    #[serde(default)]
+    pub in_folder: Option<String>,
+    /// Nothing can be written in it: no prompt, only what its schedule sends.
+    #[serde(default)]
+    pub read_only: bool,
+    /// What it is sent, and when (schedule.rs).
+    #[serde(default)]
+    pub schedule: Option<crate::schedule::Schedule>,
+    /// Where its quest is, if it leads one (drawer/quest.rs).
+    #[serde(default)]
+    pub quest: Option<Stage>,
+    /// Tags for the reply that ends this turn, put on it then.
+    #[serde(skip)]
+    pub reply_tags: Vec<String>,
+    /// The todo list changed since the user's last message: the Stop hook
+    /// (`drawer hook stop`) keeps a turn going until it has.
+    #[serde(skip)]
+    pub todo_turn: bool,
+    /// The answer card's state, once the user acted on it (see `card`).
+    #[serde(skip)]
+    pub answers: Option<crate::answers::Card>,
     /// The session's settings (model, effort, mode), once it has started.
     #[serde(skip)]
     pub settings: Vec<agent::Setting>,
@@ -217,10 +313,15 @@ impl Chat {
             prompt: Prompt::default(),
             files: Vec::new(),
             open: true,
+            tab: 0,
             pinned: false,
             updated: SystemTime::now(),
             named: false,
+            agent: Default::default(),
             session: None,
+            parked: Vec::new(),
+            unseen: None,
+            model: None,
             meta: Meta::default(),
             cwd: None,
             commands: Vec::new(),
@@ -228,12 +329,26 @@ impl Chat {
             shell_context: String::new(),
             bookmarks: Vec::new(),
             vim: true,
+            voice: false,
+            muted: false,
             quiet: false,
             settings: Vec::new(),
             busy: false,
             unread: false,
             fork_of: None,
             filter: Vec::new(),
+            todo_hidden: Vec::new(),
+            hidden: Vec::new(),
+            tags: Vec::new(),
+            seen: Default::default(),
+            widgets: Vec::new(),
+            in_folder: None,
+            read_only: false,
+            schedule: None,
+            quest: None,
+            reply_tags: Vec::new(),
+            todo_turn: false,
+            answers: None,
             scroll: new_list(),
         }
     }
@@ -241,11 +356,117 @@ impl Chat {
     /// The messages drawn as items of the conversation, by index: a
     /// subagent's steps are drawn inside its card instead.
     pub fn shown(&self) -> Vec<usize> {
-        let picked = |m: &Message| self.filter.is_empty() || self.filter.iter().any(|k| k == m.kind());
+        let changes = self.filter.iter().any(|k| k == "changes");
+        let hidden = self.filter.iter().any(|k| k == "hidden");
+        let marked = |i: usize| {
+            self.filter.iter().any(|k| match k.strip_prefix("tag:") {
+                Some(tag) => self.tags.iter().any(|(at, t)| *at == i && t == tag),
+                None => k == "saved" && self.bookmarks.contains(&i),
+            })
+        };
+        let picked = |m: &Message| self.filter.is_empty() || self.filter.iter().any(|k| k == m.kind()) || (changes && m.is_change());
         (0..self.messages.len())
-            // Subagent steps show in their Task card, and the plan in the todo sidebar.
-            .filter(|&i| !matches!(self.messages[i], Message::Tool { parent: Some(_), .. } | Message::Plan(_)) && picked(&self.messages[i]))
+            .filter(|&i| match &self.messages[i] {
+                // Hidden ones show under the Hidden filter, and only there.
+                _ if self.hidden.contains(&i) => hidden,
+                _ if marked(i) => true,
+                // The plan shows in the todo sidebar.
+                Message::Plan(_) => false,
+                // Subagent steps show in their Task card, but their changes with the rest.
+                m @ Message::Tool { parent: Some(_), .. } => changes && m.is_change(),
+                m => picked(m),
+            })
             .collect()
+    }
+
+    /// Changes which messages are hidden, saved or tagged (`mark`), keeping
+    /// the list's scroll where it is though other messages may show now.
+    pub fn remark(&mut self, mark: impl FnOnce(&mut Self)) {
+        let old = self.shown();
+        mark(self);
+        let new = self.shown();
+        let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+        let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+        // A list not drawn yet has no items to move.
+        if self.scroll.item_count() >= old.len() {
+            self.scroll.splice(head..old.len() - tail, new.len() - head - tail);
+        }
+    }
+
+    /// Message `message`'s tags, in the order given.
+    pub fn tags_of(&self, message: usize) -> Vec<&str> {
+        self.tags.iter().filter(|(at, _)| *at == message).map(|(_, t)| t.as_str()).collect()
+    }
+
+    /// Every tag in the chat with how many messages have it, by name.
+    pub fn tag_counts(&self) -> std::collections::BTreeMap<&str, usize> {
+        let mut counts = std::collections::BTreeMap::new();
+        for (_, tag) in &self.tags {
+            *counts.entry(tag.as_str()).or_insert(0) += 1;
+        }
+        counts
+    }
+
+    /// Sets message `message`'s tags, the whole of them, from text as typed:
+    /// "#bug, follow  up" is "bug" and "follow up".
+    pub fn set_tags(&mut self, message: usize, typed: &[String]) {
+        self.tags.retain(|(at, _)| *at != message);
+        for tag in typed.iter().flat_map(|t| t.split(',')) {
+            let tag = tag.split_whitespace().collect::<Vec<_>>().join(" ");
+            let pair = (message, tag.trim_start_matches('#').trim().to_string());
+            if !pair.1.is_empty() && !self.tags.contains(&pair) {
+                self.tags.push(pair);
+            }
+        }
+    }
+
+    /// Adds to message `message`'s tags.
+    pub fn add_tags(&mut self, message: usize, typed: &[String]) {
+        let own: Vec<String> = self.tags_of(message).into_iter().map(|t| t.to_string()).collect();
+        self.set_tags(message, &[own, typed.to_vec()].concat());
+    }
+
+    /// The last message Claude wrote, by index.
+    pub fn last_reply(&self) -> Option<usize> {
+        self.messages.iter().rposition(|m| matches!(m, Message::Agent(_)))
+    }
+
+    /// The answer card of the latest reply, when it asks something, its turn
+    /// is over and nothing was sent since.
+    pub fn card(&self) -> Option<crate::answers::Card> {
+        let reply = self.last_reply().filter(|_| !self.busy)?;
+        if self.messages[reply..].iter().any(|m| matches!(m, Message::User { .. })) {
+            return None;
+        }
+        match &self.answers {
+            Some(card) if card.message == reply => Some(card.clone()),
+            _ => match &self.messages[reply] {
+                Message::Agent(text) => crate::answers::Card::parse(reply, text),
+                _ => None,
+            },
+        }
+    }
+
+    /// The answer card, to change it.
+    pub fn card_mut(&mut self) -> Option<&mut crate::answers::Card> {
+        self.answers = Some(self.card()?);
+        self.answers.as_mut()
+    }
+
+    /// The chat's widget `id`.
+    pub fn widget(&self, id: &str) -> Option<&Widget> {
+        self.widgets.iter().find(|w| w.id == id)
+    }
+
+    /// The chat's widget `id`, added if there is none.
+    pub fn widget_mut(&mut self, id: &str) -> &mut Widget {
+        let at = self.widgets.iter().position(|w| w.id == id).unwrap_or_else(|| {
+            // After the plan, unless it says otherwise.
+            let order = i32::from(id != widget::PLAN);
+            self.widgets.push(Widget { id: id.into(), order, ..Widget::default() });
+            self.widgets.len() - 1
+        });
+        &mut self.widgets[at]
     }
 
     pub fn rename(&mut self, title: String) {
@@ -273,6 +494,8 @@ impl Chat {
             self.title = title.into();
         }
         self.messages.push(Message::User { text: text.clone().into(), files: files.clone(), cursor: None });
+        self.todo_turn = false;
+        self.answers = None;
         self.touch();
         self.scroll_to_bottom();
         Some((text, files))
@@ -283,11 +506,16 @@ impl Chat {
         use agent::Event::*;
         match event {
             SessionStarted { id } => {
+                // Another session than the one asked for knows nothing of the chat.
+                if self.session.as_ref().is_some_and(|asked| *asked != id) && !self.messages.is_empty() {
+                    self.unseen = Some(0);
+                }
                 self.session = Some(id);
                 self.load = false;
             }
             Settings(settings) => self.settings = settings,
-            Title(title) if !self.named => self.title = title.into(),
+            // An agent names a chat by its first message, which may be what it was handed (handoff).
+            Title(title) if !self.named && !title.starts_with("<conversation") => self.title = title.into(),
             Title(_) => {}
             TextDelta(delta) => match self.messages.last_mut() {
                 Some(Message::Agent(text)) => *text = format!("{text}{delta}").into(),
@@ -298,12 +526,8 @@ impl Chat {
                 _ => self.messages.push(Message::Thought(delta.into())),
             },
             Plan(mut entries) => {
-                // Each step keeps when it last changed: an unchanged one its old time.
-                let now = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-                let old = self.todo().unwrap_or_default();
-                for e in &mut entries {
-                    e.updated = old.iter().find(|o| o.content == e.content && o.status == e.status).map_or(now, |o| o.updated);
-                }
+                self.todo_turn = true;
+                widget::keep_ages(&mut entries, self.todo().unwrap_or_default());
                 // One plan card per turn, kept up to date.
                 let turn = self.messages.iter().rposition(|m| matches!(m, Message::User { .. })).map_or(0, |i| i + 1);
                 match self.messages[turn..].iter_mut().rev().find(|m| matches!(m, Message::Plan(_))) {
@@ -351,6 +575,11 @@ impl Chat {
                 self.meta.model = model.or(self.meta.model.take());
                 self.meta.limits = limits.or(self.meta.limits);
             }
+            Cost(so_far) => {
+                let before = if so_far < self.meta.session_cost { 0. } else { self.meta.session_cost };
+                self.meta.cost += so_far - before;
+                self.meta.session_cost = so_far;
+            }
             TurnDone { input, output, .. } => {
                 self.meta.input += input;
                 self.meta.output += output;
@@ -360,7 +589,7 @@ impl Chat {
             Exited { stderr } => {
                 // Only worth showing when it died in the middle of something.
                 if self.busy {
-                    let why = stderr.unwrap_or_else(|| "Claude Code stopped.".into());
+                    let why = stderr.unwrap_or_else(|| format!("{} stopped.", self.agent.name()));
                     self.messages.push(Message::Error(why.into()));
                 }
                 self.end_turn();
@@ -390,6 +619,10 @@ impl Chat {
     /// No turn running: nothing is waiting on the user any more.
     fn end_turn(&mut self) {
         self.busy = false;
+        let tags = std::mem::take(&mut self.reply_tags);
+        if let Some(reply) = self.last_reply() {
+            self.add_tags(reply, &tags);
+        }
         for message in &mut self.messages {
             match message {
                 Message::Tool { approval, .. } => *approval = None,
@@ -434,6 +667,9 @@ impl Chat {
             if let Some(output) = call.output {
                 *o = output.into();
             }
+            if let Some(more) = call.more {
+                *o = format!("{o}{more}").into();
+            }
             if let Some(status) = call.status {
                 *s = status;
             }
@@ -466,11 +702,93 @@ impl Chat {
             _ => None,
         };
         self.messages.truncate(index);
+        self.answers = None;
+        // An agent left earlier that saw what is now gone cannot be gone back to.
+        self.parked.retain(|p| p.seen <= index);
+        self.unseen = self.unseen.filter(|&from| from < index);
         // Notes are kept by position: the new messages must not inherit them.
         self.bookmarks.retain(|&i| i < index);
+        self.hidden.retain(|&i| i < index);
+        self.tags.retain(|(i, _)| *i < index);
         self.busy = false;
         self.touch();
         cursor
+    }
+
+    /// Hands the chat to `agent`, on `model` if given. Its session so far is
+    /// kept, so going back only tells that agent what it missed.
+    pub fn switch(&mut self, agent: agent::Agent, model: Option<String>) {
+        let seen = self.unseen.unwrap_or(self.messages.len());
+        self.parked.retain(|p| p.agent != self.agent);
+        if let Some(session) = self.session.take().filter(|_| seen > 0) {
+            self.parked.push(Parked { agent: self.agent, session, seen });
+        }
+        self.agent = agent;
+        self.model = model;
+        let back = self.parked.iter().position(|p| p.agent == agent).map(|at| self.parked.remove(at));
+        let seen = back.as_ref().map_or(0, |p| p.seen);
+        self.session = back.map(|p| p.session);
+        self.unseen = (seen < self.messages.len()).then_some(seen);
+        self.forget_session();
+    }
+
+    /// Starts over with a new session that is told the messages kept, for a
+    /// session that cannot be rewound to them.
+    pub fn restart(&mut self) {
+        self.session = None;
+        self.unseen = (!self.messages.is_empty()).then_some(0);
+        for message in &mut self.messages {
+            if let Message::User { cursor, .. } = message {
+                *cursor = None;
+            }
+        }
+        self.forget_session();
+    }
+
+    /// Drops what the last session said of itself.
+    fn forget_session(&mut self) {
+        self.settings.clear();
+        self.commands.clear();
+        self.meta = Meta { input: self.meta.input, output: self.meta.output, cost: self.meta.cost, ..Meta::default() };
+    }
+
+    /// The conversation from message `from`, for an agent that was not there:
+    /// what was said in full and each tool call on a line, as Pi and the
+    /// handoff tools do (an agent's own thinking means nothing to another).
+    /// The oldest go first when it is long; `file` has everything.
+    pub fn handoff(&self, from: usize, file: &std::path::Path) -> String {
+        let lines: Vec<String> = self.messages[from.min(self.messages.len())..]
+            .iter()
+            .filter_map(|m| match m {
+                Message::User { text, files, .. } => {
+                    let files: String = files.iter().map(|f| format!("\n[file: {}]", f.display())).collect();
+                    Some(format!("User: {text}{files}"))
+                }
+                Message::Agent(text) => Some(format!("Assistant: {text}")),
+                Message::Tool { parent: None, title, kind, input, diff, status, .. } => {
+                    let what = match diff {
+                        Some(diff) => diff.path.clone(),
+                        None => input.lines().next().unwrap_or("").to_string(),
+                    };
+                    let title = tool_title(title, kind);
+                    let what = if what == title { String::new() } else { format!(" {what}") };
+                    Some(format!("[tool {title}{what} ({status})]").chars().take(300).collect())
+                }
+                Message::Question { form, answer: Some(answer), .. } => Some(format!("Assistant asked: {}\nUser answered: {answer}", form.message)),
+                _ => None,
+            })
+            .collect();
+        let mut room = HANDOFF_CHARS;
+        let kept = lines.iter().rev().take_while(|l| { room = room.saturating_sub(l.len() + 2); room > 0 }).count();
+        let cut = lines.len() - kept;
+        let cut = if cut > 0 { format!("({cut} earlier entries left out here.)\n\n") } else { String::new() };
+        format!(
+            "<conversation-so-far>\nThis conversation went on without you, with another agent or in another session. Below is what you \
+             missed, oldest first; carry on from it as your own. The files may have changed since: read them before relying on them. \
+             The whole conversation, with every tool's output, is in {}.\n\n{cut}{}\n</conversation-so-far>\n",
+            file.display(),
+            lines[lines.len() - kept..].join("\n\n")
+        )
     }
 
     /// A `!` command, run by the drawer rather than Claude: a card for it.
@@ -518,7 +836,7 @@ impl Chat {
                         out.push_str(&format!("\n- {}\n", file.display()));
                     }
                 }
-                Message::Agent(text) => out.push_str(&format!("## Claude\n\n{text}\n")),
+                Message::Agent(text) => out.push_str(&format!("## {}\n\n{text}\n", self.agent.name())),
                 Message::Thought(text) => {
                     out.push_str(&format!("<details><summary>Thinking</summary>\n\n{text}\n\n</details>\n"))
                 }
@@ -555,6 +873,19 @@ impl Chat {
             Message::Plan(entries) => Some(entries.as_slice()),
             _ => None,
         })
+    }
+
+    /// The todo list as it stands, for Claude ahead of each message the user
+    /// sends, so its idea of the list is never stale (the user edits it too).
+    pub fn todo_context(&self) -> String {
+        let steps = widget::to_text(self.todo().unwrap_or_default());
+        let list = if steps.is_empty() { "(empty)".to_string() } else { steps };
+        format!(
+            "<drawer-todo>\nYour todo list as it stands now ([x] done, [~] in progress, [ ] to do):\n{list}\n\
+             Before anything else, update it with `drawer ctl widget todo --chat {} --patch \"[ ] new step\\n[x] done step\\n[-] dropped step\"`: \
+             add what this message asks, mark what is done, drop what no longer applies.\n</drawer-todo>",
+            self.id
+        )
     }
 
     pub fn waiting(&self) -> bool {
@@ -615,7 +946,7 @@ impl Chat {
         Some((request, Some(content)))
     }
 
-    fn touch(&mut self) {
+    pub fn touch(&mut self) {
         self.updated = SystemTime::now();
     }
 
@@ -645,22 +976,58 @@ pub enum DiffLine {
     Same(String),
 }
 
-/// What changed between `old` and `new`, by line: the changed stretch with
-/// a line of context either side. One stretch from the first difference to
-/// the last, which suits an edit's single hunk.
+/// What changed between `old` and `new`, by line (a longest-common-subsequence
+/// diff), with `CONTEXT` unchanged lines around each change and a `⋯` line for
+/// those left out between.
 pub fn diff_lines(diff: &agent::Diff) -> Vec<DiffLine> {
+    const CONTEXT: usize = 1;
     let old: Vec<&str> = diff.old.lines().collect();
     let new: Vec<&str> = diff.new.lines().collect();
     let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
     let suffix = old[prefix..].iter().rev().zip(new[prefix..].iter().rev()).take_while(|(a, b)| a == b).count();
-    let mut lines = Vec::new();
-    if prefix > 0 {
-        lines.push(DiffLine::Same(old[prefix - 1].into()));
+    let (a, b) = (&old[prefix..old.len() - suffix], &new[prefix..new.len() - suffix]);
+    let mut all: Vec<DiffLine> = old[..prefix].iter().map(|l| DiffLine::Same(l.to_string())).collect();
+    // shortcut: past ~4M cells the middle shows as one removed-then-added block; use Myers if big rewrites matter.
+    if a.len() * b.len() > 4_000_000 {
+        all.extend(a.iter().map(|l| DiffLine::Removed(l.to_string())));
+        all.extend(b.iter().map(|l| DiffLine::Added(l.to_string())));
+    } else {
+        // lcs[i][j]: the longest common run of a[i..] and b[j..].
+        let mut lcs = vec![vec![0u32; b.len() + 1]; a.len() + 1];
+        for i in (0..a.len()).rev() {
+            for j in (0..b.len()).rev() {
+                lcs[i][j] = if a[i] == b[j] { lcs[i + 1][j + 1] + 1 } else { lcs[i + 1][j].max(lcs[i][j + 1]) };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < a.len() || j < b.len() {
+            if i < a.len() && j < b.len() && a[i] == b[j] {
+                all.push(DiffLine::Same(a[i].into()));
+                (i, j) = (i + 1, j + 1);
+            } else if i < a.len() && (j == b.len() || lcs[i + 1][j] >= lcs[i][j + 1]) {
+                all.push(DiffLine::Removed(a[i].into()));
+                i += 1;
+            } else {
+                all.push(DiffLine::Added(b[j].into()));
+                j += 1;
+            }
+        }
     }
-    lines.extend(old[prefix..old.len() - suffix].iter().map(|l| DiffLine::Removed(l.to_string())));
-    lines.extend(new[prefix..new.len() - suffix].iter().map(|l| DiffLine::Added(l.to_string())));
-    if suffix > 0 {
-        lines.push(DiffLine::Same(old[old.len() - suffix].into()));
+    all.extend(old[old.len() - suffix..].iter().map(|l| DiffLine::Same(l.to_string())));
+    // Keep the unchanged lines within CONTEXT of a change; a gap between two kept stretches is a ⋯.
+    let near = |at: usize| {
+        let lo = at.saturating_sub(CONTEXT);
+        all[lo..(at + CONTEXT + 1).min(all.len())].iter().any(|l| !matches!(l, DiffLine::Same(_)))
+    };
+    let keep: Vec<bool> = (0..all.len()).map(|at| !matches!(all[at], DiffLine::Same(_)) || near(at)).collect();
+    let mut lines = Vec::new();
+    for (at, line) in all.into_iter().enumerate() {
+        if keep[at] {
+            if at > 0 && !keep[at - 1] && !lines.is_empty() {
+                lines.push(DiffLine::Same("⋯".into()));
+            }
+            lines.push(line);
+        }
     }
     lines
 }
@@ -672,6 +1039,10 @@ pub fn is_image(path: &std::path::Path) -> bool {
 }
 
 /// Sounds get a play button.
+/// The most of a conversation told to an agent that takes it over, in
+/// characters: about 15k tokens.
+const HANDOFF_CHARS: usize = 60_000;
+
 /// The most of a `!` command's output passed on to Claude.
 const SHELL_CONTEXT_CHARS: usize = 30_000;
 
@@ -682,15 +1053,24 @@ pub enum Completing<'a> {
     Command(&'a str),
     /// A file: the word under the caret starts with "@"; where it starts.
     File { start: usize, query: &'a str },
+    /// Another chat, to refer to: the word under the caret starts with the
+    /// agent key (">" unless set otherwise); where it starts.
+    Agent { start: usize, query: &'a str },
 }
 
-pub fn completing(text: &str, cursor: usize) -> Option<Completing<'_>> {
+/// What the word under the caret asks to complete: a command, a file, or
+/// (starting with `agent`) another chat.
+pub fn completing(text: &str, cursor: usize, agent: char) -> Option<Completing<'_>> {
     if let Some(query) = text.strip_prefix('/').filter(|q| !q.contains(char::is_whitespace)) {
         return Some(Completing::Command(query));
     }
     let before = text.get(..cursor)?;
     let start = before.rfind(char::is_whitespace).map_or(0, |at| at + before[at..].chars().next().map_or(1, char::len_utf8));
-    let query = before[start..].strip_prefix('@')?;
+    let word = &before[start..];
+    if let Some(query) = word.strip_prefix(agent) {
+        return Some(Completing::Agent { start, query });
+    }
+    let query = word.strip_prefix('@')?;
     Some(Completing::File { start, query })
 }
 
@@ -726,6 +1106,51 @@ mod tests {
     use super::*;
     use agent::Event::*;
 
+    #[test]
+    fn switching_agents_carries_the_conversation() {
+        use agent::{Agent, Event::*};
+        let file = std::path::Path::new("/tmp/chat.md");
+        let mut chat = Chat::new(1);
+        chat.send("fix the login".into());
+        chat.apply(SessionStarted { id: "c1".into() });
+        chat.apply(TextDelta("It is the cookie.".into()));
+        chat.switch(Agent::Codex, Some("gpt-6.3-astra".into()));
+        // Codex starts with nothing and is told everything.
+        assert_eq!((chat.agent, chat.session.clone(), chat.unseen), (Agent::Codex, None, Some(0)));
+        let told = chat.handoff(0, file);
+        assert!(told.contains("User: fix the login\n\nAssistant: It is the cookie.") && told.contains("/tmp/chat.md"), "{told}");
+        // Back before saying anything: Claude missed nothing, Codex keeps no session.
+        chat.apply(SessionStarted { id: "x0".into() });
+        chat.switch(Agent::Claude, None);
+        assert_eq!((chat.session.as_deref(), chat.unseen, chat.parked.len()), (Some("c1"), None, 0));
+        // After a turn with Codex, Claude is told only that turn.
+        chat.switch(Agent::Codex, None);
+        chat.apply(SessionStarted { id: "x1".into() });
+        chat.unseen = None;
+        chat.send("and the tests?".into());
+        chat.switch(Agent::Claude, None);
+        assert_eq!((chat.session.as_deref(), chat.unseen), (Some("c1"), Some(2)));
+        assert!(!chat.handoff(2, file).contains("fix the login"));
+        assert_eq!(chat.parked, [Parked { agent: Agent::Codex, session: "x1".into(), seen: 3 }]);
+        // Going back past what Codex saw drops its session.
+        chat.cut(2);
+        assert!(chat.parked.is_empty() && chat.unseen.is_none());
+        // A long one keeps its end.
+        chat.apply(TextDelta("x".repeat(HANDOFF_CHARS)));
+        chat.send("last".into());
+        let told = chat.handoff(0, file);
+        assert!(told.contains("User: last") && told.contains("earlier entries left out") && told.len() < HANDOFF_CHARS);
+    }
+
+    #[test]
+    fn streamed_output_adds_up() {
+        let mut chat = Chat::new(1);
+        for more in ["a\n", "b\n"] {
+            chat.apply(agent::Event::Tool(agent::ToolCall { more: Some(more.into()), ..call("t") }));
+        }
+        assert!(matches!(&chat.messages[0], Message::Tool { output, .. } if output == "a\nb\n"));
+    }
+
     fn call(id: &str) -> agent::ToolCall {
         agent::ToolCall { id: id.into(), ..Default::default() }
     }
@@ -736,6 +1161,8 @@ mod tests {
         assert!(chat.send("  ".into()).is_none());
         assert!(chat.send("Why is the fan loud\nsecond line".into()).is_some());
         assert_eq!(chat.title, "Why is the fan loud");
+        chat.apply(Title("<conversation-so-far> This conversation went".into()));
+        assert!(!chat.title.starts_with('<'));
         chat.apply(Title("Loud fan".into()));
         assert_eq!(chat.title, "Loud fan");
         chat.rename("Mine".into());
@@ -805,12 +1232,15 @@ mod tests {
 
     #[test]
     fn completions_find_commands_and_files() {
-        assert_eq!(completing("/rev", 4), Some(Completing::Command("rev")));
-        assert_eq!(completing("/review now", 4), None);
-        assert_eq!(completing("look at @src/ma", 15), Some(Completing::File { start: 8, query: "src/ma" }));
-        assert_eq!(completing("@", 1), Some(Completing::File { start: 0, query: "" }));
+        assert_eq!(completing("/rev", 4, '>'), Some(Completing::Command("rev")));
+        assert_eq!(completing("/review now", 4, '>'), None);
+        assert_eq!(completing("look at @src/ma", 15, '>'), Some(Completing::File { start: 8, query: "src/ma" }));
+        assert_eq!(completing("@", 1, '>'), Some(Completing::File { start: 0, query: "" }));
         // An address is not a mention: the word must start with "@".
-        assert_eq!(completing("mail a@b", 8), None);
+        assert_eq!(completing("mail a@b", 8, '>'), None);
+        assert_eq!(completing("ask >wor", 8, '>'), Some(Completing::Agent { start: 4, query: "wor" }));
+        assert_eq!(completing("ask #wor", 8, '#'), Some(Completing::Agent { start: 4, query: "wor" }));
+        assert_eq!(completing("a > b", 5, '>'), None);
         let files: Vec<String> = ["src/main.rs", "docs/domain.md", "src/ui/main_view.rs", "README"].map(String::from).into();
         let found: Vec<&str> = match_files(&files, "main", 10).into_iter().map(|s| s.as_str()).collect();
         // Names starting with it first, then names containing it ("domain").
@@ -865,6 +1295,11 @@ mod tests {
         }
         assert_eq!(chat.session.as_deref(), Some("s1"));
         assert!(!chat.busy);
+        // The session counts up, then starts over: both count.
+        for so_far in [0.5, 1.25, 0.25] {
+            chat.apply(Cost(so_far));
+        }
+        assert_eq!(chat.meta.cost, 1.5);
         assert_eq!((chat.meta.input, chat.meta.output, chat.meta.context), (150, 12, 30_000));
         let shapes: Vec<String> = chat
             .messages
@@ -903,6 +1338,46 @@ mod tests {
     }
 
     #[test]
+    fn hidden_messages_show_only_under_their_filter() {
+        let mut chat = Chat::new(1);
+        for text in ["a", "b", "c"] {
+            chat.messages.push(Message::Agent(text.into()));
+        }
+        chat.hidden = vec![1];
+        assert_eq!(chat.shown(), [0, 2]);
+        chat.filter = vec!["hidden".into()];
+        assert_eq!(chat.shown(), [1]);
+        chat.filter = vec!["hidden".into(), "agent".into()];
+        assert_eq!(chat.shown(), [0, 1, 2]);
+        assert!(chat.todo_context().contains("(empty)"));
+    }
+
+    #[test]
+    fn saved_and_tagged_messages_have_their_filters() {
+        let mut chat = Chat::new(1);
+        for text in ["a", "b", "c", "d"] {
+            chat.messages.push(Message::Agent(text.into()));
+        }
+        chat.set_tags(0, &["#bug, follow  up,, bug".into()]);
+        chat.set_tags(2, &["bug".into()]);
+        assert_eq!(chat.tags_of(0), ["bug", "follow up"]);
+        assert_eq!(chat.tag_counts().into_iter().collect::<Vec<_>>(), [("bug", 2), ("follow up", 1)]);
+        chat.filter = vec!["tag:bug".into()];
+        assert_eq!(chat.shown(), [0, 2]);
+        // Filters add up; untagging takes the message out of the list on screen.
+        chat.bookmarks = vec![3];
+        chat.filter.push("saved".into());
+        chat.scroll.reset(3);
+        chat.remark(|c| c.set_tags(0, &[]));
+        assert_eq!((chat.shown(), chat.scroll.item_count()), (vec![2, 3], 2));
+        // Saved with the chat, and dropped with the messages a retry drops.
+        let mut back: Chat = serde_json::from_str(&serde_json::to_string(&chat).unwrap()).unwrap();
+        assert_eq!(back.tags_of(2), ["bug"]);
+        back.cut(2);
+        assert!(back.tags.is_empty());
+    }
+
+    #[test]
     fn diffs_show_the_changed_stretch() {
         let diff = agent::Diff { path: "f".into(), old: "a\nb\nc\nd".into(), new: "a\nB\nc\nd".into() };
         assert_eq!(
@@ -911,5 +1386,12 @@ mod tests {
         );
         let new_file = agent::Diff { path: "f".into(), old: String::new(), new: "x\ny".into() };
         assert_eq!(diff_lines(&new_file), [DiffLine::Added("x".into()), DiffLine::Added("y".into())]);
+        // Two changes far apart in a whole file: each with its context, a ⋯ between.
+        let file = agent::Diff { path: "f".into(), old: "a\nb\nc\nd\ne\nf\ng".into(), new: "A\nb\nc\nd\ne\nf\nG".into() };
+        let same = |l: &str| DiffLine::Same(l.into());
+        assert_eq!(
+            diff_lines(&file),
+            [DiffLine::Removed("a".into()), DiffLine::Added("A".into()), same("b"), same("⋯"), same("f"), DiffLine::Removed("g".into()), DiffLine::Added("G".into())]
+        );
     }
 }

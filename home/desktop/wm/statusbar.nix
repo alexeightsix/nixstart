@@ -322,6 +322,23 @@ let
         }
       ];
     }
+    # Zoom, in place of its tray icon (i3.nix turns the tray off): shown
+    # while it runs, and a click brings its window back, which `zoom` does
+    # for the instance already running.
+    {
+      block = "custom";
+      command = "${lib.getExe' pkgs.procps "pgrep"} -x zoom >/dev/null && echo '{\"text\":\"󰕧\"}' || echo '{\"text\":\"\"}'"; # nf-md-video
+      json = true;
+      hide_when_empty = true;
+      interval = 10;
+      format = " $text ";
+      click = [
+        {
+          button = "left";
+          cmd = "zoom";
+        }
+      ];
+    }
     {
       block = "custom";
       command = lib.getExe tailscaleStatus;

@@ -47,6 +47,22 @@ let
   patch = json.generate "claude-plugins.json" {
     extraKnownMarketplaces = marketplaces;
     enabledPlugins = lib.genAttrs plugins (_: true);
+    # The drawer's todo list stays true: before a drawer chat's turn ends,
+    # `drawer hook stop` sends Claude back, once, if the list was not updated
+    # since the user's last message or a step is left in progress. Outside the
+    # drawer (no DRAWER_CHAT) it does nothing. Ours, like the keys above: jq's
+    # `*` replaces arrays, so `hooks.Stop` is whole here.
+    hooks.Stop = [
+      {
+        hooks = [
+          {
+            type = "command";
+            command = "drawer hook stop";
+            timeout = 10;
+          }
+        ];
+      }
+    ];
   };
 
   emptySettings = json.generate "claude-settings.json" { };
@@ -67,7 +83,7 @@ in
       fi
 
       # `*` is jq's recursive object merge, so everything claude has written
-      # for itself survives and only the two keys above are ours. Through a
+      # for itself survives and only the keys above are ours. Through a
       # temporary file and an && so that a settings.json claude has left
       # half-written is reported rather than truncated.
       run ${jq} -s '.[0] * .[1]' ${settings} ${patch} > ${settings}.nixstart \

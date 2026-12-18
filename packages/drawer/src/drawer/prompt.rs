@@ -40,7 +40,7 @@ impl Drawer {
                 }
                 let active = &self.active_chat().prompt;
                 if chat == Some(self.active)
-                    && matches!(chat::completing(&active.text, active.cursor), Some(chat::Completing::File { .. }))
+                    && matches!(chat::completing(&active.text, active.cursor, self.agent_key), Some(chat::Completing::File { .. }))
                 {
                     self.list_files(cx);
                 }
@@ -50,7 +50,32 @@ impl Drawer {
             Event::Cancel { name } if name == TODO => self.finish_todo_edit(None, cx),
             Event::Submit { name, text } if name == RENAME => {
                 let chat = self.renaming.as_ref().map(|(id, _)| *id);
-                self.dispatch(Action::Rename { chat, title: text }, cx);
+                let field = self.field.clone();
+                if let Some(field) = field {
+                    let action = match field {
+                        Field::Folder(folder) => Action::Folder { folder, to: Some(text), folded: None },
+                        Field::Cron(id) => Action::Schedule { chat: Some(id), cron: Some(text), text: None, paused: None },
+                        Field::Answer(id, _) => {
+                            if let Some((_, prompt)) = &mut self.renaming {
+                                prompt.text = text;
+                            }
+                            Action::SubmitAnswers { chat: Some(id) }
+                        }
+                    };
+                    // A cron line that will not do keeps the card open, saying why.
+                    match self.run(action, cx) {
+                        Ok(_) => self.finish_rename(None),
+                        Err(e) => self.show_toast(&e, cx),
+                    }
+                    return cx.notify();
+                }
+                match self.tagging {
+                    Some(message) => {
+                        self.finish_rename(None);
+                        self.dispatch(Action::Tag { chat, message: Some(message), reply: false, tags: vec![text] }, cx);
+                    }
+                    None => self.dispatch(Action::Rename { chat, title: text, tab: self.naming_tab }, cx),
+                }
             }
             Event::Cancel { name } if name == RENAME => self.dispatch(Action::CancelRename, cx),
             Event::Submit { name, text } => {
@@ -76,7 +101,24 @@ impl Drawer {
     pub(super) fn completion(&self) -> Option<Completion> {
         let chat = self.active_chat();
         let (text, cursor) = (&chat.prompt.text, chat.prompt.cursor);
-        match chat::completing(text, cursor)? {
+        match chat::completing(text, cursor, self.agent_key)? {
+            // Other chats ("do \">\" which shows autocomplete of all running agents to ref it"):
+            // working ones first, then the rest of the open ones.
+            chat::Completing::Agent { start, query } => {
+                let query = query.to_lowercase();
+                let mut found: Vec<&Chat> = self
+                    .chats
+                    .iter()
+                    .filter(|c| c.open && c.id != chat.id && (c.title.to_lowercase().contains(&query) || c.id.to_string().starts_with(&query)))
+                    .collect();
+                found.sort_by_key(|c| !c.busy);
+                let items = found.into_iter().take(COMPLETIONS).map(|c| {
+                    let state = if c.waiting() { "waiting" } else if c.busy { "working" } else { "idle" };
+                    // A link the agent reads as the chat's id, and the drawer draws as its tab.
+                    (format!("{}  ·  chat {}  ·  {state}", c.title, c.id), format!("[{}](drawer://chat/{}) ", c.title, c.id))
+                });
+                Some(Completion { range: start..cursor, items: items.collect(), title: "Agents  ·  Tab to complete" })
+            }
             chat::Completing::Command(query) => {
                 let mut found: Vec<&agent::SlashCommand> = chat.commands.iter().filter(|c| c.name.contains(query)).collect();
                 found.sort_by_key(|c| !c.name.starts_with(query));

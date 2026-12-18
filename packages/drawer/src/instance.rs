@@ -1,6 +1,7 @@
 //! One drawer at a time, and its control socket. A running drawer listens
 //! on a socket; starting another hands it a bare word (`toggle`,
-//! `toggle-push`, `new-chat`, `attend`) instead of opening a second window.
+//! `new-chat`, `attend`; `--push` sends the `show` action with `push` as
+//! JSON) instead of opening a second window. `toggle-push` is still taken.
 //! Other programs send one JSON request per line on the same socket
 //! (drawer/action.rs, drawer/query.rs) and get one JSON line back for each;
 //! `drawer ctl` is that client.
@@ -122,6 +123,78 @@ pub fn ctl(args: &[String]) -> i32 {
     if answer["ok"] == true { 0 } else { 1 }
 }
 
+/// `drawer hook stop`: Claude Code's and Codex's Stop hook, for drawer chats (each is
+/// started with `DRAWER_CHAT`; elsewhere it does nothing). Keeps the turn
+/// going, once, while the chat's todo list is stale: not updated since the
+/// user's last message, or a step left in progress. The todo list is the
+/// user's view of the work, so it comes first. A chat leading a working
+/// quest is sent back every time, until it is done.
+pub fn hook(args: &[String]) -> i32 {
+    if args.first().map(String::as_str) != Some("stop") {
+        eprintln!("drawer hook: the only hook is `stop`");
+        return 2;
+    }
+    let mut input = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut input).ok();
+    let input: Value = serde_json::from_str(&input).unwrap_or_default();
+    // Already sent back once: let it stop, so it can never loop (but a working quest).
+    let again = input["stop_hook_active"] == true;
+    // Codex runs it for its own side sessions too (the one writing the title), which keep no transcript.
+    if input.get("transcript_path").is_some_and(Value::is_null) {
+        return 0;
+    }
+    let Some(chat) = std::env::var("DRAWER_CHAT").ok().and_then(|c| c.parse::<usize>().ok()) else { return 0 };
+    let Ok(mut stream) = UnixStream::connect(socket()) else { return 0 };
+    let Ok(reader) = stream.try_clone() else { return 0 };
+    if writeln!(stream, "{}", json!({ "query": "state", "chat": chat })).is_err() {
+        return 0;
+    }
+    let answer = BufReader::new(reader).lines().next().and_then(Result::ok);
+    let state: Value = answer.and_then(|l| serde_json::from_str(&l).ok()).unwrap_or_default();
+    let todo = if again { None } else { stale_todo(chat, &state["chat"]) };
+    let reasons: Vec<String> = todo.into_iter().chain(unfinished_quest(chat, &state["chat"])).collect();
+    if !reasons.is_empty() {
+        println!("{}", json!({ "decision": "block", "reason": reasons.join("\n\n") }));
+    }
+    0
+}
+
+/// Why chat `chat` (its `state.chat`) must go on: it leads a quest still working.
+fn unfinished_quest(chat: usize, state: &Value) -> Option<String> {
+    (state["quest"] == "working").then(|| {
+        format!(
+            "The quest is not done: do not stop, and do not ask the user anything. Read your ledger, \
+             pick the next ticket on the frontier or the next gap against the spec, and hand it to a \
+             worker chat. Only once every requirement of the spec is verified, run `drawer ctl \
+             quest_stage --chat {chat} --stage done`, then write the closing report."
+        )
+    })
+}
+
+/// Why chat `chat`'s todo list (its `state.chat`) is stale, if it is.
+fn stale_todo(chat: usize, state: &Value) -> Option<String> {
+    if state.is_null() {
+        return None;
+    }
+    let todo = state["todo"].as_array().map_or(&[][..], |t| t);
+    let running: Vec<&str> = todo.iter().filter(|e| e["status"] == "in_progress").filter_map(|e| e["content"].as_str()).collect();
+    let mut why = Vec::new();
+    if state["todo_turn"] != true {
+        why.push("you did not update your todo list since the user's last message".to_string());
+    }
+    if !running.is_empty() {
+        why.push(format!("these steps are still in_progress: {}", running.join("; ")));
+    }
+    (!why.is_empty()).then(|| {
+        format!(
+            "Before you stop: {}. Update it now with `drawer ctl widget todo --chat {chat} --patch \"[x] step\\n[ ] step\"`: \
+             [x] what is done, [ ] what is not started or waits on the user, [~] only what \
+             still runs in the background. Then finish your reply.",
+            why.join(", and ")
+        )
+    })
+}
+
 /// `drawer ctl`'s arguments as a request, and the wait to follow it with
 /// (`--wait`, its timeout or null for the default). A request in JSON goes
 /// as it is; otherwise the first word names an action or a query, `--key
@@ -155,7 +228,12 @@ pub fn ctl_request(args: &[String]) -> Result<(Value, Option<Value>), String> {
             None => (positional(name).ok_or_else(|| format!("{name} takes no {arg:?}"))?, arg),
         };
         // Text stays text, even "42" or "true".
-        let text = matches!(key, "text" | "title" | "query" | "pattern" | "command" | "keys" | "setting" | "value" | "option" | "session" | "path" | "folder");
+        let text = matches!(key, "text" | "title" | "query" | "pattern" | "command" | "keys" | "setting" | "value" | "option" | "session" | "path" | "folder" | "before" | "after" | "patch" | "id" | "item" | "widget");
+        // A list too long for an argument, or another command's output.
+        let piped = (name == "widget" && matches!(key, "text" | "patch") && value == "-")
+            .then(|| std::io::read_to_string(std::io::stdin()).map_err(|e| format!("cannot read stdin: {e}")))
+            .transpose()?;
+        let value = piped.as_ref().unwrap_or(value);
         let value = if text { Value::from(value.as_str()) } else { serde_json::from_str(value).unwrap_or_else(|_| value.as_str().into()) };
         if request.insert(key.into(), value).is_some() {
             return Err(format!("{key} is given twice"));
@@ -167,12 +245,13 @@ pub fn ctl_request(args: &[String]) -> Result<(Value, Option<Value>), String> {
 /// The field a lone word fills, for the actions and queries that have one.
 fn positional(name: &str) -> Option<&'static str> {
     Some(match name {
-        "send" | "set_prompt" => "text",
+        "send" | "set_prompt" | "say" | "notify" | "quest" => "text",
         "rename" => "title",
         "search" => "query",
         "files" => "pattern",
         "shell" => "command",
         "keys" => "keys",
+        "widget" | "remove_widget" | "click_item" => "id",
         "open" => "chat",
         "import" => "session",
         "export" => "path",
@@ -183,6 +262,27 @@ fn positional(name: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_stop_hook_sends_back_a_stale_todo_list_only() {
+        use serde_json::{Value, json};
+        let fresh = json!({ "todo_turn": true, "todo": [{ "content": "a", "status": "completed" }] });
+        assert_eq!(super::stale_todo(3, &fresh), None);
+        let stale = json!({ "todo_turn": false, "todo": [{ "content": "a", "status": "in_progress" }] });
+        let why = super::stale_todo(3, &stale).unwrap();
+        assert!(why.contains("did not update") && why.contains("in_progress: a") && why.contains("--chat 3"));
+        // No such chat (an old drawer, or none): never block.
+        assert_eq!(super::stale_todo(3, &Value::Null), None);
+    }
+
+    #[test]
+    fn the_stop_hook_sends_back_a_working_quest_only() {
+        use serde_json::{Value, json};
+        assert!(super::unfinished_quest(3, &json!({ "quest": "working" })).unwrap().contains("--chat 3 --stage done"));
+        for done in [json!({ "quest": "asking" }), json!({ "quest": "done" }), json!({ "quest": null }), Value::Null] {
+            assert_eq!(super::unfinished_quest(3, &done), None);
+        }
+    }
+
     use super::*;
 
     fn parse(args: &[&str]) -> Result<(Value, Option<Value>), String> {

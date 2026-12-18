@@ -7,11 +7,13 @@ use gpui::{
 use crate::{OnClick, OnPoint, button::small_icon_button};
 use crate::theme::*;
 
-/// A tab being dragged: the caller's key for it, and its title for the
-/// preview under the pointer.
+/// A tab being dragged: the caller's key for it, whether it is a whole tab
+/// or one chat out of several in it, and its title for the preview under
+/// the pointer.
 #[derive(Clone)]
 pub struct DraggedTab {
     pub key: usize,
+    pub whole: bool,
     pub title: SharedString,
 }
 
@@ -31,8 +33,8 @@ impl Render for DraggedTab {
     }
 }
 
-/// What a tab calls when another is dropped on it, with that tab's key.
-pub type OnDrop = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+/// What a tab calls when another is dropped on it, with that tab.
+pub type OnDrop = Rc<dyn Fn(DraggedTab, &mut Window, &mut App) + 'static>;
 
 /// How a tab is drawn: a pill in a row of tabs, a full-width row in a
 /// sidebar (a mark on its left, as herdr has), or the mark alone in a
@@ -65,6 +67,12 @@ pub struct Tab {
     style: TabStyle,
     /// The plan's steps done, of how many.
     progress: Option<(usize, usize)>,
+    /// It is being read aloud, or (true) muted; a click on that turns it round.
+    sound: Option<(bool, OnClick)>,
+    /// Quieter: a chat not open, listed in the history.
+    dim: bool,
+    /// The pointer came onto the tab (true) or left it.
+    on_hover: Option<Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>>,
 }
 
 impl Tab {
@@ -83,7 +91,22 @@ impl Tab {
             drag: None,
             style: TabStyle::Pill,
             progress: None,
+            sound: None,
+            dim: false,
+            on_hover: None,
         }
+    }
+
+    /// Called as the pointer comes onto the tab (true) and leaves it.
+    pub fn on_hover(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_hover = Some(Rc::new(handler));
+        self
+    }
+
+    /// Quieter text, for a chat that is not open.
+    pub fn dim(mut self, dim: bool) -> Self {
+        self.dim = dim;
+        self
     }
 
     pub fn style(mut self, style: TabStyle) -> Self {
@@ -94,6 +117,12 @@ impl Tab {
     /// Shows `done` of `total` plan steps after the title.
     pub fn progress(mut self, done: usize, total: usize) -> Self {
         self.progress = Some((done, total));
+        self
+    }
+
+    /// A speaker on the tab, as a browser has: it makes sound, or is `muted`.
+    pub fn sound(mut self, muted: bool, on_toggle: OnClick) -> Self {
+        self.sound = Some((muted, on_toggle));
         self
     }
 
@@ -171,6 +200,16 @@ impl RenderOnce for Tab {
                 .text_color(rgb(if done == total { FOAM } else { MUTED }))
                 .child(format!("{done}/{total}"))
         });
+        let sound = self.sound.map(|(muted, on_toggle)| {
+            small_icon_button("sound", if muted { "󰖁" } else { "󰕾" })
+                .text_color(rgb(if muted { MUTED } else { IRIS }))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    on_toggle(window, cx);
+                })
+        });
+        // A collapsed sidebar has room for one mark: the speaker, while there is one.
+        let status = status.filter(|_| style != TabStyle::Dot || sound.is_none());
         div()
             .id(self.id)
             .flex()
@@ -191,7 +230,7 @@ impl RenderOnce for Tab {
             })
             .when(self.active, |t| t.bg(white(0x16)))
             .text_xs()
-            .text_color(rgb(if self.active { TEXT } else { SUBTLE }))
+            .text_color(rgb(if self.active { TEXT } else if self.dim { MUTED } else { SUBTLE }))
             .cursor_pointer()
             .hover(|s| s.text_color(rgb(TEXT)))
             .on_click(move |e, window, cx| {
@@ -200,13 +239,14 @@ impl RenderOnce for Tab {
                     handler(window, cx);
                 }
             })
+            .when_some(self.on_hover, |t, on_hover| t.on_hover(move |hovered, window, cx| on_hover(*hovered, window, cx)))
             .when_some(on_menu, |t, on_menu| {
                 t.on_mouse_down(MouseButton::Right, move |e, window, cx| on_menu(e.position, window, cx))
             })
             .when_some(self.drag, |t, (dragged, on_drop)| {
                 t.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
                     .drag_over::<DraggedTab>(|s, _, _, _| s.bg(iris(0x33)))
-                    .on_drop(move |dragged: &DraggedTab, window, cx| on_drop(dragged.key, window, cx))
+                    .on_drop(move |dragged: &DraggedTab, window, cx| on_drop(dragged.clone(), window, cx))
             })
             .children(status.map(|(glyph, color, working)| {
                 let mark = div().flex_none().font_family(MONO).text_color(rgb(color)).child(glyph);
@@ -219,6 +259,8 @@ impl RenderOnce for Tab {
                     mark.into_any_element()
                 }
             }))
+            // Not beside the close button: that would slide under a click meant to mute, as the voice ends.
+            .children(sound)
             .when(style != TabStyle::Dot, |t| t.child(div().flex_1().min_w_0().truncate().child(self.label)).children(progress))
             .children(end)
     }
