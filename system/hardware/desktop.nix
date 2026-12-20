@@ -40,16 +40,38 @@
     ];
   };
 
-  # Five ALSA cards here against the laptop's one: the Focusrite Scarlett Solo,
-  # the GPU's HDMI audio, the motherboard codec, a C-Media USB device and an
-  # MPK mini 3. Which one is "default" is otherwise whatever pipewire picks
-  # that boot, and it changes when a USB device is replugged.
+  # Five ALSA cards here against the laptop's one: the Focusrite Scarlett
+  # Solo, the GPU's HDMI audio, the motherboard codec, a C-Media USB device
+  # and an AKAI MPK mini 3. Without a rule the default is whatever pipewire
+  # scores highest that boot, and it moves when a USB device is replugged.
   #
-  # Keyed on the device name rather than the card index, because indices
-  # renumber. `wpctl status` shows what actually won.
-  services.pipewire.wireplumber.extraConfig."51-default-devices" = {
-    "wireplumber.settings" = {
-      "device.restore-default-targets" = true;
-    };
+  # The Scarlett is the interface everything is plugged into, so it wins both
+  # directions. Matched on a name prefix rather than the full node name,
+  # because the full one embeds the unit's serial (Y7GY1AB6448934) and a
+  # replacement Solo would not match. Card indices are no good either — they
+  # renumber on replug.
+  #
+  # priority.session is what the default-node picker scores. Note that
+  # `wpctl set-default` writes state under ~/.local/state/wireplumber that
+  # wins over this; delete default-nodes there if a hand-set default sticks.
+  services.pipewire.wireplumber.extraConfig."51-focusrite-default" = {
+    "monitor.alsa.rules" = [
+      {
+        matches = [ { "node.name" = "~alsa_output\\.usb-Focusrite_Scarlett_Solo.*"; } ];
+        actions.update-props = {
+          "priority.session" = 2000;
+          "priority.driver" = 2000;
+        };
+      }
+      {
+        # Mic1 is the XLR input; Mic2 is the instrument jack. Only one can be
+        # the default, and the microphone is the one that belongs there.
+        matches = [ { "node.name" = "~alsa_input\\.usb-Focusrite_Scarlett_Solo.*Mic1.*"; } ];
+        actions.update-props = {
+          "priority.session" = 2000;
+          "priority.driver" = 2000;
+        };
+      }
+    ];
   };
 }

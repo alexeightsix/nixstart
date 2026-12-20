@@ -82,9 +82,12 @@ machine. That is intended; check the result rather than assuming it matches.
   C-Media USB device, and an AKAI MPK mini 3 (MIDI, not an endpoint). A Blue
   Yeti is also used but was not plugged in when this was written — detect it,
   do not assume its name. Default sink/source is whatever pipewire picks that
-  boot. Pin it with a wireplumber rule keyed on **device name, not card
-  index** — indices renumber on replug. Confirm with `wpctl status`, and ask
-  the user which should be default rather than guessing.
+  boot. `system/hardware/desktop.nix` already pins the **Scarlett Solo** for
+  both output and input (Mic1, the XLR jack) with a wireplumber rule matched
+  on a name prefix — the full node name embeds the unit's serial. Confirm with
+  `wpctl status` after first boot. If a hand-set default sticks instead,
+  `wpctl set-default` state under `~/.local/state/wireplumber/default-nodes`
+  wins over the rule; delete it.
 - **Laptop-only UI.** `dock` follows an internal panel being plugged and
   unplugged; this machine has none, and `machine-desktop.nix` uses the
   `monitors` option instead (a fixed xrandr line, applied by
