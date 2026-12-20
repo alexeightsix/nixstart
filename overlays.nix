@@ -5,6 +5,10 @@ inputs: final: prev: {
     craneLib = inputs.crane.mkLib final;
   };
   glow-rose-pine = final.callPackage ./packages/glow-rose-pine { };
+
+  # Only the desktop uses this (system/hardware/rgb.nix), but the overlay is
+  # machine-independent — the module that references it is what is gated.
+  fury-renegade-rgb = final.callPackage ./packages/fury-renegade-rgb { };
   rose-pine-gtk-theme = final.callPackage ./packages/rose-pine-gtk-theme {
     src = inputs.rose-pine-gtk-theme;
   };
