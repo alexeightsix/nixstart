@@ -21,6 +21,7 @@
 
     ./desktop/display/outputs.nix
     ./desktop/display/dock.nix
+    ./desktop/display/fixed.nix
     ./desktop/display/wallpaper.nix
 
     ./desktop/power/battery.nix

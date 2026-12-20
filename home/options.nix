@@ -228,6 +228,24 @@ in
         };
       };
 
+      monitors = mkOption {
+        type = types.nullOr types.lines;
+        default = null;
+        example = ''
+          xrandr --output DP-1 --mode 3840x2160 --pos 0x0 --primary \
+                 --output HDMI-A-0 --mode 1920x1080 --pos 3840x0
+        '';
+        description = ''
+          A fixed display layout, applied once at login. For a machine whose
+          outputs are all permanently attached, where `dock` has nothing to
+          follow — it keys off an internal panel being plugged and unplugged,
+          which a desktop does not have.
+
+          Mutually exclusive with `dock.enable`; setting both is a build
+          error, since each would fight the other on every drm event.
+        '';
+      };
+
       dpi = mkOption {
         type = types.nullOr types.int;
         default = null;
