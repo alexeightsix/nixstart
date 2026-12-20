@@ -3,7 +3,13 @@
 # install.sh — install this flake onto a disk.
 #
 #   install.sh <device> [options]
-#   install.sh /dev/nvme0n1 --luks --swap 40G
+#   install.sh /dev/nvme0n1 --luks --swap 40G    # machine detected from DMI
+#   install.sh desktop /dev/sdb --swap 32G       # or name it
+#
+# Which machine is detected from DMI: a Dell XPS is `laptop`, anything else is
+# `desktop`. The test is "is it an XPS" rather than a list of known boards,
+# because laptop is the one machine with a hardware module behind it
+# (system/hardware/xps13.nix). Naming it explicitly always wins.
 #
 #   --luks          encrypt the btrfs partition (asks for a passphrase); the
 #                   ESP and swap stay plain, so hibernate writes RAM in clear
@@ -27,7 +33,7 @@ step() { echo; echo "==> $*"; }
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-DEVICE=""; LUKS=0; SWAP=""; KEEP_HOME=0; DRY=0
+DEVICE=""; MACHINE=""; LUKS=0; SWAP=""; KEEP_HOME=0; DRY=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --luks)      LUKS=1 ;;
@@ -36,7 +42,11 @@ while [ $# -gt 0 ]; do
         --dry-run)   DRY=1 ;;
         -h|--help)   awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
         -*)          die "unknown option $1" ;;
-        *)           if [ -z "$DEVICE" ]; then DEVICE=$1; else die "unexpected $1"; fi ;;
+        *)           # A machine name is a bare word; a device is a block device.
+                     if [ -b "$1" ] && [ -z "$DEVICE" ]; then DEVICE=$1
+                     elif [ -z "$MACHINE" ] && [ ! -b "$1" ]; then MACHINE=$1
+                     elif [ -z "$DEVICE" ]; then DEVICE=$1
+                     else die "unexpected $1"; fi ;;
     esac
     shift
 done
@@ -44,6 +54,27 @@ done
 [ -n "$DEVICE" ] || { awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$0"; exit 2; }
 [ -b "$DEVICE" ] || die "$DEVICE is not a block device"
 [ "$(id -u)" = 0 ] || die "run as root"
+
+# --- which machine is this? -----------------------------------------------
+detect_machine() {
+    local vendor product chassis
+    vendor=$(cat /sys/class/dmi/id/sys_vendor    2>/dev/null || echo "")
+    product=$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo "")
+    chassis=$(cat /sys/class/dmi/id/chassis_type 2>/dev/null || echo "")
+    case "$product" in *XPS*|*xps*) echo laptop; return ;; esac
+    # Belt and braces: a Dell in a laptop chassis is the XPS even when the
+    # firmware leaves product_name blank, which some of them do.
+    case "$vendor:$chassis" in Dell*:8|Dell*:9|Dell*:10|Dell*:14) echo laptop; return ;; esac
+    echo desktop
+}
+
+if [ -z "$MACHINE" ]; then
+    MACHINE=$(detect_machine)
+    echo "install: no machine given, detected '$MACHINE'" \
+         "($(cat /sys/class/dmi/id/product_name 2>/dev/null || echo 'unknown board'))"
+fi
+[ -f "$REPO/system/machine-$MACHINE.nix" ] \
+    || die "no such machine: $MACHINE (have: $(ls "$REPO"/system/machine-*.nix | sed 's#.*/machine-##;s#\.nix##' | tr '\n' ' '))"
 # --luks formats the partition that holds @home before --keep-home could reuse it.
 [ $LUKS -eq 1 ] && [ $KEEP_HOME -eq 1 ] && die "--keep-home cannot be combined with --luks"
 
@@ -152,12 +183,12 @@ mount -o "subvol=@log,$OPTS" "$ROOTFS" /mnt/var/log
 mount "$ESP" /mnt/boot
 
 # --- hardware configuration ----------------------------------------------
-# The one file that cannot be written ahead of time. It replaces the
-# placeholder in system/hardware/ so the flake describes this actual machine.
-step "generating hardware-configuration.nix"
+# The one file that cannot be written ahead of time. Each machine owns its
+# own, so installing one never rewrites the other's.
+step "generating hw-$MACHINE.nix"
 nixos-generate-config --root /mnt --no-filesystems
 install -m 0644 /mnt/etc/nixos/hardware-configuration.nix \
-    "$REPO/system/hardware/hardware-configuration.nix"
+    "$REPO/system/hardware/hw-$MACHINE.nix"
 
 {
     echo ""
@@ -175,17 +206,18 @@ install -m 0644 /mnt/etc/nixos/hardware-configuration.nix \
         echo "  boot.initrd.luks.devices.cryptroot.device = \"/dev/disk/by-uuid/$uuid\";"
     fi
     echo "}"
-} > "$REPO/system/hardware/filesystems.nix"
+} > "$REPO/system/hardware/filesystems-$MACHINE.nix"
 
-grep -q "filesystems.nix" "$REPO/system/machine.nix" \
-    || sed -i '0,/imports = \[/s//imports = [\n    .\/hardware\/filesystems.nix/' "$REPO/system/machine.nix"
+grep -q "filesystems-$MACHINE.nix" "$REPO/system/machine-$MACHINE.nix" \
+    || sed -i "0,/imports = \[/s##imports = [\n    ./hardware/filesystems-$MACHINE.nix#" \
+        "$REPO/system/machine-$MACHINE.nix"
 
 # --- install --------------------------------------------------------------
-step "installing (this takes a while)"
+step "installing $MACHINE (this takes a while)"
 export NIX_CONFIG="experimental-features = nix-command flakes"
 
-nixos-install --flake "$REPO#laptop" --no-root-password
+nixos-install --flake "$REPO#$MACHINE" --no-root-password
 
 step "done"
-echo "  Reboot, log in as the account in system/machine.nix, and run passwd."
+echo "  Reboot, log in as the account in system/machine-$MACHINE.nix, and run passwd."
 [ $KEEP_HOME -eq 1 ] && echo "  /home was kept — check that uid 1000 still owns it."

@@ -1,6 +1,28 @@
 # nixstart
 
-NixOS with this config, on a Dell XPS 13 9350.
+NixOS with this config, on two machines:
+
+| | `laptop` | `desktop` |
+|---|---|---|
+| board | Dell XPS 13 9350 | MSI PRO B650M-A WIFI (MS-7D77) |
+| CPU | Core Ultra 7 258V (Lunar Lake) | Ryzen 9 7900X |
+| graphics | Arc 140V (`xe`) | Radeon RX 580 (`amdgpu`) |
+| wifi | Killer BE201 | MediaTek MT7922 |
+| disk | LUKS | plain |
+| displays | `dock` — follows the monitor | `monitors` — fixed, both always attached |
+| RAM RGB | soldered, none | Fury Renegade, held dark |
+
+`system/` and `home/` are shared. What differs lives in one file per machine —
+`system/machine-laptop.nix` and `system/machine-desktop.nix` — each importing
+its own hardware module. `system/hardware/xps13.nix` and
+`system/hardware/desktop.nix` are deliberately *not* in `system/default.nix`:
+they contradict each other (`kvm-intel` against `kvm-amd`, Xe2 `force_probe`
+against `amdgpu`), so the machine file imports the one that is true.
+
+```sh
+sudo nixos-rebuild switch --flake .#desktop
+sudo nixos-rebuild switch --flake .#laptop
+```
 
 ## Install
 
@@ -11,7 +33,7 @@ NixOS with this config, on a Dell XPS 13 9350.
    scripts/install/install-iso.sh /dev/sdX   # download and write
    ```
 
-2. Boot the laptop from the USB stick and get online. The install downloads
+2. Boot the machine from the USB stick and get online. The install downloads
    everything, so it needs a network.
 
    - **Ethernet:** plug it in; it connects by itself.
@@ -38,14 +60,22 @@ NixOS with this config, on a Dell XPS 13 9350.
    nix-shell -p git
    git clone https://github.com/alexeightsix/nixstart
    cd nixstart
-   sudo scripts/install/install.sh /dev/nvme0n1 --luks --swap 40G
+   sudo scripts/install/install.sh /dev/nvme0n1 --luks --swap 40G   # laptop
+   sudo scripts/install/install.sh /dev/sdb --swap 32G              # desktop
    ```
+
+   Which machine is detected from DMI — a Dell XPS is `laptop`, anything else
+   is `desktop` — and printed before anything happens. Pass it explicitly
+   (`install.sh desktop /dev/sdb`) to override. `--luks` is the laptop's
+   choice; the desktop does not leave the desk.
 
    This erases the disk. Add `--dry-run` first to see the plan.
 
 4. Reboot, log in as `alex` with password `changeme`, and run `passwd`.
 
-5. Commit the generated `system/hardware/` files.
+5. Commit the generated `system/hardware/hw-<machine>.nix` and
+   `filesystems-<machine>.nix`. Installing one machine never rewrites the
+   other's.
 
 ## Update
 
