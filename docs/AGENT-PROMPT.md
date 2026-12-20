@@ -165,6 +165,20 @@ against the disks before relying on it.
   `~/.ssh` in RAM (`chmod 600`), never into `/claude-data`, and unmount again.
 - **The user's standing rule: never delete the backups.** No `rm`, no
   `rsync --delete`, no writes to the `Backup` disk. Restores only copy from it.
+- **Clone done, first boot failed (2026-12-20).** `dd` finished (`DD-DONE`,
+  250059350016 bytes); `sgdisk -e` and `sgdisk -v` were clean. Windows would not
+  boot from the M.2 because the clone carries the same GPT GUIDs as the 850 EVO,
+  so every firmware entry is ambiguous, and the user refused to unplug the
+  850 EVO or change the BIOS. With the user's explicit yes the 850 EVO got new
+  random GUIDs (`sgdisk -G`); the old ones are in
+  `/claude-data/work/850evo-guids.txt` and a full table backup is in
+  `850evo-gpt.bak` (restore with `sgdisk --load-backup`). The SN770 was left
+  untouched. A firmware entry `Boot0001 Windows (SN770)` was added first in
+  BootOrder; the previous order is in `efibootmgr-before-2026-12-20.txt`.
+  Side effect: the 850 EVO's own Windows will not boot until its GUIDs are
+  restored. **The gate is still open:** the user must reboot and confirm Windows
+  reaches the desktop from the M.2 before the 850 EVO is formatted. The `~/.ssh`
+  key lives in RAM and is lost on reboot; fetch it again from the backup.
 
 ### How to work
 
