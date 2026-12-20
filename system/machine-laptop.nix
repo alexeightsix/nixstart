@@ -2,7 +2,8 @@
 { ... }:
 {
   imports = [
-    ./hardware/hardware-configuration.nix
+    ./hardware/hw-laptop.nix
+    ./hardware/xps13.nix
     ../packages/control-panel/easy-boot-flag.nix
   ];
 

@@ -98,10 +98,15 @@
         };
 
       # ---------------------------------------------------------- system ---
-      # The one machine: the system modules, plus system/machine.nix, which
-      # holds the facts true of this machine. home-manager comes along as a
-      # NixOS module so `nixos-rebuild switch` does both halves.
-      laptop =
+      # Two machines, one set of modules. `./system` is everything shared;
+      # the machine file beside it holds the facts true of that machine and
+      # no other, including which hardware module to import — xps13.nix and
+      # desktop.nix contradict each other and cannot both be in ./system.
+      #
+      # home-manager comes along as a NixOS module so `nixos-rebuild switch`
+      # does both halves.
+      mkMachine =
+        machine:
         let
           system = "x86_64-linux";
         in
@@ -111,7 +116,7 @@
           modules = [
             { nixpkgs.pkgs = pkgsFor system; }
             ./system
-            ./system/machine.nix
+            machine
             home-manager.nixosModules.home-manager
             {
               home-manager = {
@@ -123,10 +128,13 @@
             }
           ];
         };
+
+      laptop = mkMachine ./system/machine-laptop.nix;
+      desktop = mkMachine ./system/machine-desktop.nix;
     in
     {
       nixosConfigurations = {
-        inherit laptop;
+        inherit laptop desktop;
       };
 
       formatter = forAllSystems (system: (pkgsFor system).nixfmt);

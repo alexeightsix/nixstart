@@ -1,4 +1,9 @@
-# Every NixOS module in this repository. system/machine.nix imports this.
+# Every NixOS module in this repository, for every machine.
+#
+# Machine-specific hardware modules are NOT here — system/hardware/xps13.nix
+# and system/hardware/desktop.nix contradict each other (kvm-intel against
+# kvm-amd, Xe2 force_probe against amdgpu) and are imported by the machine
+# file that wants them: system/machine-laptop.nix, system/machine-desktop.nix.
 {
   imports = [
     ./options.nix
@@ -24,7 +29,6 @@
     ./hardware/bluetooth.nix
     ../packages/control-panel/nixos.nix
     ./hardware/keychron.nix
-    ./hardware/xps13.nix
 
     ./services/openssh.nix
     ./services/tailscale.nix
