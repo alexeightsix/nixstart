@@ -133,6 +133,39 @@ git push
 **Done means `nixos-rebuild build --flake .#desktop` succeeds from a clean
 clone of what is on GitHub, and the machine boots from it.**
 
+### Progress so far (2026-12-20) — read this first on a resumed session
+
+Keep your own state in `/claude-data/work/NOTES.md` on the USB stick; it
+survives reboots, and the ISO's agent reads it on start. This section records
+what had already happened when the prompt was last edited — verify each item
+against the disks before relying on it.
+
+- Machine confirmed as the MSI MS-7D77. Under that live ISO the disks were
+  `sda` = 850 EVO, `sdb` = SA510 (`Backup`), `nvme0n1` = SN770. These names
+  are not stable; resolve by model.
+- **Gate 1 passed.** The `Backup` disk was mounted read-only and checked:
+  `dev` 106G with 12 entries, `Downloads` 11G, `.ssh` 164K with 14 files, and
+  a 200-file sample all readable. The user said there is nothing else to save
+  from Fedora.
+- The user **will not unplug the SA510**. So the unmount-and-verify check
+  before every destructive command is not optional: `mount | grep` the device
+  and `lsblk -no MOUNTPOINT` it, and never pass it as a target.
+- **Gate 3 passed.** The user gave an explicit yes to cloning the 850 EVO onto
+  the SN770. The M.2 was wiped (Fedora is gone) and `dd` was started in the
+  background, logging to `/claude-data/work/dd.log`; the log ends with
+  `DD-DONE` when it has finished. If that line is missing, treat the clone as
+  incomplete and run it again — the 850 EVO was only read.
+- Next: `sgdisk -e`, `partprobe`, `sgdisk -v`; then the user disconnects the
+  850 EVO and boots Windows from the M.2. Do not format the 850 EVO until they
+  confirm that boot.
+- Push credentials: the key for GitHub is among the three `.pub` files in
+  `Backup:/legacy/home/alex/.ssh` (`id_git`, `id_git_upbeatdevelopment`,
+  `ubuntu_vm`). Match against `https://github.com/alexeightsix.keys`, mount the
+  disk **read-only** for that, copy only the one matching private key into
+  `~/.ssh` in RAM (`chmod 600`), never into `/claude-data`, and unmount again.
+- **The user's standing rule: never delete the backups.** No `rm`, no
+  `rsync --delete`, no writes to the `Backup` disk. Restores only copy from it.
+
 ### How to work
 
 Narrate each destructive command before running it, showing the resolved
