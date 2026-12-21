@@ -4,6 +4,9 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
+    # The VM, studio (hosts/studio), stays on stable, the release it was installed with.
+    nixpkgs-studio.url = "github:NixOS/nixpkgs/nixos-26.11";
+
     home-manager = {
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -135,6 +138,13 @@
     {
       nixosConfigurations = {
         inherit laptop desktop;
+
+        # The VM, studio: its own small config with none of the laptop's modules.
+        # nixos-rebuild switch --flake ~/nixstart#studio --target-host root@studio
+        studio = inputs.nixpkgs-studio.lib.nixosSystem {
+          system = "x86_64-linux";
+          modules = [ ./hosts/studio ];
+        };
       };
 
       formatter = forAllSystems (system: (pkgsFor system).nixfmt);

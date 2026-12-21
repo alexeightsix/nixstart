@@ -149,11 +149,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797861487,
-        "narHash": "sha256-DViWWAi7b9Y/xNrQdO9j+sOWQeYc+USy/hEpp/JA74U=",
+        "lastModified": 1797864393,
+        "narHash": "sha256-4ZPmXJAt5gTTnDgrQIwM5B7lwxcNvZknDV2S9Tap1dU=",
         "owner": "anomalyco",
         "repo": "hex",
-        "rev": "9a325d1c149ec9e366dd46999d5fefd76a111c4c",
+        "rev": "cb5fd2e8e5436bcc656acecb0d279aa44505183e",
         "type": "github"
       },
       "original": {
@@ -252,6 +252,22 @@
       "original": {
         "owner": "NixOS",
         "ref": "nixpkgs-26.05-darwin",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs-studio": {
+      "locked": {
+        "lastModified": 1797808816,
+        "narHash": "sha256-vJFigjmXHH8iHNqF5rExgZeRZktXNgyxaGLo+jFnY28=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1fbe61b5b2777efca71359c92e61e1a638760997",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.11",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -460,6 +476,7 @@
         "hex": "hex",
         "home-manager": "home-manager_3",
         "nixpkgs": "nixpkgs_4",
+        "nixpkgs-studio": "nixpkgs-studio",
         "rex": "rex",
         "rose-pine-gtk-theme": "rose-pine-gtk-theme",
         "sops-nix": "sops-nix",
