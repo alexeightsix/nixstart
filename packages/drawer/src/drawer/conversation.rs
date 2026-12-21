@@ -81,7 +81,7 @@ impl Drawer {
                         .child(format!("{new} new message{}", if new == 1 { "" } else { "s" }))
                         .into_any_element()
                 } else {
-                    button.border_color(white(0x14)).child(ui::icon_button("scroll-down", "󰁅").on_click(down)).into_any_element()
+                    button.border_color(white(0x14)).child(ui::icon_button("scroll-down", "󰁅").tip("Scroll to the bottom").on_click(down)).into_any_element()
                 })
             })
     }

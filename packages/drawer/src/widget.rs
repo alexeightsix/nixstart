@@ -24,6 +24,9 @@ use crate::agent::PlanEntry;
 
 /// The id the plan goes by among a chat's widgets.
 pub const PLAN: &str = "todo";
+/// The id of the list of a chat's related chats, which the drawer fills itself
+/// (`Drawer::related`); the widget keeps only the user's fold, hidden and pinned items.
+pub const RELATED: &str = "related";
 /// What a list's hooks run at: `before` items are added or changed, and after
 /// items are added, changed, done, failed or removed. An item's own hooks are
 /// at all but the first two.
@@ -50,6 +53,10 @@ pub struct Widget {
     pub moved: bool,
     /// Only its title line shows.
     pub collapsed: bool,
+    /// In a chat's widgets: it shows the shared widget of its id (`Drawer::shared_widgets`),
+    /// and holds only the chat's own `order`, `moved` and `collapsed`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     /// Items not shown, by their text.
     pub hidden: Vec<String>,
     /// Items kept at the top, by their text.
@@ -178,6 +185,47 @@ pub fn to_text(entries: &[PlanEntry]) -> String {
 /// Whether a click opens a web page rather than running an action.
 pub fn url(click: &str) -> bool {
     click.starts_with("https://") || click.starts_with("http://")
+}
+
+/// What the sidebar's collapsed strip shows of a list.
+#[derive(Debug, PartialEq)]
+pub struct Preview {
+    /// "done/total" of its marked items; the number of items in a list with none marked.
+    pub count: String,
+    /// The share of its marked items done, 0 to 1; none when none is marked.
+    pub done: Option<f32>,
+    pub failed: usize,
+    pub doing: usize,
+    /// Its tooltip: its title and counts, then the steps in progress and those that failed.
+    pub tip: String,
+}
+
+/// What the collapsed strip says of list `title`.
+pub fn preview(title: &str, items: &[PlanEntry]) -> Preview {
+    let of = |status: &str| items.iter().filter(|e| e.status == status).collect::<Vec<_>>();
+    let (done, doing, failed) = (of("completed"), of("in_progress"), of("failed"));
+    let marked = items.iter().filter(|e| !e.status.is_empty()).count();
+    let (count, share) = match marked {
+        0 => (items.len().to_string(), None),
+        n => (format!("{}/{n}", done.len()), Some(done.len() as f32 / n as f32)),
+    };
+    let mut tip = match marked {
+        0 => format!("{title} · {}", items.len()),
+        n => format!("{title} · {} of {n} done", done.len()),
+    };
+    if !failed.is_empty() {
+        tip += &format!(" · {} failed", failed.len());
+    }
+    // shortcut: three of each, then "+N more"; the whole list is a click away.
+    for (label, list) in [("Now", &doing), ("Failed", &failed)] {
+        for e in list.iter().take(3) {
+            tip += &format!("\n{label}: {}", e.content);
+        }
+        if list.len() > 3 {
+            tip += &format!("\n+{} more", list.len() - 3);
+        }
+    }
+    Preview { count, done: share, failed: failed.len(), doing: doing.len(), tip }
 }
 
 /// Gives each entry without a time the one it had, if it did not change, or now.
@@ -410,5 +458,18 @@ mod tests {
     #[test]
     fn words_split_as_in_a_shell() {
         assert_eq!(words(r#"send "Fix it, please" --chat 3 '' "#), ["send", "Fix it, please", "--chat", "3", ""]);
+    }
+
+    #[test]
+    fn a_preview_counts_and_names_the_steps() {
+        let list = read("[x] a\n[~] b\n[!] c\n[ ] d\nplain", &[], false).items;
+        let p = preview("CI", &list);
+        assert_eq!((p.count.as_str(), p.done, p.failed, p.doing), ("1/4", Some(0.25), 1, 1));
+        assert_eq!(p.tip, "CI · 1 of 4 done · 1 failed\nNow: b\nFailed: c");
+        // A list with no step marked: its size alone.
+        let p = preview("Links", &read("a\nb", &[], false).items);
+        assert_eq!((p.count.as_str(), p.done, p.tip.as_str()), ("2", None, "Links · 2"));
+        let many = read("[!] 1\n[!] 2\n[!] 3\n[!] 4\n[!] 5", &[], false).items;
+        assert!(preview("x", &many).tip.ends_with("Failed: 3\n+2 more"));
     }
 }

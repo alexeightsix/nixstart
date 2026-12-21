@@ -22,16 +22,25 @@ pub enum Query {
     /// whole: `x`, `y`, `width`, `height`), `zoomed`, `tabs` in order (`title`, `chat`: the one it
     /// shows, `chats`: each chat in it with `chat`, `title`, `pinned`, `busy`, `unread`,
     /// `waiting`), every chat in `chats` (open or in
-    /// history, with `folder` (where it works), `in_folder`, `read_only`, `scheduled`), `folders` (of
-    /// the chat list: `name`, `folded`), `history_open`, `stored` sessions of both agents (after `toggle_history`), `models` (each agent's) and
-    /// `hidden_models`, `usage` (tokens by day and model, after `toggle_usage`), `talking` (the chat read aloud),
-    /// `renaming`, `search`, `focused`, `menu`, `footer_menu`, `completion`, `mcp`, `skills` (each
+    /// history, with `folder` (where it works), `in_folder`, `read_only`, `scheduled`, `parent`: the
+    /// chat that started it, `children`: the chats it started), `folders` (of
+    /// the chat list, in tree order: `path` (names joined by `/`), `name`, `parent`, `depth`, `folded`,
+    /// `count`: its chats and those of its sub-folders), `history_open` (the history page is shown), `stored` sessions of both agents (after `toggle_history`), `models` (each agent's) and
+    /// `hidden_models`, `usage` (tokens by day and model, after `toggle_usage`), `schedules` (each chat
+    /// with a schedule or runs: `chat`, `title`, `cron`, `paused`, `next`, `runs` (how many it kept)
+    /// and its `last_runs`, the 20 newest, oldest first: the `runs` query has them all),
+    /// `talking` (the chat read aloud), `shared_widgets` (each with `id`, `title`, `items` and the
+    /// `chats` showing it),
+    /// `renaming`, `search`, `finder` (while open: `source`, `query`, `total`, `matches`, `selected`
+    /// and the first 50 `results`, each with `index`, `id`, `source`, `title`, `detail`), `focused`, `menu`, `footer_menu`, `completion`, `mcp`, `skills` (each
     /// skill there is: `name`, `description`, `loaded` into new chats' prompts); and `chat`: that
     /// chat's `busy`, `waiting`, `queued` (prompts not answered yet), `prompt` (text, Neovim
     /// mode), `vim` (vim editing on), `files`, `settings` (id, current, options), `permission`,
     /// `question`, `notes` (saved messages), `tags` (each with its count), `todo` (the todo list: `content`, `status`), `widgets` (the
-    /// sidebar's other lists, with `items`, `hidden` and `error`: why a command failed), `expanded`, `meta`
-    /// (model, context, tokens, limits), `in_folder`, `read_only`, `schedule` (`cron`, `text`,
+    /// sidebar's other lists, with `items`, `hidden` and `error`: why a command failed; `shared: true` for a shared one), `expanded`, `meta`
+    /// (model, context, tokens, limits), `in_folder`, `breadcrumb` (where it is, as the header shows
+    /// it: each segment's `kind` (`folder`, `project`, `parent`, `chat`), `label`, and its `folder`
+    /// or `chat`), `parent`, `children`, `read_only`, `schedule` (`cron`, `text`,
     /// `paused`, `since`, `next`), `messages` (count), `commands`.
     State { chat: Option<usize> },
     /// `messages` from index `from`: each with `index`, `kind` (user, agent, thought, plan,
@@ -51,11 +60,25 @@ pub enum Query {
     /// a turn, with `chat`, `title`, `body` and `at` (Unix seconds); only those after `since`
     /// when given. The last 200 are kept, across restarts.
     Notifications { since: Option<u64> },
+    /// `runs`: the chat's scheduled runs, oldest first, from index `from`, `limit` of them at
+    /// most (all by default), each with `index`, `at` and `end` (Unix seconds), `status`
+    /// (`running`, `done`, `failed`, `skipped`, `lost`), `input`, `output` and `cost` (USD);
+    /// and `total`, how many it kept (750 at most, the oldest dropped first).
+    Runs { chat: Option<usize>, from: Option<usize>, limit: Option<usize> },
 }
 
 impl Query {
     /// For `drawer ctl <name>`, which must tell queries from actions.
-    pub const NAMES: [&str; 5] = ["state", "messages", "files", "wait", "notifications"];
+    pub const NAMES: [&str; 6] = ["state", "messages", "files", "wait", "notifications", "runs"];
+}
+
+/// How many of a chat's runs `state` shows, the newest.
+const LAST_RUNS: usize = 20;
+
+/// Runs `from` on, `limit` of them at most, for the socket.
+fn run_rows(runs: &[crate::schedule::Run], from: usize, limit: usize) -> Vec<Value> {
+    let rows = runs.iter().enumerate().skip(from).take(limit);
+    rows.map(|(index, r)| json!({ "index": index, "at": r.at, "end": r.end, "status": r.status, "input": r.input, "output": r.output, "cost": r.cost, "cpu": r.load.cpu, "memory": r.load.peak, "window": r.load.window, "share": r.load.share })).collect()
 }
 
 /// A `wait` not answered yet.
@@ -75,6 +98,11 @@ impl Drawer {
             Query::Notifications { since } => answer(Ok(json!({
                 "notifications": self.notifications.iter().filter(|n| since.is_none_or(|s| n.at > s)).collect::<Vec<_>>(),
             }))),
+            Query::Runs { chat, from, limit } => answer(self.chat_id(chat).map(|id| {
+                let runs = &self.chat(id).expect("checked").runs;
+                let from = from.unwrap_or(0);
+                json!({ "chat": id, "total": runs.len(), "runs": run_rows(runs, from, limit.unwrap_or(usize::MAX)) })
+            })),
             Query::Messages { chat, from } => answer(self.chat_id(chat).map(|id| {
                 let chat = self.chat(id).expect("checked");
                 json!({ "chat": id, "messages": messages(chat, from.unwrap_or(0)) })
@@ -188,6 +216,7 @@ impl Drawer {
                     "chat": c.id, "title": c.title, "agent": c.agent, "open": c.open, "pinned": c.pinned,
                     "folder": self.folder(c), "messages": c.messages.len(), "updated": updated,
                     "in_folder": c.in_folder, "read_only": c.read_only, "scheduled": c.schedule.is_some(),
+                    "parent": c.parent, "children": self.children(c.id),
                 })
             })
             .collect();
@@ -225,6 +254,8 @@ impl Drawer {
                 View::Settings => "settings",
                 View::Usage => "usage",
                 View::Todos => "todos",
+                View::Schedules => "schedules",
+                View::History => "history",
             },
             "active": self.active,
             "panes": panes,
@@ -234,7 +265,13 @@ impl Drawer {
             "tabs_collapsed": self.tabs_collapsed,
             "diff_split": self.diff_split,
             "todos_board": self.todos_board,
+            "schedules_graph": self.schedules_graph,
             "notifications": self.notifications.len(),
+            "shared_widgets": self.shared_widgets.iter().map(|w| {
+                let mut shared = serde_json::to_value(w).unwrap_or_default();
+                shared["chats"] = json!(super::widgets::users(&self.chats, &w.id));
+                shared
+            }).collect::<Vec<_>>(),
             "prompt_height": self.prompt_height,
             "todo_sidebar": {
                 "left": self.todo_left,
@@ -248,13 +285,34 @@ impl Drawer {
             "models": self.models,
             "hidden_models": self.hidden_models,
             "usage": self.usage,
+            // Each chat with a schedule or with runs, and its newest runs, oldest first: all of them is up to 750 a chat.
+            "schedules": self.chats.iter().filter(|c| c.schedule.is_some() || !c.runs.is_empty()).map(|c| {
+                let s = c.schedule.as_ref();
+                json!({
+                    "chat": c.id,
+                    "title": c.title,
+                    "cron": s.map(|s| &s.cron),
+                    "paused": s.map(|s| s.paused),
+                    "next": s.filter(|s| !s.paused).and_then(|s| s.next(crate::schedule::now(), self.utc_offset)),
+                    "runs": c.runs.len(),
+                    "last_runs": run_rows(&c.runs, c.runs.len().saturating_sub(LAST_RUNS), LAST_RUNS),
+                })
+            }).collect::<Vec<_>>(),
             "tabs": tabs,
             "chats": chats,
-            "folders": self.folders().into_iter().map(|f| json!({ "folded": self.folded_folders.contains(&f), "name": f })).collect::<Vec<_>>(),
-            "history_open": self.history_open,
+            "folders": self.folders().into_iter().map(|f| json!({
+                "path": f,
+                "name": super::folders::name(&f),
+                "parent": super::folders::parent(&f),
+                "depth": super::folders::depth(&f),
+                "folded": self.folded_folders.contains(&f),
+                "count": self.chats.iter().filter(|c| c.in_folder.as_deref().is_some_and(|p| super::folders::within(p, &f))).count(),
+            })).collect::<Vec<_>>(),
+            "history_open": self.view == View::History,
             "stored": stored,
             "renaming": self.renaming.as_ref().map(|(id, p)| json!({ "chat": id, "text": p.text, "tags_of": self.tagging })),
             "search": self.search.as_ref().map(|s| json!({ "query": s.prompt.text, "matches": s.matches, "current": s.current })),
+            "finder": self.finder.as_ref().map(|f| f.state()),
             "focused": self.focused,
             "menu": self.menu,
             "footer_menu": footer_menu,
@@ -278,6 +336,9 @@ impl Drawer {
                 "muted": chat.muted,
                 "agent": chat.agent,
                 "in_folder": chat.in_folder,
+                "breadcrumb": self.breadcrumb_json(chat.id),
+                "parent": chat.parent,
+                "children": self.children(chat.id),
                 "read_only": chat.read_only,
                 // With the next time it runs (Unix seconds), within a week and a day.
                 "schedule": chat.schedule.as_ref().map(|s| {
@@ -298,7 +359,15 @@ impl Drawer {
                 "notes": notes(chat),
                 "tags": chat.tag_counts(),
                 "todo": chat.todo(),
-                "widgets": chat.widgets,
+                // A shared one as it shows: the shared list, with the chat's place and fold.
+                "widgets": chat.widgets.iter().map(|w| match w.shared {
+                    true => {
+                        let mut shown = serde_json::to_value(self.shown(w)).unwrap_or_default();
+                        (shown["shared"], shown["order"], shown["moved"], shown["collapsed"]) = (json!(true), json!(w.order), json!(w.moved), json!(w.collapsed));
+                        shown
+                    }
+                    false => serde_json::to_value(w).unwrap_or_default(),
+                }).collect::<Vec<_>>(),
                 // The todo list changed since the user's last message.
                 "todo_turn": chat.todo_turn,
                 "quest": chat.quest,
@@ -423,7 +492,20 @@ mod tests {
             Query::Files { chat: None, pattern: "src/ma".into(), limit: Some(5) },
             Query::Wait { chat: Some(2), timeout: Some(30.) },
             Query::Notifications { since: Some(1) },
+            Query::Runs { chat: Some(2), from: Some(10), limit: Some(20) },
         ]
+    }
+
+    #[test]
+    fn runs_page_from_an_index() {
+        let mut chat = Chat::new(1);
+        for _ in 0..30 {
+            chat.start_run(crate::schedule::RunStatus::Skipped);
+        }
+        let rows = run_rows(&chat.runs, 30 - LAST_RUNS, LAST_RUNS);
+        assert_eq!((rows.len(), &rows[0]["index"], &rows[19]["index"], &rows[0]["status"]), (20, &json!(10), &json!(29), &json!("skipped")));
+        assert_eq!(run_rows(&chat.runs, 28, usize::MAX).len(), 2);
+        assert!(run_rows(&chat.runs, 40, 5).is_empty());
     }
 
     #[test]

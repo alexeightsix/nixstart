@@ -1,6 +1,6 @@
 use gpui::{AnyElement, App, Window, div, prelude::*, px, rgb};
 
-use crate::{OnClick, TextField, theme::*};
+use crate::{OnClick, TextField, Tip, theme::*};
 
 /// The message box: attached files, a text field, tool buttons on the left
 /// and a send button on the right, lit while `ready`, with a stop button
@@ -66,7 +66,7 @@ impl Composer {
 
 impl RenderOnce for Composer {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let button = |id: &'static str, glyph: &'static str, color: Option<u32>, on_click: Option<OnClick>| {
+        let button = |id: &'static str, glyph: &'static str, tip: &'static str, color: Option<u32>, on_click: Option<OnClick>| {
             div()
                 .id(id)
                 .size(px(26.))
@@ -81,11 +81,12 @@ impl RenderOnce for Composer {
                 .when_some(on_click.filter(|_| color.is_some()), |s, on_click| {
                     s.on_click(move |_, window, cx| on_click(window, cx))
                 })
+                .tip(tip)
                 .child(glyph)
         };
         // While the agent works, a written prompt is sent (it joins the turn); stop is its own button.
-        let send = button("send", "󰁝", self.ready.then_some(IRIS), self.on_send);
-        let stop = self.busy.then(|| button("stop", "󰓛", Some(LOVE), self.on_stop));
+        let send = button("send", "󰁝", "Send", self.ready.then_some(IRIS), self.on_send);
+        let stop = self.busy.then(|| button("stop", "󰓛", "Stop  Esc", Some(LOVE), self.on_stop));
 
         div().px_3().pb_3().pt_3().child(
             div()

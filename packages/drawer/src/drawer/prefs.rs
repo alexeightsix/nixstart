@@ -86,6 +86,10 @@ impl Drawer {
                 ui::chip("todos-list", "List", !self.todos_board).on_click(act(Action::TodosLayout { board: false })),
                 ui::chip("todos-board", "Board", self.todos_board).on_click(act(Action::TodosLayout { board: true })),
             ])))
+            .child(row("Schedules page", ui::segmented(vec![
+                ui::chip("schedules-table", "Table", !self.schedules_graph).on_click(act(Action::SchedulesLayout { graph: false })),
+                ui::chip("schedules-graph", "Graph", self.schedules_graph).on_click(act(Action::SchedulesLayout { graph: true })),
+            ])))
             .child(div().pt_4().pb_1().text_sm().text_color(rgb(SUBTLE)).child("Layout"))
             .child(row("Plan and widgets", sidebar(&[("Left", Some(true), None), ("Right", Some(false), None)], &|l| l == self.todo_left)))
             .child(row("Widgets show", sidebar(&[("Whole", None, Some(false)), ("A strip", None, Some(true))], &|c| c == self.todo_collapsed)))

@@ -9,13 +9,11 @@ use super::*;
 
 impl Drawer {
     /// How full the context is, the tokens used, and the plan's limits, in
-    /// a quiet line under the composer.
-    pub(super) fn usage_line(&self) -> Option<AnyElement> {
+    /// a quiet line under the composer; at its end the usage page's button,
+    /// lit while the page is open (the line stays under it there, to close it).
+    pub(super) fn usage_line(&self, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.active_chat().meta;
-        if m.context_size == 0 {
-            return None;
-        }
-        let fraction = m.context as f32 / m.context_size as f32;
+        let fraction = m.context as f32 / m.context_size.max(1) as f32;
         let dot = || div().text_color(white(0x24)).child("·");
         let stat = |icon: &'static str, value: String| {
             div()
@@ -33,19 +31,21 @@ impl Drawer {
             .gap_1p5()
             .child(ui::meter(fraction, format!("{:.0}%", fraction * 100.)))
             .child(div().text_color(rgb(MUTED)).child(format!("of {}", tokens(m.context_size))));
-        let limits = m.limits.map(|l| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_2()
-                .child(ui::meter(l.five_hour as f32, format!("5h {:.0}%", l.five_hour * 100.)))
-                .child(ui::meter(l.seven_day as f32, format!("7d {:.0}%", l.seven_day * 100.)))
-        });
-        Some(
-            line()
-                .justify_between()
-                .child(
+        let limits = div()
+            .ml_auto()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .when_some(m.limits, |d, l| {
+                d.child(ui::meter(l.five_hour as f32, format!("5h {:.0}%", l.five_hour * 100.)))
+                    .child(ui::meter(l.seven_day as f32, format!("7d {:.0}%", l.seven_day * 100.)))
+            })
+            .child(ui::icon_toggle("usage", "󰄨", self.view == View::Usage).tip("Usage").on_click(cx.listener(|d, _, _, cx| d.dispatch(Action::ToggleUsage, cx))));
+        // A chat that has not answered yet has no context to show: the limits and the button alone.
+        line()
+            .when(m.context_size > 0, |l| {
+                l.child(
                     div()
                         .flex()
                         .items_center()
@@ -57,9 +57,9 @@ impl Drawer {
                         // What Claude Code counts it at, at API prices: a subscription is not billed it.
                         .when(m.cost > 0., |d| d.child(dot()).child(stat("󰇁", format!("{:.2} API", m.cost)))),
                 )
-                .children(limits)
-                .into_any_element(),
-        )
+            })
+            .child(limits)
+            .into_any_element()
     }
 
     /// What runs besides the conversation, as Claude Code's status line

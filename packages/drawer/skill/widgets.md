@@ -54,6 +54,26 @@ user, in every list and the todo list; what first fills a list does not. Set
 - A hook that `send`s starts a turn by itself, on the user's subscription,
   and may set itself off again: only when the user asked for that.
 
+**Shared widgets**: one list several chats show. `--shared true` makes `id`
+the shared one (made if new) and shows it in this chat; everything else
+(`--text`, `--patch`, `--command`, `--hooks`…) then changes it for every chat
+at once, and its command runs once, not per chat. `drawer ctl use_widget
+linear --chat {id} --used true` shows an existing one, `--used false` hides
+it. `remove_widget` stops showing it in that chat; it is deleted when no chat
+shows it. `state` lists them in `shared_widgets`.
+
+**A Linear ticket**: `drawer ctl linear ENG-123 --chat {id}` (or its URL)
+shows the shared list `linear:ENG-123`: the ticket, sub-issues, linked PRs and
+branches, comments. A background chat, "Linear refresh", fills it with the
+Linear MCP; its pinned Refresh row refreshes it. That is a Claude turn: only
+when the user asks for the ticket, not on a timer.
+
+**A GitHub pull request**: `drawer ctl github owner/repo#42 --chat {id}` (or its
+URL) shows the shared list `gh:owner/repo#42`: the PR pinned (state, checks),
+its commits, comments, reviews and review comments, each a click to its page.
+The drawer refreshes it every 60 s with `gh`, no tokens: prefer it to a list
+of one PR you would keep yourself.
+
 **Lists worth making** (mix them, invent others):
 
 - Open PRs, with checks and reviews left; PRs waiting on the user's review

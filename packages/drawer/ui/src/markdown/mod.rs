@@ -6,7 +6,7 @@ use gpui::{
     AnyElement, FontStyle, FontWeight, HighlightStyle, SharedString, StrikethroughStyle, div, prelude::*, px, rgb, rgba,
 };
 
-use crate::{OnClick, theme::*};
+use crate::{OnClick, Tip, theme::*};
 
 mod parse;
 pub use parse::{Block, Kind, Mark, parse};
@@ -67,6 +67,7 @@ pub fn markdown(blocks: &[Block], text: TextOf, copy_code: &dyn Fn(String) -> On
                                 .font_family(MONO)
                                 .cursor_pointer()
                                 .hover(|d| d.text_color(rgb(TEXT)))
+                                .tip("Copy code")
                                 .on_click(move |_, window, cx| copy(window, cx))
                                 .child("󰆏"),
                         ),

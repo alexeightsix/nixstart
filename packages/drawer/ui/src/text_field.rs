@@ -132,7 +132,7 @@ fn floor_char_boundary(text: &str, mut at: usize) -> usize {
 }
 
 /// The laid-out text cut into lines, each with its own highlights.
-fn lines(text: &str, highlights: &[(Range<usize>, HighlightStyle)]) -> Vec<(String, Vec<(Range<usize>, HighlightStyle)>)> {
+pub(crate) fn lines(text: &str, highlights: &[(Range<usize>, HighlightStyle)]) -> Vec<(String, Vec<(Range<usize>, HighlightStyle)>)> {
     let mut start = 0;
     text.split('\n')
         .map(|line| {

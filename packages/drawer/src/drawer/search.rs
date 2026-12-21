@@ -124,7 +124,8 @@ impl Drawer {
             (false, n) => format!("{} of {n}", search.current + 1),
         };
         let step = |id: &'static str, glyph: &'static str, by: isize| {
-            ui::icon_button(id, glyph).size(px(22.)).on_click(cx.listener(move |d, _, _, cx| d.dispatch(Action::SearchStep { by }, cx)))
+            let tip = if by < 0 { "Older match  Enter" } else { "Newer match  Shift+Enter" };
+            ui::icon_button(id, glyph).tip(tip).size(px(22.)).on_click(cx.listener(move |d, _, _, cx| d.dispatch(Action::SearchStep { by }, cx)))
         };
         Some(
             div()
@@ -153,7 +154,7 @@ impl Drawer {
                 .child(div().flex_none().text_xs().text_color(rgb(MUTED)).child(count))
                 .child(step("search-older", "󰅃", -1))
                 .child(step("search-newer", "󰅀", 1))
-                .child(ui::icon_button("search-close", "󰅖").size(px(22.)).on_click(cx.listener(|d, _, _, cx| d.dispatch(Action::CloseSearch, cx))))
+                .child(ui::icon_button("search-close", "󰅖").tip("Close search  Ctrl+F").size(px(22.)).on_click(cx.listener(|d, _, _, cx| d.dispatch(Action::CloseSearch, cx))))
                 .into_any_element(),
         )
     }

@@ -47,7 +47,7 @@ impl Drawer {
         owners
             .into_iter()
             .filter_map(|id| self.chat(id))
-            .flat_map(|c| c.widgets.iter().filter(|w| w.id != widget::PLAN).map(move |w| (c, w)))
+            .flat_map(|c| c.widgets.iter().filter(|w| w.id != widget::PLAN && w.id != widget::RELATED).map(move |w| (c, w)))
             .collect()
     }
 
@@ -59,10 +59,11 @@ impl Drawer {
         let chat = self.chat(id)?;
         let entries = chat.todo().unwrap_or_default();
         let count = |status: &str| entries.iter().filter(|e| e.status == status).count();
-        let (done, running) = (count("completed"), count("in_progress"));
+        let done = count("completed");
         let plan = done < entries.len() || editing.is_some();
         let widgets = self.widgets_beside(id);
-        if !plan && widgets.is_empty() {
+        let related = self.related(id);
+        if !plan && widgets.is_empty() && related.is_none() {
             return None;
         }
         let (left, collapsed) = (self.todo_left, self.todo_collapsed);
@@ -80,44 +81,98 @@ impl Drawer {
             .border_color(white(0x12));
         let toggle = set(Some(!collapsed), None);
         if collapsed && editing.is_none() {
-            let fraction = done as f32 / entries.len().max(1) as f32;
-            // One group per thing it counts: its mark over its number, all on one centre line.
-            let group = |glyph: &'static str, color: u32, text: String| {
+            // The lists in the order the whole sidebar shows them, so a click scrolls to the same one.
+            let plan_meta = chat.widget(widget::PLAN);
+            let mut lists: Vec<(i32, usize, String, String, &[PlanEntry], bool)> = Vec::new();
+            if plan {
+                let title = plan_meta.map(|w| w.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| "Plan".into());
+                lists.push((plan_meta.map_or(0, |w| w.order), id, widget::PLAN.into(), title, entries, plan_meta.is_some_and(|w| w.collapsed)));
+            }
+            lists.extend(widgets.iter().map(|(owner, own)| {
+                let w = self.shown(own);
+                let title = if w.title.is_empty() { w.id.clone() } else { w.title.clone() };
+                (own.order, owner.id, w.id.clone(), title, &w.items[..], own.collapsed)
+            }));
+            lists.sort_by_key(|l| l.0);
+            let small = gpui::rems(0.6875);
+            // A list's preview: its mark (the plan's check, a widget's initial) tinted by how it
+            // goes, its count, a bar of the share done, and what failed; the steps in its tooltip.
+            let cells = lists.into_iter().enumerate().map(|(i, (_, owner, name, title, items, folded))| {
+                let p = widget::preview(&title, items);
+                let tone = if p.failed > 0 {
+                    LOVE
+                } else if p.doing > 0 {
+                    GOLD
+                } else if p.done == Some(1.) {
+                    FOAM
+                } else {
+                    SUBTLE
+                };
+                let mark = if name == widget::PLAN { "󰗠".to_string() } else { title.chars().next().unwrap_or('?').to_uppercase().collect() };
+                let open = Self::on(cx, move |d, cx| {
+                    d.dispatch(Action::TodoSidebar { collapsed: Some(false), left: None, width: None }, cx);
+                    if folded {
+                        d.dispatch(Action::widget(owner, &name, |w| w.collapsed = Some(false)), cx);
+                    }
+                    d.list_scroll(&format!("side-{id}")).scroll_to_top_of_item(i);
+                });
+                let tip = p.tip.clone();
                 div()
+                    .id(("todo-strip", i))
+                    .w_full()
+                    .flex_none()
+                    .py_1p5()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap_0p5()
-                    .child(ui::chip_glyph(glyph).text_color(rgb(color)))
-                    .child(div().text_size(gpui::rems(0.6875)).text_color(rgb(SUBTLE)).child(text))
-            };
+                    .gap_1()
+                    .rounded_lg()
+                    .hover(|s| s.bg(white(0x0c)))
+                    .tooltip(move |_, cx| cx.new(|_| ui::Tooltip(tip.clone().into())).into())
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        open(window, cx)
+                    })
+                    .child(
+                        div()
+                            .size(gpui::rems(1.5))
+                            .rounded_md()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .font_family(MONO)
+                            .text_xs()
+                            .bg(gpui::rgba(tone << 8 | 0x26))
+                            .text_color(rgb(tone))
+                            .child(mark),
+                    )
+                    .child(div().text_size(small).text_color(rgb(SUBTLE)).child(p.count))
+                    .children(p.done.map(|share| {
+                        div()
+                            .w(gpui::rems(1.5))
+                            .h(px(3.))
+                            .rounded_full()
+                            .bg(white(0x14))
+                            .child(div().h_full().w(gpui::relative(share)).rounded_full().bg(rgb(tone)))
+                    }))
+                    .when(p.failed > 0, |d| {
+                        d.child(div().flex().items_center().text_size(small).text_color(rgb(LOVE)).child(ui::chip_glyph("󰅙")).child(p.failed.to_string()))
+                    })
+            });
             return Some(
                 // In rems, so the numbers fit at every text size.
+                // Too many lists for the window's height scroll, rather than spill past it.
                 side.w(gpui::rems(2.75))
+                    .overflow_y_scroll()
+                    .px_1()
                     .py_2()
                     .items_center()
-                    .gap_3()
+                    .gap_2()
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(SURFACE)))
                     .on_click(move |_, window, cx| toggle(window, cx))
-                    .child(ui::icon_button(("todo-open", id), if left { "󰁔" } else { "󰁍" }))
-                    // How far along the plan is: the count over a bar filling from the bottom.
-                    .when(plan, |d| {
-                        d.child(group("󰗠", FOAM, format!("{done}/{}", entries.len()))).child(
-                            div()
-                                .w(px(4.))
-                                .h(px(72.))
-                                .rounded_full()
-                                .bg(white(0x14))
-                                .flex()
-                                .flex_col()
-                                .justify_end()
-                                .child(div().w_full().h(gpui::relative(fraction)).rounded_full().bg(rgb(FOAM))),
-                        )
-                    })
-                    // Steps at work at once, when the agent runs several.
-                    .when(running > 0, |d| d.child(group("󰪡", GOLD, running.to_string())))
-                    .when(!widgets.is_empty(), |d| d.child(group("󰕮", IRIS, widgets.len().to_string())))
+                    .child(ui::icon_button(("todo-open", id), if left { "󰁔" } else { "󰁍" }).tip("Expand the sidebar"))
+                    .child(div().flex_none().w(gpui::rems(1.25)).h(px(1.)).bg(white(0x14)))
+                    .children(cells)
                     .into_any_element(),
             );
         }
@@ -129,32 +184,27 @@ impl Drawer {
             .justify_between()
             .px_2()
             .pt_2()
-            .child(ui::icon_button(("todo-collapse", id), if left { "󰁍" } else { "󰁔" }).on_click(move |_, window, cx| toggle(window, cx)))
+            .child(ui::icon_button(("todo-collapse", id), if left { "󰁍" } else { "󰁔" }).tip("Collapse the sidebar").on_click(move |_, window, cx| toggle(window, cx)))
             .child(
                 div()
                     .flex()
-                    .child(ui::icon_button(("todo-edit", id), "󰏫").on_click(move |_, window, cx| edit(window, cx)))
-                    .child(ui::icon_button(("todo-side", id), "󰯍").on_click(move |_, window, cx| swap(window, cx))),
+                    .child(ui::icon_button(("todo-edit", id), "󰏫").tip("Edit the todo list").on_click(move |_, window, cx| edit(window, cx)))
+                    .child(ui::icon_button(("todo-side", id), "󰯍").tip(if left { "Move to the right" } else { "Move to the left" }).on_click(move |_, window, cx| swap(window, cx))),
             );
         let body = match editing {
             // The list as checkbox lines, in Neovim.
-            Some(prompt) => div()
-                .p_2()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .p_2()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(gpui::rgba(mode_color(&prompt.mode) << 8 | 0x99))
-                        .font_family(MONO)
-                        .text_sm()
-                        .child(text_field(prompt).placeholder("- [ ] a step")),
-                )
-                .child(div().text_xs().text_color(rgb(MUTED)).child("[ ] to do · [~] doing · [x] done. Ctrl+Enter saves and tells Claude what changed; Esc in normal mode cancels."))
-                .into_any_element(),
+            Some(prompt) => vec![
+                div()
+                    .p_2()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(gpui::rgba(mode_color(&prompt.mode) << 8 | 0x99))
+                    .font_family(MONO)
+                    .text_sm()
+                    .child(text_field(prompt).placeholder("- [ ] a step"))
+                    .into_any_element(),
+                div().text_xs().text_color(rgb(MUTED)).child("[ ] to do · [~] doing · [x] done. Ctrl+Enter saves and tells Claude what changed; Esc in normal mode cancels.").into_any_element(),
+            ],
             None => {
                 // Smallest order first; of two the same, the plan, then as they were added.
                 let mut lists: Vec<(i32, AnyElement)> = Vec::new();
@@ -162,8 +212,9 @@ impl Drawer {
                     lists.push((chat.widget(widget::PLAN).map_or(0, |w| w.order), self.plan_list(chat, entries, cx)));
                 }
                 lists.extend(widgets.into_iter().map(|(owner, w)| (w.order, self.widget_list(id, owner, w, cx))));
+                lists.extend(related.as_ref().map(|w| (w.order, self.widget_list(id, chat, w, cx))));
                 lists.sort_by_key(|(order, _)| *order);
-                div().p_2().flex().flex_col().gap_2().children(lists.into_iter().map(|(_, list)| list)).into_any_element()
+                lists.into_iter().map(|(_, list)| list).collect()
             }
         };
         let scroll = self.list_scroll(&format!("side-{id}"));
@@ -178,7 +229,19 @@ impl Drawer {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .child(div().id(("todo-list", id)).size_full().overflow_y_scroll().track_scroll(&scroll).child(body))
+                    // The lists are its own children, so the strip's click can scroll to one of them.
+                    .child(
+                        div()
+                            .id(("todo-list", id))
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .p_2()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .children(body.into_iter().map(|e| div().flex_none().child(e))),
+                    )
                     .children(ui::scrollbar(format!("bar-side-{id}"), &scroll, Self::on(cx, |_, cx| cx.notify()))),
             );
         // Its inner edge, dragged to make it wider or narrower.
@@ -262,7 +325,9 @@ impl Drawer {
     }
 
     /// Widget `w` of chat `owner`, beside chat `beside`.
-    fn widget_list(&self, beside: usize, owner: &Chat, w: &Widget, cx: &mut Context<Self>) -> AnyElement {
+    fn widget_list(&self, beside: usize, owner: &Chat, own: &Widget, cx: &mut Context<Self>) -> AnyElement {
+        // A shared one's items, with the chat's own fold.
+        let w = self.shown(own);
         // What failed first: a folded list still says so.
         let failed = w.items.iter().filter(|e| e.status == "failed").count();
         let count = if failed > 0 { format!("{failed} failed of {}", w.items.len()) } else { w.items.len().to_string() };
@@ -270,13 +335,16 @@ impl Drawer {
         if owner.id != beside {
             title = format!("{title}  ·  {}", owner.title);
         }
+        if own.shared {
+            title = format!("󰌹 {title}");
+        }
         let list = List {
             owner,
             beside,
             id: &w.id,
             title,
             count,
-            collapsed: w.collapsed,
+            collapsed: own.collapsed,
             hidden: &w.hidden,
             pinned: &w.pinned,
             alone: false,
@@ -412,7 +480,7 @@ impl Drawer {
             .iter()
             .filter_map(|c| {
                 let plan = c.todo().unwrap_or(&[]);
-                let lists: Vec<&Widget> = c.widgets.iter().filter(|w| is_todo_list(w) && !w.items.is_empty()).collect();
+                let lists: Vec<&Widget> = c.widgets.iter().map(|w| self.shown(w)).filter(|w| is_todo_list(w) && !w.items.is_empty()).collect();
                 let n = left(plan) + lists.iter().map(|w| left(&w.items)).sum::<usize>();
                 (!plan.is_empty() || !lists.is_empty()).then_some((c, plan, lists, n))
             })
@@ -542,8 +610,13 @@ impl Drawer {
             return Err("a widget needs an id".into());
         }
         let plan = id == widget::PLAN;
-        let c = self.chat_mut(chat).ok_or("no such chat")?;
-        let old = if plan { c.todo().unwrap_or_default().to_vec() } else { c.widget(&id).map(|w| w.items.clone()).unwrap_or_default() };
+        self.chat(chat).ok_or("no such chat")?;
+        if set.shared == Some(true) {
+            self.use_widget(chat, &id, true)?;
+        }
+        let c = self.chat(chat).expect("checked");
+        let now = c.widget(&id).map(|w| self.shown(w));
+        let old = if plan { c.todo().unwrap_or_default().to_vec() } else { now.map(|w| w.items.clone()).unwrap_or_default() };
         let mut read = match (set.items, set.text, set.patch) {
             (Some(mut items), None, None) => {
                 widget::keep_ages(&mut items, &old);
@@ -575,7 +648,6 @@ impl Drawer {
             }
             check_hook(hook, chat)?;
         }
-        let now = c.widget(&id);
         // What fills a list that was not there is no news.
         let first = passed.unwrap_or(match now {
             _ if plan => c.todo().is_none(),
@@ -590,6 +662,7 @@ impl Drawer {
             if set.command.is_some() {
                 return Err("the plan is yours to keep: it runs no command".into());
             }
+            let c = self.chat_mut(chat).expect("checked");
             if let Some(read) = read {
                 c.todo_hidden.extend(read.hidden);
                 if !read.pinned.is_empty() {
@@ -598,7 +671,7 @@ impl Drawer {
                 c.apply(agent::Event::Plan(read.items));
             }
         } else {
-            let w = c.widget_mut(&id);
+            let w = self.content(chat, &id);
             if let Some(read) = read {
                 w.items = read.items;
                 // Hidden and pinned by text: an item that went takes its mark along.
@@ -619,14 +692,17 @@ impl Drawer {
             }
         }
         if let Some(hooks) = set.hooks {
-            let hooks_now = &mut c.widget_mut(&id).hooks;
+            let hooks_now = &mut self.content(chat, &id).hooks;
             hooks_now.extend(hooks);
             // A blank one stops it; `add` keeps the blank, as it has a default.
             hooks_now.retain(|event, hook| event == "add" || !hook.trim().is_empty());
         }
-        if set.title.is_some() || set.order.is_some() || set.collapsed.is_some() {
-            let w = c.widget_mut(&id);
-            w.title = set.title.unwrap_or(std::mem::take(&mut w.title));
+        if let Some(title) = set.title {
+            self.content(chat, &id).title = title;
+        }
+        if set.order.is_some() || set.collapsed.is_some() {
+            // The chat's own, a shared one's too: where it is in this sidebar, and its fold.
+            let w = self.chat_mut(chat).expect("checked").widget_mut(&id);
             if !w.moved {
                 w.order = set.order.unwrap_or(w.order);
             }
@@ -702,7 +778,7 @@ impl Drawer {
             return;
         }
         let Some(c) = self.chat(chat) else { return };
-        let w = c.widget(id);
+        let w = c.widget(id).map(|w| self.shown(w));
         let plan = id == widget::PLAN;
         let now = if plan { c.todo().unwrap_or_default() } else { w.map_or(&[][..], |w| &w.items) };
         let title = w.map(|w| w.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| if plan { "Plan".into() } else { id.into() });
@@ -781,7 +857,12 @@ impl Drawer {
     /// Does what a click on item `item` of chat `chat`'s widget `id` does.
     pub(super) fn click_item(&mut self, chat: usize, id: &str, item: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let c = self.chat(chat).ok_or("no such chat")?;
-        let items = if id == widget::PLAN { c.todo().unwrap_or_default() } else { &c.widget(id).ok_or(format!("no widget {id}"))?.items };
+        let related = self.related(chat).map(|w| w.items).unwrap_or_default();
+        let items = match id {
+            widget::PLAN => c.todo().unwrap_or_default(),
+            widget::RELATED => &related,
+            _ => &self.shown(c.widget(id).ok_or(format!("no widget {id}"))?).items,
+        };
         let item = items.iter().find(|e| e.content == item).ok_or("no such item")?;
         let click = item.click.clone().ok_or("a click on it does nothing")?;
         let done = match clicked(&click, chat)? {
@@ -797,6 +878,52 @@ impl Drawer {
         done
     }
 
+    /// The "Related chats" list beside chat `id`, if it started any: each child with its state
+    /// (`[~]` working, `[!]` waiting on the user, `[ ]` an answer not read yet, `[x]` done) and
+    /// the last line of its latest reply; a click opens it. The fold, hidden and pinned items are
+    /// the chat's own `related` widget's, kept as any widget's are.
+    pub(super) fn related(&self, id: usize) -> Option<Widget> {
+        let children = self.children(id);
+        if children.is_empty() {
+            return None;
+        }
+        let kept = self.chat(id)?.widget(widget::RELATED);
+        let items = children
+            .into_iter()
+            .filter_map(|c| self.chat(c))
+            .map(|c| {
+                let (status, state) = match () {
+                    _ if c.waiting() => ("failed", "waiting on you"),
+                    _ if c.busy => ("in_progress", "working"),
+                    _ if c.unread => ("pending", "unread"),
+                    _ => ("completed", "done"),
+                };
+                let said = c.last_reply().and_then(|i| match &c.messages[i] {
+                    Message::Agent(text) => text.lines().rev().map(str::trim).find(|l| !l.is_empty()).map(String::from),
+                    _ => None,
+                });
+                PlanEntry {
+                    content: format!("{} #{}", c.title, c.id),
+                    status: status.into(),
+                    note: said.map_or_else(|| state.to_string(), |s| format!("{state} · {s}")),
+                    click: Some(format!("open {}", c.id)),
+                    updated: c.updated.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+                    ..PlanEntry::default()
+                }
+            })
+            .collect();
+        Some(Widget {
+            id: widget::RELATED.into(),
+            title: "Related chats".into(),
+            items,
+            order: kept.map_or(0, |w| w.order),
+            collapsed: kept.is_some_and(|w| w.collapsed),
+            hidden: kept.map(|w| w.hidden.clone()).unwrap_or_default(),
+            pinned: kept.map(|w| w.pinned.clone()).unwrap_or_default(),
+            ..Widget::default()
+        })
+    }
+
     /// Runs the widgets' commands that are due, of the chats in the tab on
     /// screen, while there is a screen. Called on a timer.
     pub fn refresh_widgets(&mut self, cx: &mut Context<Self>) {
@@ -807,36 +934,47 @@ impl Drawer {
             self.aged = Instant::now();
             cx.notify();
         }
-        for id in self.tab_chats(self.active) {
+        // Due commands, each as its chat, list and whether that is shared; marked running.
+        let due = |w: &mut Widget| {
+            let due = w.checked.is_none_or(|at| at.elapsed() >= Duration::from_secs(w.every));
+            let command = w.command.clone().filter(|_| due && !w.running)?;
+            w.running = true;
+            Some((w.id.clone(), command))
+        };
+        let on_screen = self.tab_chats(self.active);
+        let mut jobs = Vec::new();
+        for &id in &on_screen {
+            let Some(chat) = self.chats.iter_mut().find(|c| c.id == id) else { continue };
+            jobs.extend(chat.widgets.iter_mut().filter_map(due).map(|(name, command)| (id, name, command, false)));
+        }
+        // A shared one runs once, as the first chat on screen that shows it.
+        for w in &mut self.shared_widgets {
+            let Some(&id) = on_screen.iter().find(|&&c| users(&self.chats, &w.id).contains(&c)) else { continue };
+            jobs.extend(due(w).map(|(name, command)| (id, name, command, true)));
+        }
+        for (id, name, command, shared) in jobs {
             let Some(folder) = self.chat(id).map(|c| self.folder(c)) else { continue };
-            let Some(chat) = self.chat_mut(id) else { continue };
-            for w in &mut chat.widgets {
-                let due = w.checked.is_none_or(|at| at.elapsed() >= Duration::from_secs(w.every));
-                let Some(command) = w.command.clone().filter(|_| due && !w.running) else { continue };
-                w.running = true;
-                let (name, folder) = (w.id.clone(), folder.clone());
-                cx.spawn(async move |this, cx| {
-                    let run = command.clone();
-                    let out = cx
-                        .background_executor()
-                        .spawn(async move {
-                            std::process::Command::new("timeout")
-                                .args(["60", "sh", "-c", &run])
-                                .current_dir(folder)
-                                .env("DRAWER_CHAT", id.to_string())
-                                .stdin(std::process::Stdio::null())
-                                .output()
-                        })
-                        .await;
-                    this.update(cx, |d, cx| d.refreshed(id, &name, &command, out, cx)).ok();
-                })
-                .detach();
-            }
+            cx.spawn(async move |this, cx| {
+                let run = command.clone();
+                let out = cx
+                    .background_executor()
+                    .spawn(async move {
+                        std::process::Command::new("timeout")
+                            .args(["60", "sh", "-c", &run])
+                            .current_dir(folder)
+                            .env("DRAWER_CHAT", id.to_string())
+                            .stdin(std::process::Stdio::null())
+                            .output()
+                    })
+                    .await;
+                this.update(cx, |d, cx| d.refreshed(id, &name, shared, &command, out, cx)).ok();
+            })
+            .detach();
         }
     }
 
     /// Chat `id`'s widget `name` ran `command`: its list, or why it failed.
-    fn refreshed(&mut self, id: usize, name: &str, command: &str, out: std::io::Result<std::process::Output>, cx: &mut Context<Self>) {
+    fn refreshed(&mut self, id: usize, name: &str, shared: bool, command: &str, out: std::io::Result<std::process::Output>, cx: &mut Context<Self>) {
         let text = match &out {
             Ok(out) if out.status.success() => Ok(String::from_utf8_lossy(&out.stdout).to_string()),
             Ok(out) => {
@@ -846,17 +984,97 @@ impl Drawer {
             Err(e) => Err(e.to_string()),
         };
         // Removed meanwhile, or given another command: not this one's to fill.
-        let Some(w) = self.chat_mut(id).and_then(|c| c.widgets.iter_mut().find(|w| w.id == name)) else { return };
+        let Some(w) = self.slot(id, name, shared) else { return };
         w.running = false;
         if w.command.as_deref() != Some(command) {
             return;
         }
+        // A shared one this chat stopped showing meanwhile: the next run is another's.
+        if shared && !users(&self.chats, name).contains(&id) {
+            return;
+        }
         let set = text.and_then(|text| self.set_widget(id, name.into(), action::WidgetSet { text: Some(text), ..Default::default() }, cx));
-        if let Some(w) = self.chat_mut(id).and_then(|c| c.widgets.iter_mut().find(|w| w.id == name)) {
+        if let Some(w) = self.slot(id, name, shared) {
             (w.error, w.checked) = (set.err(), Some(Instant::now()));
         }
         cx.notify();
     }
+}
+
+impl Drawer {
+    /// What chat widget `w` shows: for a shared one, the shared widget of its id.
+    pub(super) fn shown<'a>(&'a self, w: &'a Widget) -> &'a Widget {
+        match w.shared {
+            true => self.shared_widgets.iter().find(|s| s.id == w.id).unwrap_or(w),
+            false => w,
+        }
+    }
+
+    /// Chat `chat`'s widget `id`, added if there is none: what it shows (the shared one for a
+    /// shared one), to change it. The chat must be there.
+    fn content(&mut self, chat: usize, id: &str) -> &mut Widget {
+        let c = self.chats.iter_mut().find(|c| c.id == chat).expect("checked");
+        c.widget_mut(id);
+        Self::content_mut(&mut self.shared_widgets, c, id).expect("added")
+    }
+
+    /// The same of a chat borrowed apart from `shared`, the drawer's shared widgets.
+    pub(super) fn content_mut<'a>(shared: &'a mut [Widget], chat: &'a mut Chat, id: &str) -> Option<&'a mut Widget> {
+        let w = chat.widgets.iter_mut().find(|w| w.id == id)?;
+        if w.shared { shared.iter_mut().find(|s| s.id == id) } else { Some(w) }
+    }
+
+    /// Where a command's list goes: the shared widget `name`, or chat `chat`'s own.
+    fn slot(&mut self, chat: usize, name: &str, shared: bool) -> Option<&mut Widget> {
+        match shared {
+            true => self.shared_widgets.iter_mut().find(|w| w.id == name),
+            false => self.chat_mut(chat)?.widgets.iter_mut().find(|w| w.id == name && !w.shared),
+        }
+    }
+
+    /// Chat `chat` shows shared widget `id` (`used`), or no longer (`use_shared`).
+    pub(super) fn use_widget(&mut self, chat: usize, id: &str, used: bool) -> Result<(), String> {
+        use_shared(&mut self.chats, &mut self.shared_widgets, chat, id, used)
+    }
+
+    /// Deletes the shared widgets no chat shows any more.
+    pub(super) fn forget_unused_widgets(&mut self) {
+        let chats = &self.chats;
+        self.shared_widgets.retain(|w| !users(chats, &w.id).is_empty());
+    }
+}
+
+/// Chat `chat` shows shared widget `id` (`used`), or no longer. Shown, it takes the place of the
+/// chat's own list of that id, which becomes the shared one if there is none yet. One no chat
+/// shows any more is deleted.
+fn use_shared(chats: &mut [Chat], shared: &mut Vec<Widget>, chat: usize, id: &str, used: bool) -> Result<(), String> {
+    if id == widget::PLAN || id == widget::RELATED {
+        return Err(format!("{id} is each chat's own: it cannot be shared"));
+    }
+    let c = chats.iter_mut().find(|c| c.id == chat).ok_or("no such chat")?;
+    let at = c.widgets.iter().position(|w| w.id == id);
+    if !used {
+        at.filter(|&i| c.widgets[i].shared).ok_or(format!("chat {chat} does not show shared widget {id}"))?;
+        c.widgets.retain(|w| w.id != id);
+        shared.retain(|w| !users(chats, &w.id).is_empty());
+        return Ok(());
+    }
+    if at.is_some_and(|i| c.widgets[i].shared) {
+        return Ok(());
+    }
+    let mut own = at.map(|i| c.widgets.remove(i)).unwrap_or_else(|| Widget { id: id.into(), order: 1, ..Widget::default() });
+    let stub = Widget { id: id.into(), order: own.order, moved: own.moved, collapsed: own.collapsed, shared: true, ..Widget::default() };
+    c.widgets.insert(at.unwrap_or(c.widgets.len()), stub);
+    if !shared.iter().any(|w| w.id == id) {
+        (own.order, own.moved, own.collapsed, own.checked, own.running) = (0, false, false, None, false);
+        shared.push(own);
+    }
+    Ok(())
+}
+
+/// The chats of `chats` that show shared widget `id`.
+pub(super) fn users(chats: &[Chat], id: &str) -> Vec<usize> {
+    chats.iter().filter(|c| c.widget(id).is_some_and(|w| w.shared)).map(|c| c.id).collect()
 }
 
 /// A list as it is drawn: whose it is, which chat it is beside, and its state.
@@ -951,6 +1169,25 @@ mod tests {
         assert!(check_hook("shell \"rm {item}\"", 3).is_err());
         let action = hook_action(widget::ON_ADD, &[("{item}", "#4 \"Fix\""), ("{list}", "PRs")], 3);
         assert_eq!(action, Ok(Action::Notify { chat: Some(3), text: "New in PRs: #4 \"Fix\"".into() }));
+    }
+
+    #[test]
+    fn a_shared_widget_is_kept_once_and_goes_with_its_last_chat() {
+        let mut chats = vec![Chat::new(1), Chat::new(2)];
+        chats[0].widgets = vec![Widget { id: "linear".into(), title: "Mine".into(), order: 5, ..Default::default() }];
+        let mut shared = Vec::new();
+        // Chat 1's own list becomes the shared one; it keeps its place there.
+        use_shared(&mut chats, &mut shared, 1, "linear", true).unwrap();
+        assert_eq!((shared.len(), shared[0].title.as_str()), (1, "Mine"));
+        assert!(chats[0].widgets[0].shared && chats[0].widgets[0].items.is_empty() && chats[0].widgets[0].order == 5);
+        use_shared(&mut chats, &mut shared, 2, "linear", true).unwrap();
+        assert_eq!((shared.len(), users(&chats, "linear")), (1, vec![1, 2]));
+        assert!(use_shared(&mut chats, &mut shared, 2, widget::PLAN, true).is_err());
+        use_shared(&mut chats, &mut shared, 1, "linear", false).unwrap();
+        assert_eq!(shared.len(), 1, "chat 2 still shows it");
+        assert!(use_shared(&mut chats, &mut shared, 1, "linear", false).is_err());
+        use_shared(&mut chats, &mut shared, 2, "linear", false).unwrap();
+        assert!(shared.is_empty(), "no chat shows it: deleted");
     }
 
     #[test]

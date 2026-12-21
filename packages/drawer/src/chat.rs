@@ -195,6 +195,10 @@ pub struct Chat {
     /// The agent's session, to resume after a restart.
     #[serde(default)]
     pub session: Option<String>,
+    /// The last line of its agent's host (host.rs) applied here, saved with
+    /// the messages it made: where to go on from after a restart.
+    #[serde(default)]
+    pub host_seq: u64,
     /// The sessions of the agents it was switched from, to go back to.
     #[serde(default)]
     pub parked: Vec<Parked>,
@@ -257,12 +261,19 @@ pub struct Chat {
     /// The folder it is in, in the chat list; none for most.
     #[serde(default)]
     pub in_folder: Option<String>,
+    /// The chat that started it (`new_chat` or `fork` from an agent's `drawer ctl`, which names
+    /// its own chat): its related chats, listed under it. None for the user's own chats.
+    #[serde(default)]
+    pub parent: Option<usize>,
     /// Nothing can be written in it: no prompt, only what its schedule sends.
     #[serde(default)]
     pub read_only: bool,
     /// What it is sent, and when (schedule.rs).
     #[serde(default)]
     pub schedule: Option<crate::schedule::Schedule>,
+    /// Each time its schedule sent its message, oldest first (`schedule::RUNS` at most).
+    #[serde(default, deserialize_with = "crate::schedule::restored")]
+    pub runs: Vec<crate::schedule::Run>,
     /// Where its quest is, if it leads one (drawer/quest.rs).
     #[serde(default)]
     pub quest: Option<Stage>,
@@ -319,6 +330,7 @@ impl Chat {
             named: false,
             agent: Default::default(),
             session: None,
+            host_seq: 0,
             parked: Vec::new(),
             unseen: None,
             model: None,
@@ -343,8 +355,10 @@ impl Chat {
             seen: Default::default(),
             widgets: Vec::new(),
             in_folder: None,
+            parent: None,
             read_only: false,
             schedule: None,
+            runs: Vec::new(),
             quest: None,
             reply_tags: Vec::new(),
             todo_turn: false,
@@ -469,6 +483,21 @@ impl Chat {
         &mut self.widgets[at]
     }
 
+    /// A copy to go another way from, on a copy of the session, to write in
+    /// (of a scheduled or read-only chat too): no schedule, so none of its runs.
+    pub fn fork(&self) -> Option<Chat> {
+        // Chat holds UI handles and so is not Clone; its saved form copies it.
+        let mut copy = serde_json::to_value(self).and_then(serde_json::from_value::<Chat>).ok()?;
+        copy.rename(format!("{} (fork)", copy.title));
+        copy.pinned = false;
+        copy.schedule = None;
+        copy.read_only = false;
+        copy.runs.clear();
+        copy.fork_of = copy.session.take();
+        copy.updated = SystemTime::now();
+        Some(copy)
+    }
+
     pub fn rename(&mut self, title: String) {
         self.title = title.into();
         self.named = true;
@@ -560,8 +589,25 @@ impl Chat {
                 self.merge_tool(call);
             }
             Question { request, form } => {
-                let picked = vec![Vec::new(); form.fields.len()];
-                self.messages.push(Message::Question { form, picked, answer: None, request: Some(request) });
+                // Asked again after a restart (host.rs): the one shown takes its request back.
+                let shown = self.messages.iter_mut().rev().find_map(|m| match m {
+                    Message::Question { form: f, answer: None, request: r @ None, .. } if *f == form => Some(r),
+                    _ => None,
+                });
+                match shown {
+                    Some(slot) => *slot = Some(request),
+                    None => {
+                        let picked = vec![Vec::new(); form.fields.len()];
+                        self.messages.push(Message::Question { form, picked, answer: None, request: Some(request) });
+                    }
+                }
+            }
+            Host { seq, events } => {
+                for event in events {
+                    self.apply(event);
+                }
+                self.host_seq = seq;
+                return;
             }
             Permission { request, tool, choices } => {
                 let index = self.merge_tool(tool);
@@ -595,8 +641,47 @@ impl Chat {
                 self.end_turn();
             }
         }
+        self.count_run();
         self.touch();
         self.follow();
+    }
+
+    /// Notes a scheduled run, sent (`Running`) or not (`Skipped`, `Failed`).
+    pub fn start_run(&mut self, status: crate::schedule::RunStatus) {
+        use crate::schedule::{self, Run, RunStatus};
+        let now = schedule::now();
+        // Sent, yet not working: the agent could not start or take it (the send added the error).
+        let status = if status == RunStatus::Running && !self.busy { RunStatus::Failed } else { status };
+        // A run is only sent once the last one ended, so one still running was cut off by a restart.
+        if !matches!(status, RunStatus::Skipped | RunStatus::NoTokens)
+            && let Some(last) = self.current_run().filter(|r| r.status == RunStatus::Running)
+        {
+            last.status = RunStatus::Lost;
+        }
+        let from = (self.meta.input, self.meta.output, self.meta.cost);
+        // Only a turn ends: one never sent took no time, rather than 0s.
+        self.runs.push(Run { at: now, end: None, status, input: 0, output: 0, cost: 0., from, load: Default::default() });
+        if self.runs.len() > schedule::RUNS {
+            self.runs.remove(0);
+        }
+    }
+
+    /// The last run owns what the chat used since it was sent: only the
+    /// schedule writes to a read-only chat, and the cost can come after the
+    /// turn's end.
+    // shortcut: a chat made writable again counts what the user sends against its last run.
+    fn count_run(&mut self) {
+        let (input, output, cost) = (self.meta.input, self.meta.output, self.meta.cost);
+        let Some(run) = self.current_run() else { return };
+        run.input = input.saturating_sub(run.from.0);
+        run.output = output.saturating_sub(run.from.1);
+        run.cost = (cost - run.from.2).max(0.);
+    }
+
+    /// The last run sent or tried: the skipped ones after it never ran, and it may still be going.
+    pub fn current_run(&mut self) -> Option<&mut crate::schedule::Run> {
+        use crate::schedule::RunStatus::{NoTokens, Skipped};
+        self.runs.iter_mut().rev().find(|r| !matches!(r.status, Skipped | NoTokens))
     }
 
     /// Keeps the newest output in view, unless the user scrolled up to read.
@@ -619,6 +704,11 @@ impl Chat {
     /// No turn running: nothing is waiting on the user any more.
     fn end_turn(&mut self) {
         self.busy = false;
+        let failed = matches!(self.messages.last(), Some(Message::Error(_)));
+        if let Some(run) = self.current_run().filter(|r| r.status == crate::schedule::RunStatus::Running) {
+            run.end = Some(crate::schedule::now());
+            run.status = if failed { crate::schedule::RunStatus::Failed } else { crate::schedule::RunStatus::Done };
+        }
         let tags = std::mem::take(&mut self.reply_tags);
         if let Some(reply) = self.last_reply() {
             self.add_tags(reply, &tags);
@@ -1393,5 +1483,53 @@ mod tests {
             diff_lines(&file),
             [DiffLine::Removed("a".into()), DiffLine::Added("A".into()), same("b"), same("⋯"), same("f"), DiffLine::Removed("g".into()), DiffLine::Added("G".into())]
         );
+    }
+
+    #[test]
+    fn a_scheduled_run_counts_what_its_turn_used() {
+        use crate::schedule::RunStatus::*;
+        let mut chat = Chat::new(1);
+        chat.apply(TurnDone { stop_reason: "end_turn".into(), input: 1_000, output: 100 });
+        chat.apply(Cost(2.));
+        // Sent (the send makes it busy): it owns what the chat uses from now on, the cost after the turn's end too.
+        chat.busy = true;
+        chat.start_run(Running);
+        // Skipped while it works (twice: a double-click on Run now): the run before still ends, with its tokens.
+        chat.start_run(Skipped);
+        chat.start_run(Skipped);
+        chat.apply(TurnDone { stop_reason: "end_turn".into(), input: 40, output: 4 });
+        chat.apply(Cost(2.5));
+        let run = &chat.runs[0];
+        assert_eq!((run.status, run.input, run.output, run.cost), (Done, 40, 4, 0.5));
+        assert!(run.end.is_some_and(|end| end >= run.at));
+        assert_eq!((chat.runs[1].status, chat.runs[1].input, chat.runs[1].end, chat.runs[2].status), (Skipped, 0, None, Skipped));
+        // One the drawer stopped in the middle of is lost once the next is sent, past a skipped one too.
+        chat.busy = true;
+        chat.start_run(Running);
+        chat.start_run(Skipped);
+        chat.start_run(Running);
+        assert_eq!(chat.runs[3..].iter().map(|r| r.status).collect::<Vec<_>>(), [Lost, Skipped, Running]);
+        // A turn that ends on an error failed.
+        chat.apply(Error("overloaded".into()));
+        chat.apply(TurnDone { stop_reason: "end_turn".into(), input: 0, output: 0 });
+        assert_eq!(chat.runs[5].status, Failed);
+        // Sent, but the agent could not start: the send failed it and it is not working, so the run failed.
+        chat.start_run(Running);
+        assert_eq!((chat.runs[6].status, chat.runs[6].end), (Failed, None));
+        // A fork is no scheduled chat: it takes none of the runs, so none of them counts what it uses.
+        let mut fork = chat.fork().expect("forks");
+        assert!(fork.runs.is_empty());
+        fork.apply(TurnDone { stop_reason: "end_turn".into(), input: 9, output: 9 });
+        assert!(fork.runs.is_empty());
+    }
+
+    #[test]
+    fn a_run_going_when_the_drawer_stopped_is_lost_once_restored() {
+        use crate::schedule::RunStatus::*;
+        let mut chat = Chat::new(1);
+        chat.busy = true;
+        chat.start_run(Running);
+        let restored: Chat = serde_json::from_value(serde_json::to_value(&chat).unwrap()).unwrap();
+        assert_eq!(restored.runs[0].status, Lost);
     }
 }

@@ -160,7 +160,7 @@ impl Drawer {
         }
         let chats: Vec<ui::Tab> = self.tab_chats(self.active).into_iter().filter_map(|id| self.tab_entry(id, false, false, cx)).collect();
         let new = ui::chip("new-chat-here", "󰐕 chat", false)
-            .on_click(cx.listener(|d, _, _, cx| d.dispatch(Action::NewChat { here: true, folder: None, background: false }, cx)));
+            .on_click(cx.listener(|d, _, _, cx| d.dispatch(Action::NewChat { here: true, folder: None, background: false, parent: None }, cx)));
         Some(
             div()
                 .id("tab-chats")
@@ -192,9 +192,9 @@ impl Drawer {
         let side = self.tab_side;
         let vertical = side.vertical();
         let collapsed = vertical && self.tabs_collapsed;
-        // A side bar lists every chat, folders and history too; a row or a folded strip, the open tabs.
+        // A side bar lists the open chats by folder and project; a row or a folded strip, the open tabs.
         let tabs: Vec<AnyElement> = if vertical && !collapsed {
-            self.chat_list(true, cx)
+            self.chat_list(true, false, cx)
         } else {
             let style = if collapsed { ui::TabStyle::Dot } else { ui::TabStyle::Pill };
             ids.into_iter().filter_map(|id| self.tab_entry(id, true, false, cx)).map(|t| t.style(style).into_any_element()).collect()
@@ -212,20 +212,21 @@ impl Drawer {
         // A column keeps clear of its scrollbar (below).
         let tabs = if vertical { tabs.flex_col().min_h_0().overflow_y_scroll().pr_2() } else { tabs.overflow_x_scroll() };
         let buttons = [
-            ui::icon_toggle("search", "󰍉", self.search.is_some()).on_click(act(search)),
-            ui::icon_toggle("history", "󰋚", self.history_open).on_click(act(Action::ToggleHistory)),
-            ui::icon_toggle("todos", "󰄲", self.view == View::Todos).on_click(act(Action::ToggleTodos)),
-            ui::icon_toggle("usage", "󰄨", self.view == View::Usage).on_click(act(Action::ToggleUsage)),
-            ui::icon_toggle("settings", "󰒓", self.view == View::Settings).on_click(act(Action::ToggleSettings)),
-            ui::icon_button("docs", "󰋖").on_click(act(Action::Docs)),
-            ui::icon_button("reload", "󰑓").on_click(act(Action::Reload)),
-            ui::icon_button("close-drawer", "󰅖").on_click(act(Action::Hide)),
+            ui::icon_toggle("search", "󰍉", self.search.is_some()).tip("Search  Ctrl+F").on_click(act(search)),
+            ui::icon_toggle("find", "󰈞", self.finder.is_some()).tip("Find  Ctrl+P").on_click(act(Action::Find { source: None, query: None })),
+            ui::icon_toggle("history", "󰋚", self.view == View::History).tip("History").on_click(act(Action::ToggleHistory)),
+            ui::icon_toggle("todos", "󰄲", self.view == View::Todos).tip("Todos").on_click(act(Action::ToggleTodos)),
+            ui::icon_toggle("schedules", "󰃰", self.view == View::Schedules).tip("Schedules").on_click(act(Action::ToggleSchedules)),
+            ui::icon_toggle("settings", "󰒓", self.view == View::Settings).tip("Settings").on_click(act(Action::ToggleSettings)),
+            ui::icon_button("docs", "󰋖").tip("Documentation  F1").on_click(act(Action::Docs)),
+            ui::icon_button("reload", "󰑓").tip("Reload the drawer").on_click(act(Action::Reload)),
+            ui::icon_button("close-drawer", "󰅖").tip("Hide  Ctrl+Q").on_click(act(Action::Hide)),
         ];
-        let new_chat = ui::icon_button("new-chat", "󰐕").on_click(act(Action::NewChat { here: false, folder: None, background: false }));
-        let quest = ui::icon_button("new-quest", "󰈻").on_click(act(Action::Quest { folder: None, text: None }));
+        let new_chat = ui::icon_button("new-chat", "󰐕").tip("New chat  Ctrl+N").on_click(act(Action::NewChat { here: false, folder: None, background: false, parent: None }));
+        let quest = ui::icon_button("new-quest", "󰈻").tip("New quest").on_click(act(Action::Quest { folder: None, text: None }));
         // Once the tab has several, its own strip has the button.
         let new_here = (!self.grouped(self.active))
-            .then(|| ui::icon_button("new-chat-in-tab", "󰙓").on_click(act(Action::NewChat { here: true, folder: None, background: false })));
+            .then(|| ui::icon_button("new-chat-in-tab", "󰙓").tip("New chat in this tab  Ctrl+Shift+N").on_click(act(Action::NewChat { here: true, folder: None, background: false, parent: None })));
         let bar = div()
             .flex()
             .gap_2()
@@ -245,6 +246,7 @@ impl Drawer {
         // Collapsed, the marks alone in a narrow strip.
         let toward_edge = (side == TabSide::Left) != collapsed;
         let fold = ui::icon_button("fold-tabs", if toward_edge { "󰄽" } else { "󰄾" })
+            .tip(if collapsed { "Expand the tab bar" } else { "Collapse the tab bar" })
             .on_click(act(Action::TabBar { side: None, collapsed: Some(!collapsed) }));
         let header = div().flex().items_center().gap_2().pb_1().map(|d| {
             if collapsed {

@@ -32,6 +32,12 @@ What the user wants from it, from their own requests:
   real neovim as a backend"), in a clean text area with no Vim chrome. The
   user asked for keys for most actions: tabs, resize, text size, search,
   rename, message navigation (j/k/yy/b).
+- **Every icon says what it does.** Each control that shows only a glyph
+  (icon buttons and toggles, the tab bar's and sidebar's buttons, send and
+  stop, the copy, menu and play badges, remove and close crosses, in the
+  drawer and the control panel) has a tooltip on hover: what it does, and its
+  key when it has one, two spaces apart ("Search  Ctrl+F"). The ui crate's
+  `Tip` trait gives any stateful element `.tip(text)` (`ui::Tooltip` inside).
 - **Look.** "you are an APPLE senior designer". Translucent frosted glass,
   Rosé Pine colours, Inter for the interface, mono for code and the prompt.
   The user repeatedly flagged padding, wrapping and overflow bugs from
@@ -152,18 +158,23 @@ Launcher entry: "Drawer" (`makeDesktopItem`, icon `view-right-pane`).
 - **Fork**: copies the chat as "<title> (fork)", unpinned, with its own copy
   of the session (ACP `session/fork`). The original continues untouched.
   Verified: the fork remembered the earlier context.
-- **History in the sidebar** ("chat history should be in left sidebar not
-  its own pane"; 2026-12-17): there is no history page any more. `󰋚`
-  (`toggle_history`, saved as `history_open`) folds a "History" section of
-  the chat list open: closed chats then show, dim, under their folder or
-  project (3.1a), newest first, 150 at most; a click opens one, its menu
-  has Delete instead of Close. With the tab bar on top or bottom, the list
-  is a 240 px column left of the chat while history is open.
+- **History, a page of its own** ("chat history should be in left sidebar
+  not its own pane", 2026-12-17; then "remove the history widget in the
+  sidebar … it should just be its own page", "make sure the history is
+  grouped by project etc etc and not flat", 2026-12-18): `󰋚`
+  (`toggle_history`, `View::History`, `history.rs` `history_page`) shows
+  or leaves a page, like the todos and schedules pages. It lists the
+  closed chats, dim, grouped as the chat list groups the open ones (3.1a):
+  under their folder, then by project (the folder they work in), chats an
+  agent started under the one that started them, newest first, 150 at most.
+  A click opens one, its menu has Delete instead of Close. The chat list
+  (the side tab bar) has no History section any more: it lists open chats
+  only. `state.history_open` says whether the page is shown; it is not saved.
 - **Scrolling** ("ensure sidebar's are scollable (left and right)",
-  2026-12-17): the chat list, as a side tab bar on either edge or as that
-  column, scrolls with the wheel and has a draggable scrollbar
+  2026-12-17): the chat list, as a side tab bar on either edge, and the
+  history page scroll with the wheel and has a draggable scrollbar
   (`ui::scrollbar`), as the widget sidebar has.
-- **Claude Code and Codex sessions**: the History section also lists both
+- **Claude Code and Codex sessions**: the history page also lists both
   agents' stored sessions (from terminal use) that are not chats yet,
   "From a terminal", with folder and date on hover. Opening one creates a
   chat and replays its history (`session/load`).
@@ -187,12 +198,15 @@ Launcher entry: "Drawer" (`makeDesktopItem`, icon `view-right-pane`).
 
 "allow me to organize my chats in folders"; "i should be able to organize
 my chats by PROJECT … very similar to claude/codex desktop … and t3 code?"
-(2026-12-17). A side tab bar with names (and the history column) is one
-chat list (`drawer/history.rs`, `chat_list`), in this order:
+(2026-12-17). A side tab bar with names (open chats) and the history page
+(closed ones) are one chat list (`drawer/history.rs`, `chat_list`), in this order:
 
 - **Folders**, the user's own (`Chat::in_folder`, a name): a gold `󰉋` row
   with its count; a click folds it (saved, `folded_folders`); its chats,
-  open and (with history) closed, indented under it. Dropping a tab on it
+  open and (with history) closed, indented under it. Closed chats are in
+  the history only: with it shut a folder lists its open chats, and one
+  with none open is not shown ("i shouldn't see closed chats in the
+  folder, should be in history only", 2026-12-18). Dropping a tab on it
   files the tab's chats there ("i should be able to drag and drop chats from
   one folder to another", 2026-12-17): so does dropping it on any chat in
   that folder (`tab_entry`'s `listed`; in the tab bar a drop still reorders
@@ -203,6 +217,32 @@ chat list (`drawer/history.rs`, `chat_list`), in this order:
   Remove the folder (its chats stay). A folder exists while a chat is in
   it. `file_chat {chat?, folder?, tab?}`, `new_folder {chat?, tab?}`,
   `folder {folder, to?, folded?}`, `start_rename_folder {folder}`.
+- **Sub-folders** ("we can also make SUB folders", 2026-12-18;
+  `drawer/folders.rs`). Folders nest to any depth. The model, decided:
+  a folder is a **path** of names joined by `/` in `Chat::in_folder`
+  (`Work/Clients/Acme`); a name holds no `/` (each name's whitespace is
+  collapsed, empty ones dropped), so every old flat name is a top-level
+  folder as it was, with no migration. A folder exists while a chat is in
+  it or in a folder under it (`folders()` adds the parents). The list
+  shows the tree: parents before children, names A to Z ignoring case;
+  each row indented 12 px a level and showing its last name only; its
+  count takes in its sub-folders; its own chats under it, before its
+  sub-folders; folding it hides the whole subtree; folds are saved per
+  path (`folded_folders`). Made by "New sub-folder…" on the Move to folder
+  page (inside the chat's folder), "New sub-folder, for the chat on
+  screen" in a folder's menu (a folder needs a chat in it), `new_folder
+  {chat?, tab?, parent?}`, or `file_chat --folder "A/B"`, which makes the
+  whole path. A folder row drags: dropped on another folder it goes inside
+  (`folder {folder, to: "<target>/<name>"}`), on a project row back to the
+  top. `folder {folder, to}` takes `to` as the new path: a rename, a move,
+  or (blank) a removal; the sub-folders and their folds go with it, a path
+  already there merges, a folder cannot go inside itself. Removing a
+  folder moves its chats and sub-folders **up one level** (to the top for
+  a top-level one); the menu says so. Renaming in place edits the last
+  name only, so the folder stays where it is. `state.folders`: `path`,
+  `name`, `parent`, `depth`, `folded`, `count`. A quest's workers may sit in
+  sub-folders of its folder and still count as its own (3.1c,
+  `quest_working`, by whole-name prefix: `Quest 2` is not under `Quest`).
 - **Projects**, as Codex desktop and T3 Code group threads: every other
   chat by its working folder (`cwd`, else Home), in tab order. An iris
   `󰉋` row with the folder's name (the path on hover), its count, and on
@@ -210,6 +250,8 @@ chat list (`drawer/history.rs`, `chat_list`), in this order:
   it (`project {folder, folded}`, kept with the folders' fold marks, by
   path). There is no project list of its own: a project is there while a
   chat works in it.
+- **Related chats** (3.1d) are not a section: a chat an agent started is
+  listed under the chat that started it, wherever that one is.
 - **Scheduled** chats not in a folder (3.1b).
 - **History** (3.1, above).
 
@@ -230,6 +272,30 @@ to be marked as read only)"; "i should be able to run them, pause, delete";
   chat is read-only. The tick checks once a minute; a time missed while the
   drawer was off is made up once, within a day (`CATCH_UP`). A run while the
   chat is busy is skipped, with an error message in the chat.
+- **Tokens first** ("scheduled jobs should always check token usage
+  before, if not enough tokens stop… look at the last run and predict that
+  it can or cannot do it and retry"; "stop after so many due to not having
+  enough… with a red error", 2026-12-18; `Drawer::budget`,
+  `schedule::fits`): before a Claude chat's run is sent, by the tick or
+  Run now, Claude's 5-hour and weekly windows as last read
+  (`claude_limits`, if under an hour old) must have room for what the
+  chat's last run took of each (its `share`; none known, only a full
+  window stops it). A due run without room is held, not sent: tried again
+  every 10 minutes (`RETRY`), 6 times in all (`TRIES`; the count is not
+  saved). The last try gives it up: a `no_tokens` run, the schedule
+  counts from then, and a red error in the chat ("A scheduled run was
+  stopped: not enough tokens left (the 5-hour window is 80% used and the
+  last run took 30%). Tried 6 times, 10 minutes apart."). Run now without
+  room is refused with the same reason. Codex chats are not checked.
+- **Machine load** ("scheduled jobs should also have stats on ram/cpu
+  usage during", 2026-12-18; `schedule::Load`, `schedule::processes`):
+  while a run goes, every 5 s (`SAMPLE`) the drawer reads `/proc` for the
+  processes with the chat's `DRAWER_CHAT` in their environment (the agent
+  and all it runs, under Rex too): the CPU time they used since it was
+  sent (those already there count from then, later ones from 0) and the
+  most resident memory they held at once. Saved with the run (`load`:
+  `cpu` seconds, `peak` bytes, and Claude's `window` when sent and the
+  `share` of it used, updated as the chat's turns report the windows).
 - **Making one**: write the prompt, then the tab menu's Schedule… (or
   `start_schedule`): a card with the cron field, five presets, "Next: Mon
   9:00" or what is wrong with the line, Cancel and Schedule. `schedule
@@ -240,7 +306,57 @@ to be marked as read only)"; "i should be able to run them, pause, delete";
   time, Fork to write (a fork has no schedule and is writable), Delete. Tabs
   and rows show `󰥔` (or `󰏤` paused) when nothing else is to say.
 - `state` gives each chat's `in_folder`, `read_only` and `scheduled`, the
-  `folders`, `history_open`, and for the chat its `schedule` with `next`.
+  `folders`, `history_open`, and for the chat its `schedule` with `next`;
+  and `schedules`: each chat with a schedule or runs (`chat`, `title`,
+  `cron`, `paused`, `next`, `runs`: how many it kept, and `last_runs`: the
+  20 newest, oldest first, each with its `index`, without `from`), so
+  `state` stays small with a month of hourly runs; `runs {chat?, from?,
+  limit?}` gives them all (`total`, and `runs` from index `from`).
+- **Runs** (`Chat::runs`, `schedule::Run`, at most `RUNS`, saved): each
+  time a schedule sent its message or tried to: `at`, `end`, `status`
+  (running, done, failed, skipped, lost, no_tokens), the tokens and cost the chat's
+  totals grew by since, and its `load`. `runs` and `last_runs` give each
+  with `cpu`, `memory` (peak bytes), `window` and `share`. A `no_tokens`
+  run never ran: like a skipped one it is not the current run and not
+  counted in runs today. The run that counts and ends is the last one not
+  skipped (`Chat::current_run`): a run skipped while one goes (the next
+  time came, or Run now twice) leaves it to end with its tokens, and the
+  next one sent marks it lost only if it never ended. A run sent while the
+  chat is not working (the agent could not start, or the send failed) is
+  failed. Only a turn sets `end`: a skipped or failed-to-send run has none
+  (Took `–`). A run still `running` when the chats load is `lost`
+  (`schedule::restored`): its turn died with the drawer. A fork takes no
+  runs (`Chat::fork`).
+- **The Schedules page** ("a dashboard of scheduled chats and every run
+  they made", 2026-12-18; `drawer/schedules.rs`; the tab bar's `󰃰`,
+  `toggle_schedules`, `state.view` `schedules`): a title with N schedules,
+  runs today and tokens today (local day), and Table / Graph
+  (`schedules_layout {graph}`, `state.schedules_graph`, saved, also in
+  settings). Runs today leaves out skipped ones. *Scheduled chats*: a row
+  each, its title (a click opens it),
+  cron, next run or paused, the last run's status and time, its runs'
+  count, tokens and cost, and the bar's Run now, Pause/Resume and Delete
+  chips (the same actions; Delete deletes the chat, as the bar's does, and
+  the page stays: `delete` keeps whatever page is on screen). *Runs*, as a
+  table: every run of every chat,
+  its schedule since taken away or not, newest first, the newest 200 with
+  a note pointing at `drawer ctl runs`: the chat, and under it its status
+  in its colour (done foam, failed
+  and no tokens love, running gold, skipped and lost muted) and start (local: today,
+  yesterday, a weekday, or `Dec 3`); then took (`running…`, `3m 20s`, the
+  graph's `span`, and under it `CPU 3.5s · 840 MB`, `Load::text`), tokens (read plus written), cost: four columns, so the
+  name keeps room in the narrowest drawer; a click
+  opens the chat. The table reuses the usage page's `row`, `head`,
+  `section` and `note`.
+- **The Schedules page's Graph view** (`drawer/schedules_chart.rs`,
+  `runs_chart`): every chat's runs, oldest first, the latest 60 as columns:
+  tokens read plus written, and under it a smaller chart of the time each
+  took (`end - at`, so far for one running), coloured by status (done foam,
+  failed love, running gold, skipped and lost muted) with a legend; the
+  pointer shows the chat, start, status, time, read/written, cost and CPU and memory, and a
+  click opens the chat. No runs: "Nothing yet." Its axes end on the usage
+  page's `nice`; times are local by the drawer's `utc_offset`, refreshed
+  each minute, so across summer time too.
 
 ### 3.1c Quests (a root agent leading other chats)
 
@@ -277,8 +393,8 @@ spec is approved, asks nothing.
      fresh verification of every requirement, then `stage: done` and a
      closing report.
 - **Working, nobody is asked**: while the lead's stage is `working`, every
-  permission request in a chat of its folder (the lead's included) is
-  allowed once and every question skipped, as they arrive, with no sound or
+  permission request in a chat of its folder or of a sub-folder of it
+  (the lead's included) is allowed once and every question skipped, as they arrive, with no sound or
   banner (`Drawer::quest_answers`). A worker must be filed before it is
   sent anything. The brief has the lead make workers with `new_chat
   {folder, background: true}`, so they start behind and never take the
@@ -288,6 +404,52 @@ spec is approved, asks nothing.
   step and how to end; asking and done leads stop as any chat. The user
   ends one with `quest_stage --stage done` or by stopping the turn.
 - `state` gives the chat's `quest` (`asking`, `working`, `done` or null).
+
+### 3.1d Related chats (a lead and the chats it started)
+
+"there's a special tag or something (or group) which will show all related
+chats in the sidebar so i can go through them" (2026-12-18). A lead chat
+(a quest, or any agent driving others) starts workers with `drawer ctl
+new_chat --background true`; the user wants them together, and to step
+through them.
+
+- **The link**: `Chat::parent` (persisted), the chat that started it.
+  `new_chat {parent?}` and `fork {parent?}` set it; `drawer ctl` fills it
+  in from `DRAWER_CHAT`, which every agent's commands run with (agent.rs),
+  when the request names none (`instance::link_parent`), so a chat an agent
+  starts is linked to the agent's own without the agent doing anything. A
+  user's Ctrl+N, a click, or `drawer ctl` from a terminal has none. A fork
+  keeps its source's parent. A parent is always older than its child (it
+  existed when the child was made), so the links never loop.
+- **In the chat list** (`history.rs`, `nested`, `section_rows`): a child
+  is listed under its parent's row, indented, behind a line "N related
+  chats" that folds them (`fold_related {chat, folded}`, saved with the
+  folders' fold marks as `#<id>`); its own tab marks (busy, unread,
+  waiting) show as on any row, and its own children nest under it in
+  turn. Closed children only with the history shown, as in folders. The
+  rules, decided: a child sits under its parent only when both are listed
+  and in the same chat-list folder (`in_folder` equal; none for both is
+  the same): the user's filing wins over the link, so a worker filed
+  elsewhere stays in that folder. Its project (working folder) does not
+  matter: a worker under its lead wherever it works. With its parent not
+  listed (closed with the history shut, or deleted) it is in its own
+  place. A tab is one row: an open child only as the first chat of its
+  tab, and a child in its parent's own tab is that tab's row already.
+- **The lead's sidebar**: an automatic "Related chats" list
+  (`Drawer::related`, widget id `related`), shown while the chat has
+  children: each with its state (`[!]` waiting on the user, `[~]` working,
+  `[ ]` an answer not read yet, `[x]` done), the state and the last line of
+  its latest reply as the description, and a click that opens it. Its
+  items are built at each frame, never stored; the widget kept under that
+  id holds only the user's fold, hidden and pinned items and order.
+- **Going through them**: Ctrl+B ] and Ctrl+B [ (`step_related {by}`),
+  the next or previous open chat of the group of the chat on screen: the
+  lead, then its children in the order they were started, wrapping round.
+  A chat with a parent is in its parent's group (a worker steps among its
+  siblings); one without leads its own. Refused when the group has no
+  other open chat.
+- `state` gives each chat's `parent` and `children` (in `chats` and
+  `chat`); `messages` and `wait` are unchanged.
 
 ### 3.2 The prompt (embedded Neovim)
 
@@ -392,8 +554,8 @@ could not be extracted: it is tied to Zed's editor and a newer GPUI.
     with its own scrollbar.
   - On the right by default; a button moves it left and back. 240 px wide,
     on the darkest theme colour with an iris edge, scrolling when long.
-  - Collapsed, a narrow strip (3.4b): a check icon, "done/total" and a bar filling
-    from the bottom; a click expands it. Side and collapsed are drawer-wide
+  - Collapsed, a narrow strip (3.4b): a preview of each list, its mark,
+    "done/total" and a bar; a click expands it at that list. Side and collapsed are drawer-wide
     and saved (`todo_left`, `todo_collapsed`); `todo_sidebar {collapsed?,
     left?}` sets them, `state.todo_sidebar` reads them.
   - **Editing** ("I can also edit the plan in real time, any edits
@@ -720,10 +882,63 @@ PIN list items"; "the plan one… should use same engine".
   whole or a strip, and its width are on the settings page's Layout
   section (`todo_sidebar`). Agents add and fill widgets; skill says not to
   place them.
+- **Shared widgets** ("a global concept, one instance reused by every chat
+  that asks for it"; 2026-12-18): `widget {…, shared: true}` makes `id` the
+  shared widget, kept once in chats.json (`shared_widgets`), not in a chat.
+  Title, text, patch, items, command, every and hooks all act on that one
+  list, and the chat given starts showing it (its own list of that id, if
+  any, becomes the shared one when there is none yet). A chat that shows it
+  holds only a `shared` entry of that id: its place, `moved` and fold, so
+  each sidebar orders and folds it as its own; hidden and pinned items are
+  the list's. `use_widget {chat?, id, used}` shows or hides it in a chat.
+  Every chat showing it shows the same items at once. Its command runs once,
+  in the folder of the first chat on screen that shows it, while any is;
+  hooks fire once per change, for the chat the change came through; a click
+  sends in the chat it was clicked in. `remove_widget` in a chat stops
+  showing it there; once no chat shows it (also when the last such chat is
+  deleted, at the next start) it is deleted. `state` lists them at the top
+  (`shared_widgets`, each with `chats`), and `chat.widgets` gives a shared
+  one as it shows, with `shared: true`. Its header has `󰌹` before the title.
+  The plan and `related` are each chat's own and cannot be shared.
 - Menus: a widget's `󰇘` (Fold, Move up/down, Refresh now, Stop running, No
   popup for new items / Pop up new items, Stop on done: …, Remove; the plan
   has one for its popups and hooks); an item's (Open in the browser or Run: …, Ask about it…, Pin to
   top, Hide).
+- **A Linear ticket** (`linear {chat?, ticket}`, `drawer/linear.rs`; "build
+  a LINEAR widget… filling uses Linear's MCP tools, which only an agent has",
+  2026-12-18): `ticket` is a key (`ENG-123`) or its URL (the part after
+  `/issue/`); only letters, digits and one `-` pass, as the key goes into a
+  prompt and a shell command. It makes or reuses the shared widget
+  `linear:<KEY>` (its Refresh row patched to `[~] refreshing…`, `add`
+  popups off; `widget {shared}` shows it in the chat too), and sends
+  `drawer/linear.md` to one background chat titled "Linear refresh"
+  (`new_chat {background}`, found again by its title, made if gone), which
+  answers as `chat`. That chat reads the ticket with the Linear MCP
+  (`get_issue`, `list_comments`) and writes the whole list with `widget
+  --shared true`: a pinned `[x] Refresh | refreshed | > linear <KEY>` first
+  (its age is when it last ran, as the description changed), the ticket
+  (status, assignee), each sub-issue, each linked pull request or branch,
+  each comment (author, first line), every line's click its Linear or GitHub
+  URL. No timer: a refresh is a Claude turn, so only a click (or `linear`
+  again) runs one. Not signed in, the list is the Refresh row and one `[!]`
+  row saying so, linking the connector settings.
+- **A GitHub pull request** (`github {chat?, pr}`, `github.rs`; "build a
+  GITHUB PR widget… filled for free by a command", 2026-12-18): `pr` is
+  `owner/repo#N` or its URL (`github.com/owner/repo/pull/N…`); only GitHub's
+  name characters pass, as it goes into a shell command. It makes or reuses
+  the shared widget `gh:owner/repo#N` (title `owner/repo#N`) and shows it in
+  the chat, with `command` `drawer gh-pr 'owner/repo#N'` every 60 s, so no
+  tokens are spent. That subcommand runs `gh pr view --json
+  title,state,url,commits,comments,reviews,statusCheckRollup` and `gh api
+  --paginate repos/…/pulls/N/comments`, and prints: the pull request pinned
+  first (`[x]` merged, `[!]` a check failed, `[~]` checks running, `[ ]`
+  open, no mark closed; state and checks passed, failed, running), every
+  commit (short sha and first line, author, age, its page under the pull
+  request), then every comment, review (not the empty "commented" ones that
+  only hold review comments) and review comment (author and first line,
+  what it is, age, its link), oldest first. A `|` in a text becomes `¦`.
+  gh not logged in, the pull request not found, gh missing or failing: one
+  `[!]` row says which, the command still succeeding.
 - **Agents are taught it** (`skill/widgets.md`, in every chat's prompt whatever
   skills are loaded): the format, the three ways to keep a list live
   (cheapest first), and some 25 lists worth making for dev work. It also asks
@@ -733,11 +948,26 @@ PIN list items"; "the plan one… should use same engine".
 
 ### 3.4b The sidebar, collapsed
 
-"when i close the right sidebar the UI looks ugly fix it": the strip is
-2.75 rem wide, with the chevron that opens it at the top, then one group per
-list: its icon over its number ("31/42", or the count of what runs or
-failed), centred, with room between groups, and the plan's progress as a
-72 px bar. The whole strip opens the sidebar.
+"when i close the right sidebar the UI looks ugly fix it", then "preview
+more of the sidebar's elements when it is that small, like show icons or
+something": the strip is 2.75 rem wide, with the chevron that opens it at
+the top and a hairline under it, then a preview per list, from the top, in
+the order the whole sidebar shows them, evenly spaced and centred, so it
+reads the same on the left or the right. A preview (`widget::preview`) is:
+
+- its mark in a tinted square: the plan's check, a widget's initial. Tinted
+  love while any item failed, else gold while one is in progress, foam when
+  every marked item is done, else subtle;
+- "done/total" of its marked items (a list with none marked: its size);
+- a 1.5 rem bar of the share done, in the same tint (not for unmarked lists);
+- the number failed, in love, when any did;
+- on hover a tooltip: its title and counts ("CI · 3 of 8 done · 1 failed"),
+  then "Now: …" for each step in progress and "Failed: …" for each failed
+  one, three of each and "+N more".
+
+A click on a preview expands the sidebar, unfolds that list if it was
+folded and scrolls it to the top; the rest of the strip expands it as it
+is. More previews than the window's height scroll, rather than spill past it.
 
 ### 3.5 Completions: `/` commands and `@` files
 
@@ -936,8 +1166,21 @@ is yank (see 9).
 ### 3.13 Header
 
 Left to right: tabs; new chat `󰐕`; search `󰍉` (lit when open); history
-`󰋚` (lit when open); usage `󰄨` (lit when open, 3.20); settings `󰒓` (lit when open); docs `󰋖` (3.19); reload `󰑓`; close/hide
+`󰋚` (lit when open); settings `󰒓` (lit when open); docs `󰋖` (3.19); reload `󰑓`; close/hide
 `󰅖`.
+
+**Breadcrumb** ("there should also be a breadcrumb on top", 2026-12-18;
+`Drawer::breadcrumb_bar`, `drawer/folders.rs`): a line at the top of the
+focused chat, over the search and filter bars, of where the chat on screen
+is: each folder of its path (3.1a, gold `󰉋`, top first), or, in no folder,
+its project (iris `󰉋`, its working folder); then the chat that started it
+(`Chat::parent`, foam `󰜴`), if any; then its title. Segments are split by
+`󰅂`. A click on a folder unfolds it and the folders above it and shows the
+chat list (`reveal_folder`); on a project, opens it and shows the list; on
+the parent, opens that chat; on the title, starts renaming it. Narrow, the
+middle segments give way first (each keeps 20 px; the first 48, the
+title 96), cut off with an ellipsis. `state.chat.breadcrumb`: a list of
+`{kind: folder|project|parent|chat, label, folder|chat}`.
 
 The tab bar ("tabs on the side or bottom or right side") goes on the top
 (default), bottom, left or right edge (`TabSide`, saved; action `tab_bar
@@ -982,11 +1225,17 @@ and Ctrl+- change it by 1. Ctrl+0 resets it. It is saved.
 
 ### 3.14 Footer (under the composer)
 
-- **Usage line** (after the first usage update):
+- **Usage line** (the context and tokens after the first usage update;
+  the limits and the button always):
   - a context meter, "NN% of 1M" (iris, gold above 70%, love above 90%);
   - tokens in 󰁝 and out 󰁅, summed over the chat's turns (input counts
     cached reads and writes);
-  - the plan's 5h and 7d limits as small meters.
+  - the plan's 5h and 7d limits as small meters;
+  - at the line's end, beside them, the usage page's button `󰄨`
+    (`toggle_usage`, lit while the page is open, 3.20). It moved here from
+    the tab bar ("move analytics icon in the footer", 2026-12-18), so it
+    is in the same place whichever edge the tab bar is on. The usage page
+    keeps this line under it, so the lit button closes it again.
   - **What it costs at API prices**, "$ 4.37 API" ("include the real
     API/claude cost in the footer somewhere"; before, it was left out as it
     is not a charge on the subscription). It is Claude Code's own figure,
@@ -1093,7 +1342,7 @@ to my nix cfg":
 - Settings: `width`, `text_size`, `opacity`, `transparent`, `tab_side`,
   `tabs_collapsed`, `banner_position`, `diff_split`, `todos_board`, `todo_left`, `todo_collapsed`, `todo_width`, `skills`,
   `filter_order`, `agent_key`, `hidden_models`, `language`, `voice_hooks`
-  (3.18). All optional; an unknown name is refused (a typo is not
+  (3.18), `finder` (3.22). All optional; an unknown name is refused (a typo is not
   silently ignored). `drawer api --settings` prints the JSON Schema.
 - Read at every start and reload, after the saved state, so the file wins:
   the Nix config is the source of truth. Changes in the settings page last
@@ -1227,7 +1476,8 @@ audio device is setup properly (mic)".
   (any minutes; none is no end), `state.voice.hooks` (`on`, `off_minutes`,
   `back_at`: Unix seconds it is on again). An off survives a restart ("a
   hook I turned off stays off"): saved in chats.json's `hooks_off`, words to
-  an end in Unix seconds or null for none; an end passed is on again.
+  an end in Unix seconds or null for none; an end passed is on again, and
+  the settings redraw at that moment (`redraw_at_hook_ends`).
   Only those in the voice's language are heard.
 - **Language** ("change the language… input and output to french, or
   italian", "the hooks need languages as well"): `en`, `fr` or `it`, the
@@ -1291,7 +1541,8 @@ scheme as here", "show all shortcuts", "explain technical details (api)",
 ### 3.20 Usage page
 
 "a new usage page in ai drawer that shows all usage and analytics for both
-platforms" (`󰄨` in the tab bar, `toggle_usage`, `state.usage`):
+platforms" (`󰄨` at the end of the footer's usage line, 3.14, `toggle_usage`,
+`state.usage`):
 - Each agent's plan limits with when they reset; tokens today, in 7 and in 30
   days; a chart of tokens by day, stacked by agent, with the numbers on hover;
   a table by model; the heaviest chats of the drawer.
@@ -1330,6 +1581,70 @@ bar, `toggle_todos`, `state.view` `todos`):
   steps stay off it. Cards are not dragged between columns: a plan's
   statuses are the agent's.
 
+### 3.22 Finder (Ctrl+P)
+
+"we will want to be able to fuzzy find chats, etc", "should have a picker
+and a previewer", "should be fully customizable", "the previewer will
+preview all the content types we defined here" (2026-12-18;
+`src/drawer/finder.rs`, on ui's picker, 7.5a):
+- **Opening**: Ctrl+P, the tab bar's `󰈞`, or `find {source?, query?}`. A
+  telescope-style window over the drawer: the results with the prompt line
+  under them, the preview beside them (on top when the drawer is under
+  800 px wide), "matches / total" in the prompt line.
+- **Sources** (plain data, `finder::items`), in this order unless the
+  settings say otherwise; `find {source}` lists one:
+  `chats` (open and in history, newest first; the tab's mark: waiting,
+  working, unread, scheduled, else a bubble, dim in history; detail: folder,
+  agent, age; matched also on its folder, chat-list folder, tags and first
+  message), `files` (the chat folder's, as `@` lists them, read off the UI
+  thread and joining the list when in), `notes` (saved and tagged
+  messages, each once with its `#tags`), `widgets` (each chat's plan and
+  sidebar lists, with how many steps are left), `schedules` (cron, on or
+  paused, runs), `changes` (every diff, newest first, its path relative to
+  the chat's folder), `sessions` (Claude Code's and Codex's from a
+  terminal, those no chat holds), `folders` (the chat list's, then each
+  project: every folder chats work in), `actions` (every action, from the
+  API's schema: a command palette).
+- **Matching**: ui's fuzzy matcher (smart case, every word of the query in
+  any order) over each item's text, which starts with its title; only the
+  matched characters inside the title are lit.
+- **Preview** of the picked item: a chat as a table (folder, agent and
+  model, updated, messages, id) over its last 30 messages as a transcript;
+  a file as an image, markdown drawn, or code coloured by its extension
+  (256 KiB at most; "Binary file" for one with a NUL byte); a change as
+  its diff (split as the chats' diffs are); a note as markdown; a plan or
+  list as the sidebar's marked list; a schedule as a table (when, next,
+  text, runs) with its last 10 runs (status, tokens, cost); a session,
+  folder or project as a table (its chats, newest first); an action as its
+  description and its `drawer ctl` line.
+- **Opening the pick**: Enter (or a double click; `find_open {index?,
+  alt}`): a chat shows; a file is attached to the next message; a note or
+  change shows in its chat, picked as j/k pick it; a list's or schedule's
+  chat shows; a session is imported as a chat; a folder opens in the chat
+  list and its newest chat shows; a project's newest chat shows; an action
+  without required fields runs, one with them is written into the prompt as
+  `!drawer ctl <name> --<field> ` to fill in and send. Ctrl+Enter (or
+  Shift+Enter, `alt`) does the other thing: a chat opens in a pane beside,
+  a file in its app (`xdg-open`), a list shows the todos page, a schedule
+  the schedules page, a project starts a new chat there.
+- **Keys** while open (before Neovim): Up/Down, Ctrl+P/Ctrl+N or
+  Ctrl+K/Ctrl+J move (wrapping); PageUp/PageDown, Ctrl+U/Ctrl+D a page;
+  Enter, Ctrl+Enter open; the rest type the query in Neovim (buffer
+  `find`, single line), so Esc leaves insert mode and Esc in normal mode
+  closes it, as the search field does. A click picks a row.
+- **Settings** (`finder` in the settings file, 3.16a): `layout`
+  (`horizontal`, `vertical`, `flex`), `preview` (on/off), `preview_ratio`
+  (0.1 to 0.9), `width` and `height` (shares of the drawer, 0.3 to 1),
+  `prompt_position` (`top`, `bottom`), `sources` (which, in what order),
+  `transcript` (messages a chat's preview shows), `wrap` (long lines in a
+  file's preview).
+- **Control**: `find`, `find_select {by?, index?}`, `find_open {index?,
+  alt}`, `close_find`; `state.finder` (`source`, `query`, `total`,
+  `matches`, `selected`, the first 50 `results`: `index`, `id`, `source`,
+  `title`, `detail`), so it is driven and tested headlessly.
+- Not done: syntax colours in a change's preview (its lines are plain), and
+  ranking runs on the UI thread at each key (fine at `MAX_FILES` files).
+
 ## 4. Key bindings (complete)
 
 ### 4.1 Global (i3 and the bar)
@@ -1358,11 +1673,13 @@ bar, `toggle_todos`, `state.view` `todos`):
 | Ctrl+1 … Ctrl+8 | | Tab N in strip order (pinned first). |
 | Ctrl+9 | | Last tab. |
 | Ctrl+F | not renaming | Toggle search. |
+| Ctrl+P | not renaming | The finder (3.22). Open, Up/Down, Ctrl+P/N, Ctrl+K/J move, PageUp/PageDown, Ctrl+U/D page, Enter / Ctrl+Enter open the pick. |
 | Ctrl+C | a mouse selection exists | Copy it (else the key goes to Neovim). |
 | Ctrl+Shift+Left / Ctrl+Shift+Right | | Width +5% / −5%. With Shift, so Ctrl+Left/Right stay Neovim's word jumps. |
 | Ctrl+Up / Ctrl+Down | chat view | The messages sent in this chat back in the prompt, older / newer, as a shell's history; past the newest, the draft typed before ("ctrl+up should show latest msgs i put in text", "same for ctrl down"). Action `recall {chat?, by}`. |
 | Ctrl+B, then `%` / `"` / `x` / `z` / `h` `j` `k` `l` / `o` | chat view | Split right / split down / close the pane, or the tab with its last pane, after a y/n confirm / zoom / focus a pane / the next pane, or the tab's next chat (3.17). Ctrl+B Ctrl+B is Neovim's Ctrl+B. |
 | Ctrl+B, then `c` / `n` / `r` / Tab | chat view | New tab / new tab, asking for its title / rename the tab / back to the last tab. |
+| Ctrl+B, then `]` / `[` | chat view | The next / previous related chat: the lead and the chats it started (3.1d). |
 | Ctrl+H / Ctrl+L | one pane, several chats in the tab | The previous / next chat in it. |
 | Ctrl+H / Ctrl+J / Ctrl+K / Ctrl+L | more than one pane | Focus the pane left / below / above / right. This takes the keys from Neovim's insert-mode backspace, newline, digraph and redraw while split. |
 | Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0 | | Text size +1 / −1 / reset to 16. |
@@ -1705,7 +2022,7 @@ app, 2.4k in ui, 180 lines of Lua, and 49 tests.
 | `src/chat.rs` | The data model (`Chat`, `Message`, `Meta`, `Prompt`), `apply(Event)`, turns, approvals, questions, cut, shell, markdown export, completions, file matching. |
 | `src/clipboard.rs` | xclip TARGETS, uri-list and image paste. |
 | `src/drawer/` | The `Drawer` view, split by concern: `mod.rs` (state, render), `action` (the `Action` enum and `Drawer::run`), `query` (the `Query` enum, state and message JSON, `wait`), `api` (the API reference generated from both enums' JSON Schema), `layout` (tabs and their split trees), `panes` (drawing and moving in them), `widgets` (the sidebar: the plan and the widgets), `todo` (the todo list's editor and diff), `voice` (reading, muting, dictation, the check), `usage` (the usage page), `window`, `chats`, `session`, `prompt`, `files`, `keys`, `search`, `tab_bar`, `conversation`, `history` (the chat list: folders, projects, scheduled, history), `scheduled` (schedules and read-only chats, their card and bar), `composer`, `menus`, `footer`, `format`, `memo` (per-render caches for markdown and diff colours). |
-| `ui/src/` | Shared with the control panel. Components: button (chip, icon_button, meter, pill, segmented, thumbnail), form (card, row, sub_row, setting_row, switch, button, badge, icon, heading, Tooltip), composer, history row, list (scroll_list, scrollbar), menu (menu, context_menu, toast), message (bubbles, thought, plan, copyable, audio_chip), question card, resize handle, selectable text, slide-in, tabs, text field, tool card, theme (with glass and hairline), edge (where a drawer goes, through i3), and behind the default `markdown` feature highlight (syntect) and markdown (pulldown-cmark parser and renderer). |
+| `ui/src/` | Shared with the control panel. Components: button (chip, icon_button, meter, pill, segmented, thumbnail), form (card, row, sub_row, setting_row, switch, button, badge, icon, heading, Tooltip), composer, history row, list (scroll_list, scrollbar), menu (menu, context_menu, toast), message (bubbles, thought, plan, copyable, audio_chip), question card, resize handle, selectable text, slide-in, tabs, text field, tool card, picker and preview (7.5a), fuzzy (the matcher), theme (with glass and hairline), edge (where a drawer goes, through i3), and behind the default `markdown` feature highlight (syntect) and markdown (pulldown-cmark parser and renderer). |
 
 **One dispatch point.** Everything the user can do is an `Action`
 (`src/drawer/action.rs`), and `Drawer::run(action, cx) -> Result<Value,
@@ -1730,7 +2047,7 @@ crate's markdown renderer).
   - `id`, `title`, `named`, `messages`, `prompt.text` (the draft), `files`,
     `open`, `pinned`, `updated`, `session`, `meta`, `cwd`, `shell_context`,
     `bookmarks`, `vim` (default true), `voice`, `tab`, `widgets`, `agent`
-    (default Claude), `parked`, `unseen` (3.7a), `in_folder`, `read_only`,
+    (default Claude), `parked`, `unseen` (3.7a), `in_folder`, `parent` (3.1d), `read_only`,
     `schedule` (`Schedule{cron, text, paused, since}`, 3.1b).
   - Skipped (not persisted): `commands`, `load`, `settings`, `busy`,
     `fork_of`, `unread`, `scroll`, `model` (asked for, until the session has
@@ -1755,8 +2072,8 @@ crate's markdown renderer).
   `skills` (names loaded into new chats' prompts; default `["drawer"]`) and
   `tabs`, `tab_side`,
   `tabs_collapsed`, `prompt_height`, `notifications` (the queue), `models`,
-  `hidden_models`, `folded_folders` (folders by name, projects by path),
-  `history_open`.
+  `hidden_models`, `folded_folders` (folders by name, projects by path).
+  (`history_open` was saved while history was a section of the chat list.)
   Not saved: `zoomed`, the Ctrl+B `prefix`, `confirm_close`.
 - UI state lives on `Drawer`: selection, focused message, expanded cards,
   search, context menu, completion pick, toast, footer menu. All of it is
@@ -1822,6 +2139,10 @@ crate's markdown renderer).
       pipewire, curl, zenity;
     - `DRAWER_VOICE` (3.18), `DRAWER_DOCS` (3.19), `DRAWER_SOUNDS`.
   - The desktop item.
+- The agents' host under Rex (8.0b) is the drawer binary itself (`drawer
+  host`, run by its own store path), so it needs no package of its own;
+  `rex` comes from the user's profile (`home/dev/rex.nix`), not the wrapper,
+  and its absence only means the fallback.
 - At first the lock was a copy of control-panel's, so they shared compiled
   GPUI. The markdown crates (pulldown-cmark, syntect, two-face) forced the
   drawer to vendor and build its own deps (about 10–20 minutes for a cold
@@ -1841,6 +2162,46 @@ crate's markdown renderer).
   `nix build --no-link --impure --expr '(builtins.getFlake (toString ./.)).nixosConfigurations.laptop.pkgs.drawer'`.
   Test results are in the inner `binary` derivation's log (`nix log`, strip
   ANSI codes).
+
+### 7.5a The ui crate's picker (telescope-like finder parts)
+
+`ui/src/fuzzy.rs`, `picker.rs` and `preview.rs`: the parts of a finder in
+the look of Neovim's telescope, written for the drawer (Rosé Pine, glass),
+generic over what is picked. The drawer's finder (3.22) is built on it.
+
+- **Matching** (`ui::fuzzy`): `fuzzy_match(query, candidate)` gives a score
+  and the matched char positions, the best alignment by dynamic
+  programming (runs of characters, word starts after `/ _ - . space`,
+  camelCase humps and an early start score higher; gaps cost a little).
+  Smart case; each space-separated word must match. `substring_match` is
+  the exact alternative; `rank_with` sorts by score, then shorter, then
+  given order (an empty query keeps the order); `match_ranges` turns
+  positions into byte ranges for highlights.
+- **State** (`PickerState`, owned by the caller, works headless): items
+  (`PickerItem`: `id`, `text` matched, `display`, `icon`, `detail`,
+  `columns`), the query and text caret, the ranked results, the
+  selection; `set_query`, `set_items` (keeps the selected id), `select`,
+  `move_by` (wraps when `wrap`), `page` (by the drawn list's rows), and a
+  replaceable `Matcher`. `step_selection` and `page_selection` are the pure
+  movement rules.
+- **Drawing** (`Picker::new(&state)`, a builder with defaults): results
+  (a virtual `uniform_list`, the selected row tinted with a caret, matches
+  in Gold) with the prompt line (`> `, the text field, `12 / 340`) under
+  or over them, and the preview beside them, or on top when the window is
+  narrower than the `Flex` width; each pane a `titled_box`, its title in
+  the top border. Options: layout, preview on or off and its share,
+  prompt position, the three titles, prefix, placeholder, caret,
+  counter, empty text, `PickerStyle` (colours, match style, selection
+  caret, which row parts show, column width, row height), a `RowRenderer`
+  in place of `result_row`, and the `Previewer`. Keys are the caller's;
+  `on_click` and `on_confirm` (double click) take the result's index.
+  `floating` centres it on a glass panel.
+- **Previews** (`Preview`, given the selected item): `text`, `code` (line
+  numbers, a highlighted line scrolled to, syntax colours from
+  `highlight` with the `markdown` feature), `markdown`, `image`, `diff`
+  (the tool card's), `list` (`ListItem`s with marks), `table` (key and
+  value), `transcript` (user and agent bubbles), `stack`, `element`,
+  `empty`, each with a `title`.
 
 ### 7.6 What was painful (lessons for v2)
 
@@ -2017,6 +2378,137 @@ daily drawer until v2 has everything in section 3.
 - v1's lesson 1 (7.6) was the chase after Claude Code's features. It stays
   for Claude chats, and is smaller for Pi, whose events are its public API.
 
+### 8.0b Step one: v1 on Rex (built 2026-12-18)
+
+The first step to v2: v1's UI and `drawer ctl` API exactly as they are, but
+each chat's agent runs under the Rex server instead of as the drawer's child,
+so a reload, a crash or a rebuild's restart no longer ends a session or the
+turn running in it. This is 8.0's "`drawer host claude` in a Rex block",
+built for both agents. Code: `src/host.rs` (the host, its framing, the names),
+`src/agent.rs` (`Session::start` and `attach`), `src/drawer/session.rs`.
+
+**The PTY never carries ACP.** A Rex block is a terminal: echo, CRLF, line
+discipline, the snapshot and the spliced `rex1` APCs would all corrupt
+JSON-RPC, and `terminal.write` is unordered (8.1, 8.3). So the block runs a
+small host, `drawer host <spec>`, that owns the adapter process
+(claude-agent-acp or codex-acp) through plain pipes, as the drawer did, and
+serves its stdio on a Unix socket beside the terminal. The terminal only
+shows a readable log for people (below).
+
+- **Names, one per chat, from its id alone** (`host::label`, `host::socket`):
+  Rex session `drawer-chat-<id>`, socket
+  `$XDG_RUNTIME_DIR/drawer/hosts/chat-<id>.sock`. Nothing else is stored to
+  find a host again: the chat id is the key, as the chat list already
+  persists it. One Rex session per chat (not one block each in a shared
+  session) so `rex kill` ends exactly one, and the Mac and iPhone list them by
+  name.
+- **The spec** (`chat-<id>.json`, mode 0600, read and deleted by the host):
+  the program, its arguments, its folder and its whole environment (the
+  drawer's own, with `PATH` from its wrapper, `DRAWER_CHAT`, `CODEX_CONFIG`,
+  and no API keys). The Rex server's environment is not the drawer's, and
+  `rex --env` is saved with the terminal and "not for secrets"; a file avoids
+  both and any quoting through Rex.
+- **Started** with `rex --autostart=false new drawer-chat-<id> --shell=none
+  --cwd <folder> -- <drawer> host <spec>` (any session of that name killed
+  first), then the drawer waits up to 3 s for the socket. `--autostart=false`
+  so the drawer never starts a Rex server of its own outside systemd.
+- **Ended on purpose** (the chat closed with no turn running, deleted, handed
+  to the other agent, rewound without a cursor): dropping the `Session` runs
+  `rex kill drawer-chat-<id>`, which hangs up the terminal, and with it the
+  host and the adapter in its process group. A reload `exec`s and a crash
+  drops nothing, so both leave the hosts running, which is the point.
+- **The host ends** when its adapter does: it tells the drawer (`exited`,
+  with the last lines of stderr), removes its socket and exits. The empty Rex
+  session it leaves is killed by the drawer, then or at its next start.
+
+**The socket's protocol** (`host::Frame`), newline-delimited both ways:
+
+- Drawer → host: first a hello, `{"from": N}`, the journal number of the
+  last agent line the drawer has applied (0 for a new session); then ACP
+  JSON-RPC lines, passed to the adapter's stdin unchanged.
+- Host → drawer: `<seq> <json>` for each line the adapter wrote, numbered
+  from 1; `~ <json>` for a line sent again (below), which carries no number;
+  `! <json>` for the host's own word: first `{"attached": {"next_id",
+  "requests", "lost"}}`, last `{"exited": {"stderr"}}`.
+- **The journal**: the host keeps every adapter line, numbered, up to 32 MiB
+  (`host::JOURNAL`), oldest dropped first. On hello it replays the lines
+  after `from`; when some of those were already dropped, `lost` is true and
+  the chat says so.
+- **What the host tracks**, since it sees both directions: the drawer's
+  requests (id, method) until answered, and the agent's requests
+  (permissions, questions) until answered. `attached.next_id` is the highest
+  id used, so the new drawer's ids never collide; `attached.requests` are
+  those not answered as of `from`, so a `session/prompt` answered in the
+  replay still ends the turn, and one still running makes the chat busy.
+- **Sent again** (`~`) on attach, before the replay: the last settings (the
+  open session's `configOptions` or a `config_option_update`) and the last
+  `available_commands_update`, since the chips and `/` commands are not
+  saved; after the replay, every agent request still unanswered that came
+  at or before `from`, so a pending permission or question gets its buttons
+  back (a question already shown takes its request back rather than being
+  added twice).
+- One drawer at a time: a new connection replaces the old one.
+
+**Finding them again.** A chat saves the number of the last host line it
+applied (`Chat::host_seq`) in the same snapshot as its messages, so the two
+always agree: a host line's events and its number arrive as one
+`Event::Host`, applied in one update, so a save never falls between them. On start, every chat with a session id and a socket on disk is
+attached at once (`Drawer::reattach_hosts`), shown or not, so a running
+turn's output keeps coming, its notifications fire, and a scheduled run ends
+as it should. A chat with no session id yet (it died in its handshake) is
+started afresh. A socket that refuses the connection, or a host that does
+not answer the hello within 2 s, is dead: its Rex session is killed and the
+chat resumes its session as before (5.2). Rex sessions named
+`drawer-chat-<id>` with no such chat, or no socket, are killed at start.
+
+**Fallback.** No `rex` on PATH, Rex not running (`--autostart=false`
+fails), or no socket within 3 s: the agent is spawned directly as before,
+and the drawer logs why on stderr (`drawer: Rex: …`), once per start of a
+session. `DRAWER_NO_REX=1` forces it (tests, a second drawer).
+
+**Pending permissions and questions across a restart.** The adapter keeps
+waiting; the request comes back with the reattach (above) and is answered
+from the new drawer as before. A quest in its working stage answers it
+itself, as it would have.
+
+**What else Rex gives, and what is used.**
+- Used: **program status** (OSC 7501, Rex's docs `build/program-status`).
+  The host reports each chat's state into its terminal: `working` while a
+  prompt is out, `blocked` with `kind=permission` or `question` and the ask
+  as `msg`, `idle` after a cancel, `done` at a turn's end, `error` when the
+  adapter dies, all with `app=claude` or `codex`. Rex's session picker and
+  tab headers (Mac, iPhone) show them.
+- Used: **a readable terminal.** The host prints the conversation into its
+  terminal as it goes: the user's prompts (`›`), the agent's text, a line per
+  tool call. So the Mac and iPhone clients, and `rex capture -s
+  drawer-chat-<id>` on this machine, show what a chat is doing. Read-only:
+  the host does not read the terminal's input.
+- Later: **prompts and answers from the phone.** The host would read the
+  terminal's input and send it as a prompt or an answer; the drawer would
+  have to show a prompt it did not send (needs a host event for it).
+- Later: **notifications to the phone.** Rex plans push for program status;
+  until then the drawer's own banners stay the only ones (OSC 9/777 would
+  duplicate them on the Mac).
+- Later: **reading Rex's events in the drawer** (`program_status_changed`,
+  `desktop_notification`): the drawer gets the same facts from ACP first
+  hand, so they would only matter for sessions it did not start.
+- Not needed: **Rex's Claude resume** (OSC 7577, `rex skill setup`): it
+  restarts the `claude` TUI after a Rex restart. A Rex restart kills the
+  host and adapter; the drawer sees the socket close (the turn, if one was
+  running, ends with "Claude stopped") and resumes the session on the next
+  message, as after any adapter crash.
+- Later: **a terminal view of a session in the drawer**: needs v2's
+  libghostty view (8.0a); `rex capture` covers a look today.
+- Not used: **Tailscale** (`server.tailscale.*`): no new network access. The
+  socket is local; the readable terminal reaches a phone only through Rex's
+  own pairing, if the user turns it on.
+
+**Limits** (shortcuts): starting a host blocks the UI thread for the `rex`
+call and the socket wait (about 50 ms); a turn's token sum across prompts
+that joined it is lost at a restart; the Stop hook's "todo updated this turn"
+flag and the turn's reply tags are not saved, so a turn reattached mid-way may
+be sent back once to update its list.
+
 ### 8.0a Earlier direction: Rex + libghostty
 
 The user's words:
@@ -2169,6 +2661,12 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
 
 ### 8.4 v1 features in the v2 model
 
+**Already on Rex (8.0b)**: each chat's agent runs under the Rex server
+(`drawer host` in a `drawer-chat-<id>` session) and outlives the drawer;
+the drawer reattaches at start, replaying what it missed. v2 keeps the
+names and the reattach, and swaps the ACP host for the real TUI or Pi's
+bridge.
+
 **Kept as the drawer's own shell** (re-implement, mostly unchanged):
 - window placement, sticky floating, snap-back, push mode, presets, resize,
   slide-in;
@@ -2178,11 +2676,14 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
   size);
 - tabs (one per Rex block or session): new, close, rename, pin, reorder,
   Ctrl+Tab and Ctrl+1–9, tab marks;
-- history (Rex sessions plus Claude Code sessions), as a section of the
-  chat list, not a page;
+- history (Rex sessions plus Claude Code sessions), as a page of its own,
+  grouped by folder and project as the chat list is;
 - the chat list (3.1a): the user's folders, and projects as Codex desktop
   and T3 Code have them, which in v2 is simply each block's cwd, with `+`
   starting a session there;
+- sub-folders (3.1a): a folder stays a `/`-joined path on the session, the
+  tree, folds and counts computed from the paths as now; the breadcrumb
+  (3.13) a line over the block (folders or project, parent session, title);
 - scheduled sessions (3.1b): the same cron engine, typing the text into the
   block's terminal through bracketed paste plus Enter; read-only becomes a
   block that takes no input (a terminal that ignores keys, with the same
@@ -2190,14 +2691,29 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
   Code's `--fork-session` (inferred);
 - widget placement (3.4a): one block the user drags into order and places
   from the settings page's Layout; agents only add and fill lists;
+- shared widgets (3.4a): one list kept by the drawer, shown in every
+  session that uses it, each placing and folding it as its own; its command
+  runs once for all of them;
+- pull request widgets (3.4a, `github`): the same shared `gh:owner/repo#N`
+  list and `drawer gh-pr` command, run by the drawer as now;
+- Linear ticket widgets (3.4a, `linear`): the same shared `linear:<KEY>`
+  list, filled by one background session sent `linear.md`, refreshed only
+  from its Refresh row;
 - notifications and bar counts, now driven by Rex `desktop_notification` and
   `program_status_changed`, fed by Claude Code's terminal notifications
   (`preferredNotifChannel` set to OSC 777/9) and hooks (Notification, Stop,
   UserPromptSubmit, PreToolUse) that emit OSC 7501, or that talk to the
   drawer directly;
 - the MCP footer (it can keep polling `claude mcp list`).
+- the finder (3.22): the same sources and previews over the drawer's own
+  data; a session's transcript comes from its JSONL rather than messages,
+  and changes from Rex's file events (inferred).
 - background sessions (`new_chat {background}`, 3.1): a block and its tab
   made without taking focus, for quest workers and scripts;
+- related chats (3.1d): a block started by another's `drawer ctl` keeps its
+  `parent` (`DRAWER_CHAT` is set in every block's environment), is listed
+  under it, fills the lead's "Related chats" list, and Ctrl+B ] / [ step
+  through the group;
 - tabs holding several sessions, Ctrl+B n asking for a title, widgets and
   their hooks and popups (3.4a), the docs page (3.19), and
   dictation (3.18), which types into the terminal, ends on a pause and runs
@@ -2215,10 +2731,15 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
   session's plan and todo-like widgets, by session);
 - the drawer's own notifications: banners, sounds and the queue, fed by the
   same hooks;
+- scheduled runs that check Claude's windows first, predicted from the
+  last run, retried every 10 minutes and given up after 6 tries with a red
+  error; and each run's CPU time and peak memory, from the block's
+  processes (in v2, the Rex block's process tree rather than `DRAWER_CHAT`);
 - the todo sidebar, with "ago" per step and editing sent as a diff. In v2
   the list comes from Claude Code's TodoWrite (hooks or transcript), not
   ACP plan updates. Its status chips keep their colours (to do iris, doing
-  gold, done foam; none grey);
+  gold, done foam; none grey). Its strip (3.4b) previews each list: mark,
+  count, bar, failed, the current step in a tooltip, a click opening it;
 - **the todo list never stale**: the same `drawer hook stop` Stop hook
   (with `DRAWER_CHAT` in each block's environment), checking the list
   TodoWrite feeds and naming TodoWrite, not `drawer ctl todo`, in its
@@ -2261,7 +2782,8 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
 - **The usage page** (3.20): unchanged, since it already reads both
   agents' own records (`~/.claude/projects`, `~/.codex/sessions`) rather
   than the session; Claude's limits come from the status line instead of
-  ACP.
+  ACP. Its button `󰄨` is in the footer's usage line, beside the limits
+  (3.14), no longer in the tab bar.
 - **The model list setting** (3.7): the settings page's chip per model,
   `show_model`, `hidden_models`; in v2 it filters the drawer's own menu of
   both agents' models (the one that hands over), since `/model` inside a
@@ -2284,6 +2806,13 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
   skipped, through Claude Code's PermissionRequest hook or
   `--dangerously-skip-permissions` in workers' blocks rather than ACP
   (inferred), and the Stop hook keeps a working lead going.
+- **The Schedules page** (3.1b): the same page, `toggle_schedules` and
+  `schedules_layout {graph}`, from the same run log; `state.schedules`
+  with the 20 newest runs a chat, and the `runs` query for all. The run
+  rules carry over: the last run not skipped is the one a turn ends, a
+  run still running at load is lost, a fork takes no runs.
+- **The runs graph** (3.1b): unchanged, since it reads the run log the
+  shell keeps (`Chat::runs`), with tokens from the block's status line.
 
 **Free from Claude Code's own TUI** (delete the v1 code):
 - markdown, code highlighting, tool cards, diffs, thinking, plans,
@@ -2296,7 +2825,9 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
 - interactive `/mcp` auth, and artifacts/easel and other interactive-only
   features (inferred);
 - usage and context via Claude Code's status line;
-- image paste, and Ctrl+G to edit the prompt in the real `$EDITOR`.
+- image paste, and Ctrl+G to edit the prompt in the real `$EDITOR`;
+- the ui crate's picker (7.5a): finders over chats, files, sessions and
+  messages are drawer UI over the terminal blocks, unchanged.
 
 **Lost, or needing new work on terminal primitives**:
 - The embedded-Neovim prompt. Options: Claude Code's `/vim` mode plus Ctrl+G
@@ -2318,6 +2849,10 @@ Sources: `rex api describe`, `/llms.txt` and `/api/help` on the socket.
 - Message filters (by kind) and the image viewer: a terminal has no kinds of
   message and no thumbnails. Filters could come back over the transcript
   JSONL in a side view (inferred).
+
+- Tooltips on icon-only controls (1, `ui::Tip`): the panel's own buttons
+  keep them; a terminal has no hover, so the block view names its keys in
+  its status line instead (inferred).
 
 ### 8.5 Open questions for v2
 
@@ -2487,23 +3022,27 @@ opens the same dialog.
 
 - **Window**: `show {push?}`, `hide`, `toggle {push?}`, `new_chat_or_show`,
   `attend`, `resize {percent}` (25 to 100), `text_size {size}`, `tab_bar
-  {side?, collapsed?}`, `toggle_settings`, `toggle_usage`, `toggle_todos`, `view_image {path?}`,
+  {side?, collapsed?}`, `toggle_settings`, `toggle_usage`, `toggle_todos`, `toggle_schedules`,
+  `schedules_layout {graph}` (3.1b), `view_image {path?}`,
   `resize_prompt {height}`, `notify {chat?, text}` (3.15),
   `clear_notifications`, `reload` (answers, then
   re-executes 200 ms later, as the first `drawer` on PATH outside
   `/nix/store`, the profile's link to the newest build; it used to re-execute
   its own store path, so a reload after a rebuild kept the old build).
-- **Tabs and chats**: `new_chat {here?, folder?, background?}`, `open {chat}`, `step_tab {by}`,
-  `step_chat {by}`, `last_tab`, `move_chat {chat?, to?}`, `docs`, `close
+- **Tabs and chats**: `new_chat {here?, folder?, background?, parent?}`, `open {chat}`, `step_tab {by}`,
+  `step_chat {by}`, `step_related {by}` (3.1d), `last_tab`, `move_chat {chat?, to?}`, `docs`, `close
   {chat?, tab?}` (refused when pinned; `tab` here and in `rename`,
   `start_rename`, `pin` means the whole tab), `close_tabs {chat?, side:
   right|left|all}` (pinned tabs stay), `delete`, `start_rename`, `rename
-  {title}`, `cancel_rename`, `fork`, `pin {pinned}`, `move_tab {chat, to}`,
+  {title}`, `cancel_rename`, `fork {chat?, parent?}`, `pin {pinned}`, `move_tab {chat, to}`,
   `import {session}` (a session listed by `toggle_history`), `export
   {path?}`, `set_folder {folder?}`, `toggle_history`, `file_chat {chat?,
-  folder?, tab?}`, `new_folder {chat?, tab?}`, `folder {folder, to?,
+  folder?, tab?}`, `new_folder {chat?, tab?, parent?}`, `folder {folder, to?,
   folded?}`, `start_rename_folder {folder}`, `project {folder, folded}`
-  (3.1a).
+  (3.1a; a folder is a `/`-joined path, `file_chat` makes it, `folder`'s
+  `to` is the new path and carries the sub-folders, blank moves what is in
+  it up one level), `fold_related {chat, folded}` (3.1d). `drawer ctl` gives
+  `new_chat` and `fork` a `parent`, its `DRAWER_CHAT`, when they name none.
 - **Schedules and read-only chats**: `read_only {chat?, on}`, `schedule
   {chat?, cron, text?, paused?}`, `run_schedule {chat?}`, `start_schedule
   {chat?}` (3.1b).
@@ -2527,13 +3066,16 @@ opens the same dialog.
   message}`, `todo {items}` (the whole todo
   list: `[{content, status: pending|in_progress|completed}]`, applied as an
   ACP plan), `focus {message?}`, `scroll {by}`, `search {query?}`,
-  `search_step {by}`, `close_search`, `filter {chat?, kinds}` (kinds
+  `search_step {by}`, `close_search`, `find {source?, query?}`,
+  `find_select {by?, index?}`, `find_open {index?, alt}`, `close_find`
+  (3.22), `filter {chat?, kinds}` (kinds
   include `changes`, `hidden`, `saved` and `tag:<name>`), `change {chat?, path, before?, after?, text?}` (adds
   a change to the Changes filter),
   `toggle_footer_menu {menu:
   mcp|notes|skills}`, `close_menus`.
-- **Widgets**: `widget`, `pin_item`, `remove_widget`, `click_item`,
-  `move_widget {chat?, id, to}` (3.4a).
+- **Widgets**: `widget` (`shared`: 3.4a), `use_widget {chat?, id, used}`, `pin_item`, `remove_widget`, `click_item`,
+  `move_widget {chat?, id, to}`, `linear {chat?, ticket}` (answers the
+  background `chat` that fills it), `github {chat?, pr}` (3.4a).
 - **Voice**: `voice`, `mute {chat?, muted}`, `read_message`, `say`, `hush`, `dictate`,
   `cancel_dictation`, `check_audio`, `voice_language {language}`, `voice_name {name}`,
   `voice_hook {words, on, minutes?}` (3.18).
@@ -2556,8 +3098,9 @@ Toggles in the UI are explicit in the API (`pin {pinned}`, `expand
 - `state {chat?}`: window (visible, push, width, percent, text size,
   view), active chat, `panes` (with their places) and `zoomed`, tabs in order (title,
   the chat shown, and `chats`: each with title, pinned, busy, unread,
-  waiting), `voice` (speaking, listening, level, the last check), every chat with its folder and agent, stored sessions of both agents, `models`, `hidden_models`,
-  `talking`, `usage`,
+  waiting), `voice` (speaking, listening, level, the last check), every chat with its folder and agent, its `parent` and `children` (3.1d), `folders` (the tree: `path`, `name`, `parent`, `depth`, `folded`, `count`), the chat's `breadcrumb` (3.13), stored sessions of both agents, `models`, `hidden_models`,
+  `talking`, `usage`, `schedules` (3.1b: each chat with a schedule or
+  runs, its `runs` count and its 20 newest in `last_runs`), `schedules_graph`,
   rename/search/focus/menu/footer/completion state, MCP servers, `skills`
   (each: name, description, loaded), and the
   chat's details: busy, waiting, queued prompts (`Session::queued`, the
@@ -2573,6 +3116,9 @@ Toggles in the UI are explicit in the API (`pin {pinned}`, `expand
 - `files {pattern, chat?, limit?}`: what `@pattern` lists (`match_files` on
   the folder's list, built off the UI thread the first time; `browse` for
   `/` and `~`).
+- `runs {chat?, from?, limit?}`: the chat's scheduled runs (3.1b), oldest
+  first, from index `from`, `limit` at most (all by default), each with
+  `index`, `at`, `end`, `status`, `input`, `output`, `cost`; and `total`.
 - `wait {chat?, timeout?}`: answered when the chat needs the user
   (`permission`, `question`) or is not working (`done`), or after `timeout`
   seconds (default 600; reason `timeout`), with the messages since the

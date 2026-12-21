@@ -22,6 +22,7 @@ impl Drawer {
             };
             this.update(cx, |d, cx| {
                 d.file_lists.insert(folder, Rc::new(listed));
+                d.refresh_finder();
                 cx.notify();
             })
             .ok();

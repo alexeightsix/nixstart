@@ -4,8 +4,19 @@ use gpui::{Div, ElementId, ObjectFit, Pixels, SharedString, Stateful, StyledImag
 
 use crate::{OnClick, theme::*};
 
+/// A tooltip on hover, for every part that shows only a glyph: what it
+/// does, and its key if it has one (`.tip("History")`, `.tip("Search  Ctrl+F")`).
+pub trait Tip: StatefulInteractiveElement + Sized {
+    fn tip(self, text: impl Into<SharedString>) -> Self {
+        let text = text.into();
+        self.tooltip(move |_, cx| cx.new(|_| crate::Tooltip(text.clone())).into())
+    }
+}
+
+impl<E: StatefulInteractiveElement> Tip for E {}
+
 /// A round icon button that only shows its fill on hover. The caller adds
-/// `.on_click`.
+/// `.on_click`, and a `.tip`.
 pub fn icon_button(id: impl Into<ElementId>, glyph: &'static str) -> Stateful<Div> {
     div()
         .id(id)
@@ -130,7 +141,7 @@ pub fn file_chip(
         .child(div().truncate().child(name.into()))
         .when_some(on_remove, |chip, on_remove| {
             chip.child(
-                small_icon_button("remove", "󰅖").on_click(move |_, window, cx| on_remove(window, cx)),
+                small_icon_button("remove", "󰅖").tip("Remove").on_click(move |_, window, cx| on_remove(window, cx)),
             )
         })
 }
@@ -195,6 +206,7 @@ pub fn thumbnail(
             thumb.child(
                 div().absolute().top(px(3.)).right(px(3.)).child(
                     small_icon_button("remove", "󰅖")
+                        .tip("Remove")
                         .bg(glass())
                         .text_color(rgb(TEXT))
                         .on_click(move |_, window, cx| on_remove(window, cx)),

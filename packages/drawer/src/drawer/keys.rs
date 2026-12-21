@@ -21,6 +21,10 @@ impl Drawer {
         if key.key == "f1" {
             return self.dispatch(Action::Docs, cx);
         }
+        // The finder's own keys while it is open; the rest type its query.
+        if self.finder_keys(key.key.as_str(), m, cx) {
+            return;
+        }
         if self.view == View::Chat {
             let action = match key.key.as_str() {
                 "f2" => Some(Action::Dictate { chat: None, send: m.shift }),
@@ -53,10 +57,10 @@ impl Drawer {
                     self.confirm_close = Some(self.active);
                     None
                 }
-                (_, "c") => Some(Action::NewChat { here: false, folder: None, background: false }),
+                (_, "c") => Some(Action::NewChat { here: false, folder: None, background: false, parent: None }),
                 // The same, asking for its title (title_card).
                 (_, "n") => {
-                    self.run(Action::NewChat { here: false, folder: None, background: false }, cx).ok();
+                    self.run(Action::NewChat { here: false, folder: None, background: false, parent: None }, cx).ok();
                     Some(Action::StartRename { chat: None, tab: false })
                 }
                 (_, "r") => Some(Action::StartRename { chat: None, tab: true }),
@@ -68,6 +72,8 @@ impl Drawer {
                     Some(next.filter(|_| panes.len() > 1).map_or(Action::StepChat { by: 1 }, |chat| Action::Open { chat }))
                 }
                 (_, "z") => Some(Action::ZoomPane),
+                (_, "]") => Some(Action::StepRelated { by: 1 }),
+                (_, "[") => Some(Action::StepRelated { by: -1 }),
                 (_, "h") => Some(Action::FocusPane { to: Direction::Left }),
                 (_, "j") => Some(Action::FocusPane { to: Direction::Down }),
                 (_, "k") => Some(Action::FocusPane { to: Direction::Up }),
@@ -114,7 +120,7 @@ impl Drawer {
                 "q" => Some(Action::Hide),
                 "r" if !m.shift && self.renaming.is_none() => Some(Action::StartRename { chat: None, tab: false }),
                 // With Shift, in this tab.
-                "n" => Some(Action::NewChat { here: m.shift, folder: None, background: false }),
+                "n" => Some(Action::NewChat { here: m.shift, folder: None, background: false, parent: None }),
                 "tab" => Some(Action::StepTab { by: if m.shift { -1 } else { 1 } }),
                 n @ ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9") if !m.shift => {
                     let order = self.tab_order();
@@ -127,6 +133,7 @@ impl Drawer {
                 }
                 // Copies the text selected with the mouse; without one, it is Neovim's.
                 "c" if !m.shift && self.selected_text().is_some() => Some(Action::CopySelection),
+                "p" if !m.shift && self.renaming.is_none() => Some(Action::Find { source: None, query: None }),
                 "f" if self.renaming.is_none() => {
                     Some(if self.search.is_some() { Action::CloseSearch } else { Action::Search { query: None } })
                 }
@@ -161,7 +168,7 @@ impl Drawer {
             return self.dispatch(Action::CycleMode { chat: None }, cx);
         }
         let plain = !m.control && !m.alt && !m.platform;
-        let in_chat = self.view == View::Chat && self.renaming.is_none() && self.search.is_none() && self.todo_edit.is_none();
+        let in_chat = self.view == View::Chat && self.renaming.is_none() && self.search.is_none() && self.todo_edit.is_none() && self.finder.is_none();
         // Esc in normal mode stops Claude, as Esc does in Claude Code (the first
         // Esc leaves insert mode; without vim there is no normal mode).
         if in_chat && plain && key.key == "escape" && self.focused.is_none() {

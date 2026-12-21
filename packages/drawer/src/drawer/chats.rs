@@ -1,7 +1,7 @@
 //! The chats and their tabs: finding them, opening, closing, ordering and
 //! moving them between tabs, renaming, forking, importing and exporting.
 
-use std::{path::PathBuf, time::SystemTime};
+use std::path::PathBuf;
 
 use gpui::Context;
 
@@ -100,7 +100,17 @@ impl Drawer {
         self.step(self.tab_chats(self.active), by, cx);
     }
 
-    fn step(&mut self, order: Vec<usize>, by: isize, cx: &mut Context<Self>) {
+    /// The chats `id` started, open or not, in the order they were started.
+    pub(super) fn children(&self, id: usize) -> Vec<usize> {
+        self.chats.iter().filter(|c| c.parent == Some(id)).map(|c| c.id).collect()
+    }
+
+    /// What `step_related` goes through from `id`: its group's open chats (`related_group`).
+    pub(super) fn related_group(&self, id: usize) -> Vec<usize> {
+        related_group(&self.chats.iter().map(|c| (c.id, c.parent, c.open)).collect::<Vec<_>>(), id)
+    }
+
+    pub(super) fn step(&mut self, order: Vec<usize>, by: isize, cx: &mut Context<Self>) {
         let at = order.iter().position(|id| *id == self.active).unwrap_or(0) as isize;
         let next = order[(at + by).rem_euclid(order.len() as isize) as usize];
         self.open(next, cx);
@@ -154,6 +164,7 @@ impl Drawer {
             stored.sort_by(|a, b| b.updated.cmp(&a.updated));
             this.update(cx, |d, cx| {
                 d.stored = stored;
+                d.refresh_finder();
                 cx.notify();
             })
             .ok();
@@ -219,16 +230,7 @@ impl Drawer {
     /// A copy of a chat to go another way from, with its own copy of the
     /// session, in the same tab: the original carries on untouched. The copy's id.
     pub(super) fn fork(&mut self, id: usize, cx: &mut Context<Self>) -> Option<usize> {
-        let chat = self.chat(id)?;
-        // Chat holds UI handles and so is not Clone; its saved form copies it.
-        let mut copy = serde_json::to_value(chat).and_then(serde_json::from_value::<Chat>).ok()?;
-        copy.rename(format!("{} (fork)", copy.title));
-        copy.pinned = false;
-        // A copy to write in, of a scheduled or read-only chat too.
-        copy.schedule = None;
-        copy.read_only = false;
-        copy.fork_of = copy.session.take();
-        copy.updated = SystemTime::now();
+        let copy = self.chat(id)?.fork()?;
         let id = self.add_chat(|id| Chat { id, ..copy });
         self.open(id, cx);
         Some(id)
@@ -326,11 +328,14 @@ impl Drawer {
     /// Deletes a chat outright.
     pub(super) fn delete(&mut self, id: usize, cx: &mut Context<Self>) {
         let next = self.next_after(id);
+        // Deleted from a page (the schedules page's Delete): the next chat shows under it, the page stays.
+        let view = std::mem::replace(&mut self.view, View::Chat);
         self.chats.retain(|c| c.id != id);
         self.sessions.remove(&id);
         self.buffered.remove(&id);
         self.nvim.drop_buffer(&buffer(id));
         self.after_removing(id, next, cx);
+        self.view = view;
     }
 
     /// The chat to show when chat `id` goes: the pane next to it, else the
@@ -487,4 +492,32 @@ impl Drawer {
         }
     }
 
+}
+
+/// The group `id` is in, from each chat's (id, parent, open): the lead (its parent, if that still
+/// exists, else `id` itself), then the lead's children by id, the order they were started; only
+/// the open ones, and `id`.
+pub(super) fn related_group(chats: &[(usize, Option<usize>, bool)], id: usize) -> Vec<usize> {
+    let exists = |p: usize| chats.iter().any(|c| c.0 == p);
+    let lead = chats.iter().find(|c| c.0 == id).and_then(|c| c.1).filter(|&p| exists(p)).unwrap_or(id);
+    let mut children: Vec<usize> = chats.iter().filter(|c| c.1 == Some(lead)).map(|c| c.0).collect();
+    children.sort_unstable();
+    std::iter::once(lead).chain(children).filter(|&c| c == id || chats.iter().any(|x| x.0 == c && x.2)).collect()
+}
+
+#[cfg(test)]
+mod related_tests {
+    #[test]
+    fn a_group_is_its_lead_then_the_open_chats_it_started() {
+        // 1 leads 3, 5 (closed) and 7; 7 leads 9; 2 is alone.
+        let chats = [(1, None, true), (2, None, true), (3, Some(1), true), (5, Some(1), false), (7, Some(1), true), (9, Some(7), true)];
+        let group = |id| super::related_group(&chats, id);
+        assert_eq!(group(1), [1, 3, 7]);
+        assert_eq!(group(3), [1, 3, 7]);
+        assert_eq!(group(5), [1, 3, 5, 7]);
+        assert_eq!(group(9), [7, 9]);
+        assert_eq!(group(2), [2]);
+        // A parent deleted since: the chat leads its own group.
+        assert_eq!(super::related_group(&[(4, Some(99), true)], 4), [4]);
+    }
 }

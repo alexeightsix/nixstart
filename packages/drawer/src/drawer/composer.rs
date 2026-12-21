@@ -119,9 +119,11 @@ impl Drawer {
             .on_click(cx.listener(move |d, _, _, cx| d.dispatch(Action::Vim { chat: Some(id), on: !d.active_chat().vim }, cx)));
         // Talking: the mic, and replies read aloud, for this chat.
         let mic = ui::icon_toggle("dictate", "󰍬", self.listening())
+            .tip("Dictate  F2")
             .on_click(cx.listener(move |d, _, _, cx| d.dispatch(Action::Dictate { chat: Some(id), send: false }, cx)));
         let speaking = self.speaking();
         let voice = ui::icon_toggle("voice", if chat.voice { "󰕾" } else { "󰖁" }, chat.voice)
+            .tip("Read replies aloud  F3")
             .on_click(cx.listener(move |d, _, _, cx| d.dispatch(Action::Voice { chat: Some(id), on: !d.active_chat().voice }, cx)));
         let hush = speaking.then(|| ui::chip("hush", "Stop reading", true).on_click(cx.listener(|d, _, _, cx| d.dispatch(Action::Hush, cx))));
         Some(std::iter::once(folder).chain(chips).chain([vim, mic, voice]).chain(hush).collect())

@@ -6,7 +6,13 @@
 use gpui::{AnyElement, Context, div, prelude::*, px, rgb};
 
 use super::*;
-use crate::schedule::{self, Schedule};
+use crate::schedule::{self, RunStatus, Schedule};
+
+/// Seconds between samples of a running run's processes.
+const SAMPLE: u64 = 5;
+/// A due run held for lack of tokens is tried again this often (seconds), this many times in all.
+const RETRY: u64 = 600;
+const TRIES: u32 = 6;
 
 impl Drawer {
     /// Sets, changes or takes away chat `id`'s schedule (Action::Schedule).
@@ -53,24 +59,65 @@ impl Drawer {
         Ok(())
     }
 
-    /// Sends chat `id`'s scheduled message now; not while it still works on the last.
+    /// Whether chat `id`'s next run fits in what is left of Claude's windows,
+    /// if it takes what its last run did ("check token usage before … look
+    /// at the last run and predict"). Codex chats, and windows not known
+    /// lately, are not checked.
+    fn budget(&self, id: usize) -> Result<(), String> {
+        let Some(chat) = self.chat(id).filter(|c| c.agent == agent::Agent::Claude) else { return Ok(()) };
+        // shortcut: an hour-old reading is taken as unknown; windows only empty as time goes.
+        let Some((_, l)) = self.claude_limits.filter(|(at, _)| schedule::now().saturating_sub(*at) < 3600) else { return Ok(()) };
+        schedule::fits((l.five_hour, l.seven_day), chat.runs.iter().rev().find_map(|r| r.load.share))
+    }
+
+    /// Sends chat `id`'s scheduled message now; not while it still works on
+    /// the last, nor without the tokens it needs.
     pub(super) fn run_schedule(&mut self, id: usize, cx: &mut Context<Self>) -> Result<(), String> {
+        self.budget(id).map_err(|why| format!("not enough tokens left: {why}"))?;
+        let window = self.claude_limits.map(|(_, l)| (l.five_hour, l.seven_day));
         let chat = self.chat_mut(id).ok_or("no such chat")?;
         let schedule = chat.schedule.as_mut().ok_or("the chat has no schedule")?;
         schedule.since = schedule::now();
         let text = schedule.text.clone();
         if chat.busy {
+            chat.start_run(RunStatus::Skipped);
             return Err("it is still working on its last run".into());
         }
         self.scheduled_send = true;
         let sent = self.run(Action::Send { chat: Some(id), text: Some(text), files: Vec::new() }, cx);
         self.scheduled_send = false;
+        if let Some(chat) = self.chat_mut(id) {
+            let claude = chat.agent == agent::Agent::Claude;
+            chat.start_run(if sent.is_ok() { RunStatus::Running } else { RunStatus::Failed });
+            if let Some(run) = chat.current_run().filter(|r| r.status == RunStatus::Running) {
+                run.load.window = window.filter(|_| claude);
+                run.load.sample(&schedule::processes(id), true);
+            }
+        }
         sent.map(|_| ())
     }
 
-    /// Once a minute, from the tick: sends what is due.
+    /// Every few seconds, what the running runs' processes use.
+    fn sample_runs(&mut self, now: u64) {
+        if now < self.sampled_at + SAMPLE {
+            return;
+        }
+        self.sampled_at = now;
+        for chat in &mut self.chats {
+            let id = chat.id;
+            if let Some(run) = chat.current_run().filter(|r| r.status == RunStatus::Running) {
+                // shortcut: reads /proc on the UI thread, a few ms; move it off if runs pile up.
+                run.load.sample(&schedule::processes(id), false);
+            }
+        }
+    }
+
+    /// From the tick: samples the running runs; once a minute, sends what is
+    /// due. A run without the tokens it needs waits, tried every `RETRY`
+    /// seconds; after `TRIES` it is given up, with a red error in its chat.
     pub fn run_schedules(&mut self, cx: &mut Context<Self>) {
         let now = schedule::now();
+        self.sample_runs(now);
         if now / 60 == self.scheduled_at {
             return;
         }
@@ -83,6 +130,28 @@ impl Drawer {
         let offset = self.utc_offset;
         let due: Vec<usize> = self.chats.iter().filter(|c| c.schedule.as_ref().is_some_and(|s| s.due(now, offset))).map(|c| c.id).collect();
         for id in due {
+            if let Err(why) = self.budget(id) {
+                let (tries, last) = self.held.get(&id).copied().unwrap_or_default();
+                if tries > 0 && now < last + RETRY {
+                    continue;
+                }
+                if tries + 1 < TRIES {
+                    self.held.insert(id, (tries + 1, now));
+                    continue;
+                }
+                self.held.remove(&id);
+                if let Some(chat) = self.chat_mut(id) {
+                    if let Some(s) = chat.schedule.as_mut() {
+                        s.since = now;
+                    }
+                    chat.start_run(RunStatus::NoTokens);
+                    let text = format!("A scheduled run was stopped: not enough tokens left ({why}). Tried {TRIES} times, {} minutes apart.", RETRY / 60);
+                    chat.messages.push(Message::Error(text.into()));
+                    cx.notify();
+                }
+                continue;
+            }
+            self.held.remove(&id);
             if let Err(e) = self.run_schedule(id, cx)
                 && let Some(chat) = self.chat_mut(id)
             {
@@ -148,7 +217,7 @@ impl Drawer {
         let chat = self.active_chat();
         let id = Some(chat.id);
         let on = |action: Action| cx.listener(move |d: &mut Self, _, _, cx| d.dispatch(action.clone(), cx));
-        let fork = ui::chip("ro-fork", "󰘬 Fork to write", false).on_click(on(Action::Fork { chat: id }));
+        let fork = ui::chip("ro-fork", "󰘬 Fork to write", false).on_click(on(Action::Fork { chat: id, parent: None }));
         let (head, text, chips) = match &chat.schedule {
             Some(s) => {
                 let now = schedule::now();

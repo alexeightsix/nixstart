@@ -94,13 +94,14 @@ See the drawer skill (packages/drawer/skill/SKILL.md) for every action and query
 /// `drawer ctl`: sends one request to the running drawer and prints its
 /// answer; 0 if it was ok. It never starts a drawer.
 pub fn ctl(args: &[String]) -> i32 {
-    let (request, wait) = match ctl_request(args) {
+    let (mut request, wait) = match ctl_request(args) {
         Ok(parsed) => parsed,
         Err(e) => {
             eprintln!("drawer ctl: {e}\n{USAGE}");
             return 2;
         }
     };
+    link_parent(&mut request, std::env::var("DRAWER_CHAT").ok());
     let Ok(mut stream) = UnixStream::connect(socket()) else {
         eprintln!("drawer ctl: no drawer is running");
         return 1;
@@ -242,6 +243,15 @@ pub fn ctl_request(args: &[String]) -> Result<(Value, Option<Value>), String> {
     Ok((Value::Object(request), wait.then_some(timeout)))
 }
 
+/// A chat an agent starts (`new_chat`, `fork`) is one of its related chats: `parent` is the
+/// agent's own chat, `DRAWER_CHAT` (`chat`), unless the request names one.
+fn link_parent(request: &mut Value, chat: Option<String>) {
+    let starts = matches!(request.get("action").and_then(Value::as_str), Some("new_chat" | "fork"));
+    if let (true, Some(chat), Some(map)) = (starts, chat.and_then(|c| c.parse::<usize>().ok()), request.as_object_mut()) {
+        map.entry("parent").or_insert(chat.into());
+    }
+}
+
 /// The field a lone word fills, for the actions and queries that have one.
 fn positional(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -256,6 +266,7 @@ fn positional(name: &str) -> Option<&'static str> {
         "import" => "session",
         "export" => "path",
         "set_folder" => "folder",
+        "linear" => "ticket",
         _ => return None,
     })
 }
@@ -287,6 +298,23 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<(Value, Option<Value>), String> {
         ctl_request(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_chat_an_agent_starts_is_linked_to_the_agent_s_own() {
+        let linked = |args: &[&str], env: Option<&str>| {
+            let (mut request, _) = parse(args).unwrap();
+            link_parent(&mut request, env.map(String::from));
+            request.get("parent").cloned()
+        };
+        assert_eq!(linked(&["new_chat", "--background", "true"], Some("112")), Some(json!(112)));
+        assert_eq!(linked(&["fork", "--chat", "4"], Some("112")), Some(json!(112)));
+        assert_eq!(linked(&[r#"{"action":"new_chat"}"#], Some("7")), Some(json!(7)));
+        // Named, or no agent (a terminal), or another action: left alone.
+        assert_eq!(linked(&["new_chat", "--parent", "3"], Some("112")), Some(json!(3)));
+        assert_eq!(linked(&["new_chat"], None), None);
+        assert_eq!(linked(&["new_chat"], Some("x")), None);
+        assert_eq!(linked(&["rename", "A"], Some("112")), None);
     }
 
     #[test]

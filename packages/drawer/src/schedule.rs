@@ -23,6 +23,128 @@ pub struct Schedule {
     pub since: u64,
 }
 
+/// One time a schedule sent its message, or tried to (the schedules page).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Run {
+    /// When it was sent, and when its turn ended (Unix seconds): none while
+    /// it runs, or for one never sent or lost.
+    pub at: u64,
+    pub end: Option<u64>,
+    pub status: RunStatus,
+    /// Tokens read and written, and the cost at API prices in USD: how much
+    /// the chat's totals grew since it was sent.
+    pub input: u64,
+    pub output: u64,
+    pub cost: f64,
+    /// The chat's totals when it was sent: input, output, cost.
+    pub from: (u64, u64, f64),
+    /// What it used of the machine and of Claude's windows.
+    #[serde(default)]
+    pub load: Load,
+}
+
+/// What a run used of the machine ("stats on ram/cpu usage during") and of
+/// Claude's subscription windows (to tell whether the next one fits).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Load {
+    /// CPU time of the chat's processes during the run, in seconds.
+    pub cpu: f64,
+    /// The most resident memory they held at once, in bytes.
+    pub peak: u64,
+    /// Claude's 5-hour and weekly windows (used, 0–1) when it was sent, and how much of each it used since.
+    pub window: Option<(f64, f64)>,
+    pub share: Option<(f64, f64)>,
+    /// Each process seen: its CPU ticks when first seen, and the latest.
+    #[serde(skip)]
+    pids: std::collections::HashMap<u32, (u64, u64)>,
+}
+
+/// CPU ticks a second.
+// shortcut: Linux's USER_HZ is 100 on every common build; read sysconf(_SC_CLK_TCK) if one differs.
+const TICKS: f64 = 100.;
+
+impl Load {
+    /// Takes in a sample of the run's processes (pid, CPU ticks, resident
+    /// bytes). Those there at its `first` sample count from then; those that
+    /// start later, from 0.
+    pub fn sample(&mut self, procs: &[(u32, u64, u64)], first: bool) {
+        for &(pid, ticks, _) in procs {
+            self.pids.entry(pid).or_insert((if first { ticks } else { 0 }, ticks)).1 = ticks;
+        }
+        self.cpu = self.pids.values().map(|(from, to)| to.saturating_sub(*from)).sum::<u64>() as f64 / TICKS;
+        self.peak = self.peak.max(procs.iter().map(|p| p.2).sum());
+    }
+
+    /// "CPU 3.5s · 840 MB": what it used of the machine; none if it was never sampled.
+    pub fn text(&self) -> Option<String> {
+        let mb = self.peak as f64 / (1024. * 1024.);
+        let memory = if mb >= 1024. { format!("{:.1} GB", mb / 1024.) } else { format!("{mb:.0} MB") };
+        (self.peak > 0).then(|| format!("CPU {:.1}s · {memory}", self.cpu))
+    }
+}
+
+/// The processes of chat `chat`'s agent: all those with `DRAWER_CHAT=<chat>`
+/// in their environment (the agent and what it runs), as (pid, CPU ticks, resident bytes).
+pub fn processes(chat: usize) -> Vec<(u32, u64, u64)> {
+    let tag = format!("DRAWER_CHAT={chat}");
+    let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
+    dir.flatten()
+        .filter_map(|e| {
+            let pid: u32 = e.file_name().to_str()?.parse().ok()?;
+            let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+            env.split(|&b| b == 0).any(|v| v == tag.as_bytes()).then_some(())?;
+            // After the command's closing paren, utime and stime are the 12th and 13th fields.
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+            let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+            let ticks = fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?;
+            let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+            let kb = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?.trim().trim_end_matches("kB").trim().parse::<u64>().ok()?;
+            Some((pid, ticks, kb * 1024))
+        })
+        .collect()
+}
+
+/// Whether a run fits in what is left of Claude's 5-hour and weekly
+/// windows (`used`, 0–1), if it takes what the last one did (`last`,
+/// unknown: nothing more); why not, if it does not.
+pub fn fits(used: (f64, f64), last: Option<(f64, f64)>) -> Result<(), String> {
+    let need = last.unwrap_or_default();
+    for (name, used, need) in [("5-hour", used.0, need.0), ("weekly", used.1, need.1)] {
+        if used >= 1. || used + need > 1. {
+            return Err(format!("the {name} window is {:.0}% used and the last run took {:.0}%", used * 100., need * 100.));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunStatus {
+    Running,
+    Done,
+    /// It ended on an error, or the message could not be sent.
+    Failed,
+    /// The chat was still working on the run before.
+    Skipped,
+    /// The drawer stopped while it ran.
+    Lost,
+    /// Never sent: Claude's windows had too little left for it, at every try.
+    NoTokens,
+}
+
+/// How many runs a chat keeps, the oldest dropped first: a month of hourly ones.
+pub const RUNS: usize = 750;
+
+/// A chat's runs as saved: one still running when the drawer stopped never
+/// ends now, so it was lost.
+pub fn restored<'de, D: serde::Deserializer<'de>>(saved: D) -> Result<Vec<Run>, D::Error> {
+    let mut runs = Vec::<Run>::deserialize(saved)?;
+    for run in runs.iter_mut().filter(|r| r.status == RunStatus::Running) {
+        run.status = RunStatus::Lost;
+    }
+    Ok(runs)
+}
+
 /// Ready-made times, for the card that sets a schedule: label, cron.
 pub const PRESETS: [(&str, &str); 5] = [
     ("Every hour", "0 * * * *"),
@@ -188,13 +310,19 @@ impl Schedule {
     }
 }
 
-/// A time to come as "today 9:00", "tomorrow 9:00" or "Mon 9:00".
+/// A time as "today 9:00", "tomorrow 9:00", "yesterday 9:00", "Mon 9:00"
+/// within a week, or "Dec 3 9:00" before that.
 pub fn when(at: u64, now: u64, offset: i64) -> String {
     let t = local(at, offset);
     let day = (at as i64 + offset).div_euclid(86400) - (now as i64 + offset).div_euclid(86400);
     let day = match day {
         0 => "today".to_string(),
         1 => "tomorrow".to_string(),
+        -1 => "yesterday".to_string(),
+        d if d < -6 => {
+            let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][t.month as usize - 1];
+            format!("{month} {}", t.day)
+        }
         _ => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][t.weekday as usize].to_string(),
     };
     format!("{day} {}:{:02}", t.hour, t.minute)
@@ -251,5 +379,30 @@ mod tests {
         assert_eq!(when(nine + 86400, nine, toronto), "tomorrow 9:00");
         // Friday 9:00 is next, then Monday.
         assert_eq!(when(s.next(nine + 86400, toronto).unwrap(), nine + 86400, toronto), "Mon 9:00");
+        // Past runs, on the schedules page.
+        assert_eq!(when(nine - 86400, nine, toronto), "yesterday 9:00");
+        assert_eq!(when(nine - 14 * 86400, nine, toronto), "Dec 3 9:00");
+    }
+
+    #[test]
+    fn a_run_fits_if_the_last_one_would() {
+        assert!(fits((0.5, 0.2), Some((0.3, 0.05))).is_ok());
+        assert_eq!(fits((0.8, 0.2), Some((0.3, 0.05))).unwrap_err(), "the 5-hour window is 80% used and the last run took 30%");
+        assert!(fits((0.5, 0.98), Some((0.1, 0.05))).unwrap_err().starts_with("the weekly window"));
+        // Nothing known of the last run: only a full window stops it.
+        assert!(fits((0.99, 0.5), None).is_ok());
+        assert!(fits((1.0, 0.5), None).is_err());
+    }
+
+    #[test]
+    fn a_runs_load_counts_from_its_start() {
+        let mut load = Load::default();
+        load.sample(&[(1, 500, 100)], true);
+        // The agent worked 2 s, and a tool it started 1.5 s before it ended.
+        load.sample(&[(1, 700, 300), (2, 150, 200)], false);
+        load.sample(&[(1, 700, 100)], false);
+        assert_eq!((load.cpu, load.peak), (3.5, 500));
+        assert_eq!(Load { cpu: 12.34, peak: 3 << 29, ..Load::default() }.text().as_deref(), Some("CPU 12.3s · 1.5 GB"));
+        assert_eq!(Load::default().text(), None);
     }
 }

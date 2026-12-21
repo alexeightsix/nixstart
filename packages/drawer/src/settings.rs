@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::drawer::{BannerPosition, TabSide};
+use crate::drawer::{BannerPosition, FinderSettings, TabSide};
 
 /// Every setting is optional: one left out keeps the saved value.
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -57,6 +57,9 @@ pub struct Settings {
     /// Spoken commands: words that, said at the end of a dictation, run a hook
     /// instead of being typed.
     pub voice_hooks: Option<Vec<VoiceHook>>,
+    /// The finder (Ctrl+P): its layout, preview, sizes, prompt position, and
+    /// which sources it lists, in what order.
+    pub finder: Option<FinderSettings>,
 }
 
 /// A language of the voice.
@@ -141,5 +144,10 @@ mod tests {
         assert_eq!(s.tab_side, Some(crate::drawer::TabSide::Left));
         assert_eq!(s.transparent, Some(false));
         assert!(super::parse(r#"{"widht": 40}"#).is_err());
+        let s = super::parse(r#"{"finder": {"layout": "vertical", "preview": false, "prompt_position": "top", "sources": ["files", "chats"]}}"#).unwrap();
+        let finder = s.finder.unwrap();
+        assert_eq!(finder.sources, Some(vec![crate::drawer::Source::Files, crate::drawer::Source::Chats]));
+        assert_eq!(finder.preview, Some(false));
+        assert!(super::parse(r#"{"finder": {"sources": ["chat"]}}"#).is_err());
     }
 }

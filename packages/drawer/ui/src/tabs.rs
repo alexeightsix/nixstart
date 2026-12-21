@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, App, Context, ElementId, MouseButton, SharedString, Window, div, prelude::*, px, rgb,
 };
 
-use crate::{OnClick, OnPoint, button::small_icon_button};
+use crate::{OnClick, OnPoint, Tip, button::small_icon_button};
 use crate::theme::*;
 
 /// A tab being dragged: the caller's key for it, whether it is a whole tab
@@ -180,6 +180,7 @@ impl RenderOnce for Tab {
             if self.pinned { ("󰐃", self.on_pin.clone()) } else { ("󰅖", self.on_close) };
         let end = on_end.map(|handler| {
             small_icon_button("end", glyph)
+                .tip(if self.pinned { "Unpin" } else { "Close  Ctrl+W" })
                 .when(self.pinned, |b| b.text_color(rgb(IRIS)))
                 // The tab under it would otherwise take the click as a select.
                 .on_click(move |_, window, cx| {
@@ -202,6 +203,7 @@ impl RenderOnce for Tab {
         });
         let sound = self.sound.map(|(muted, on_toggle)| {
             small_icon_button("sound", if muted { "󰖁" } else { "󰕾" })
+                .tip(if muted { "Unmute" } else { "Mute" })
                 .text_color(rgb(if muted { MUTED } else { IRIS }))
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();

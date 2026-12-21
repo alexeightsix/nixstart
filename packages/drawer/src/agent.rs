@@ -12,9 +12,10 @@ use std::{
     collections::{HashMap, HashSet},
     io::{self, BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
+        atomic::{AtomicU32, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     thread,
@@ -42,16 +43,29 @@ impl Agent {
         }
     }
 
+    /// Its adapter's program.
+    fn program(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude-agent-acp",
+            Agent::Codex => "codex-acp",
+        }
+    }
+
     /// Its adapter's process. With an API key set the agent bills the key per
     /// token instead of using the subscription login, so none is passed on.
     fn command(self) -> Command {
-        let mut command = Command::new(match self {
-            Agent::Claude => "claude-agent-acp",
-            Agent::Codex => "codex-acp",
-        });
-        command.env_remove("ANTHROPIC_API_KEY").env_remove("OPENAI_API_KEY").env_remove("CODEX_API_KEY");
+        let mut command = Command::new(self.program());
+        for key in API_KEYS {
+            command.env_remove(key);
+        }
         command
     }
+}
+
+/// Keys that would bill the agent per token instead of the subscription.
+const API_KEYS: [&str; 3] = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY"];
+
+impl Agent {
 }
 
 /// Codex's Stop hook, the one Claude Code gets from home/dev/claude-plugins.nix.
@@ -134,6 +148,10 @@ pub enum Event {
     Error(String),
     /// The process ended; its stderr, if any.
     Exited { stderr: Option<String> },
+    /// The events of its host's line `seq` (host.rs), together, so the
+    /// chat never saves some of them without the number: what a drawer back
+    /// from a restart asks to go on from.
+    Host { seq: u64, events: Vec<Event> },
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -273,14 +291,24 @@ pub struct Limits {
 
 pub struct Session {
     agent: Agent,
-    child: Child,
+    process: Process,
     out: Arc<Mutex<Writer>>,
 }
+
+/// Where the adapter runs: the drawer's child, or under Rex (host.rs), with
+/// a number of its own in place of a process id.
+enum Process {
+    Child(Child),
+    Host { chat: usize, id: u32 },
+}
+
+/// Numbers for hosted sessions, above any process id.
+static HOSTED: AtomicU32 = AtomicU32::new(1 << 30);
 
 /// Writes to the agent. Session calls made before the session exists wait
 /// in `queued` until it does.
 struct Writer {
-    stdin: ChildStdin,
+    stdin: Box<dyn Write + Send>,
     next_id: u64,
     session: Option<String>,
     queued: Vec<(String, Value, bool)>,
@@ -345,54 +373,114 @@ impl Writer {
 impl Session {
     /// Its process's id, which tells its events from those of the session before it.
     pub fn process(&self) -> u32 {
-        self.child.id()
+        match &self.process {
+            Process::Child(child) => child.id(),
+            Process::Host { id, .. } => *id,
+        }
     }
 
+    /// Starts the agent: under Rex when it is there (host.rs), so it
+    /// outlives the drawer, else as the drawer's own child, saying why.
     pub fn start(opts: &Options) -> io::Result<(Session, Receiver<Event>)> {
-        let mut command = opts.agent.command();
+        let mut env = Vec::new();
         if opts.agent == Agent::Codex {
             let hook = json!({ "type": "command", "command": STOP_HOOK, "timeout": 10 });
-            command.env("CODEX_CONFIG", json!({ "hooks": { "Stop": [{ "hooks": [hook] }] } }).to_string());
+            env.push(("CODEX_CONFIG".to_string(), json!({ "hooks": { "Stop": [{ "hooks": [hook] }] } }).to_string()));
         }
         if let Some(chat) = opts.chat {
-            command.env("DRAWER_CHAT", chat.to_string());
+            env.push(("DRAWER_CHAT".into(), chat.to_string()));
+            let spec = crate::host::Spec {
+                chat,
+                app: opts.agent.name().to_lowercase(),
+                program: opts.agent.program().into(),
+                cwd: opts.cwd.clone(),
+                env: std::env::vars().filter(|(k, _)| !API_KEYS.contains(&k.as_str())).chain(env.clone()).collect(),
+            };
+            match crate::host::launch(&spec) {
+                Ok(stream) => {
+                    let id = HOSTED.fetch_add(1, Ordering::Relaxed);
+                    let stdin = Box::new(stream.get_ref().try_clone()?);
+                    return Self::run(opts, Process::Host { chat, id }, stdin, stream, None, None);
+                }
+                Err(e) => eprintln!("drawer: Rex: {e}; running {} as the drawer's own process", opts.agent.name()),
+            }
         }
-        let mut child = command
+        let mut child = opts
+            .agent
+            .command()
+            .envs(env)
             .current_dir(&opts.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let stdout = child.stdout.take().expect("piped");
+        let stdout = BufReader::new(child.stdout.take().expect("piped"));
         let mut stderr = child.stderr.take().expect("piped");
-        let out = Arc::new(Mutex::new(Writer {
-            stdin: child.stdin.take().expect("piped"),
-            next_id: 0,
-            session: None,
-            queued: Vec::new(),
-            prompts: HashSet::new(),
-            steers: HashMap::new(),
-            turn: Default::default(),
-        }));
-        let (tx, rx) = mpsc::channel();
-
+        let stdin = Box::new(child.stdin.take().expect("piped"));
         // Drained on its own thread, so a chatty stderr cannot stall the agent.
         let stderr = thread::spawn(move || {
             let mut text = String::new();
             stderr.read_to_string(&mut text).ok();
             text
         });
-        let init = out.lock().unwrap().request("initialize", json!({ "protocolVersion": 1, "clientCapabilities": capabilities(opts.agent) }))?;
+        Self::run(opts, Process::Child(child), stdin, stdout, Some(stderr), None)
+    }
+
+    /// Goes on with the session chat `opts.chat`'s host runs (host.rs), as a
+    /// drawer back from a restart, from its line `from`: what came after,
+    /// and what still waits on the user, arrive as events. None when the chat
+    /// has no host.
+    pub fn attach(opts: &Options, from: u64) -> io::Result<Option<(Session, Receiver<Event>)>> {
+        let Some(chat) = opts.chat else { return Ok(None) };
+        let Some((stream, attached)) = crate::host::connect(chat, from)? else { return Ok(None) };
+        let id = HOSTED.fetch_add(1, Ordering::Relaxed);
+        let stdin = Box::new(stream.get_ref().try_clone()?);
+        Self::run(opts, Process::Host { chat, id }, stdin, stream, None, Some(attached)).map(Some)
+    }
+
+    /// Talks to the adapter over `stdin` and `lines`: from its start, or
+    /// from where the host's drawer left it (`attached`).
+    fn run(
+        opts: &Options,
+        process: Process,
+        stdin: Box<dyn Write + Send>,
+        lines: impl BufRead + Send + 'static,
+        stderr: Option<thread::JoinHandle<String>>,
+        attached: Option<crate::host::Attached>,
+    ) -> io::Result<(Session, Receiver<Event>)> {
+        let hosted = matches!(process, Process::Host { .. });
+        let back = attached.is_some();
+        let attached = attached.unwrap_or_default();
+        let pending = |method: &'static str| attached.requests.iter().filter(move |(_, m)| m == method).filter_map(|(id, _)| id.as_u64());
+        let out = Arc::new(Mutex::new(Writer {
+            stdin,
+            next_id: attached.next_id,
+            session: opts.resume.clone().filter(|_| back),
+            queued: Vec::new(),
+            prompts: pending("session/prompt").collect(),
+            steers: pending("_session/steering").map(|id| (id, Value::Null)).collect(),
+            turn: Default::default(),
+        }));
+        let (tx, rx) = mpsc::channel();
+        if attached.lost {
+            tx.send(Event::Error(format!("Some of what {} said while the drawer was closed is lost.", opts.agent.name()))).ok();
+        }
+        // Back to a running session: it was opened long ago, and no request has id 0.
+        let init = if back {
+            0
+        } else {
+            out.lock().unwrap().request("initialize", json!({ "protocolVersion": 1, "clientCapabilities": capabilities(opts.agent) }))?
+        };
         let reader = Reader {
             agent: opts.agent,
-            model: opts.model.clone(),
+            model: opts.model.clone().filter(|_| !back),
             asked: None,
             signing_in: None,
             hooks: None,
             out: out.clone(),
             tx: tx.clone(),
             cwd: opts.cwd.clone(),
-            resume: opts.resume.clone(),
+            resume: opts.resume.clone().filter(|_| !back),
             fork: opts.fork,
             load: opts.load,
             instructions: opts.instructions.clone(),
@@ -400,13 +488,14 @@ impl Session {
             opening: None,
         };
         thread::spawn(move || {
-            reader.run(stdout);
-            let stderr = stderr.join().unwrap_or_default().trim().to_string();
+            let said = reader.run(lines, hosted);
+            let stderr = stderr.map_or(said, |stderr| Some(stderr.join().unwrap_or_default()));
+            let stderr = stderr.unwrap_or_default().trim().to_string();
             // The adapter logs its progress to stderr; only a failure's last words matter.
             let stderr = (!stderr.is_empty()).then(|| stderr.lines().rev().take(5).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
             tx.send(Event::Exited { stderr }).ok();
         });
-        Ok((Session { agent: opts.agent, child, out }, rx))
+        Ok((Session { agent: opts.agent, process, out }, rx))
     }
 
     /// Sends a message. Images go inline; other files go as links for Claude
@@ -548,9 +637,16 @@ pub fn list_sessions(agent: Agent) -> io::Result<Vec<StoredSession>> {
 }
 
 impl Drop for Session {
+    /// Ends the agent: the session was closed or replaced on purpose. A
+    /// reload or a crash drops nothing, so a hosted agent lives on.
     fn drop(&mut self) {
-        self.child.kill().ok();
-        self.child.wait().ok();
+        match &mut self.process {
+            Process::Child(child) => {
+                child.kill().ok();
+                child.wait().ok();
+            }
+            Process::Host { chat, .. } => crate::host::kill(*chat),
+        }
     }
 }
 
@@ -577,17 +673,34 @@ struct Reader {
 }
 
 impl Reader {
-    fn run(mut self, stdout: impl Read) {
-        for line in BufReader::new(stdout).lines() {
+    /// Handles the adapter's lines until it ends; from a host (`hosted`),
+    /// framed (host.rs), and then the stderr it passed on, if any.
+    fn run(mut self, lines: impl BufRead, hosted: bool) -> Option<String> {
+        for line in lines.lines() {
             let Ok(line) = line else { break };
-            let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+            let (json, seq) = match crate::host::Frame::parse(&line).filter(|_| hosted) {
+                None if hosted => continue,
+                None => (line.as_str(), None),
+                Some(crate::host::Frame::Line(seq, json)) => (json, Some(seq)),
+                Some(crate::host::Frame::Again(json)) => (json, None),
+                Some(crate::host::Frame::Host(said)) => match said["exited"]["stderr"].as_str() {
+                    Some(stderr) => return Some(stderr.to_string()),
+                    None => continue,
+                },
+            };
+            let Ok(message) = serde_json::from_str::<Value>(json) else { continue };
             let events = self.handle(message).unwrap_or_else(|e| vec![Event::Error(e.to_string())]);
+            let events = match seq {
+                Some(seq) => vec![Event::Host { seq, events }],
+                None => events,
+            };
             for event in events {
                 if self.tx.send(event).is_err() {
-                    return;
+                    return None;
                 }
             }
         }
+        None
     }
 
     fn open(&mut self, resume: Option<String>) -> io::Result<()> {
@@ -706,7 +819,8 @@ impl Reader {
         let mut out = self.out.lock().unwrap();
         if let Some(prompt) = out.steers.remove(&id) {
             // The turn ended before it could join: it is a prompt of its own.
-            if message["error"].is_null() && matches!(message["result"]["outcome"].as_str(), Some("promptRequired" | "failed")) {
+            // (Not one sent before a restart: its text is not known here.)
+            if message["error"].is_null() && !prompt.is_null() && matches!(message["result"]["outcome"].as_str(), Some("promptRequired" | "failed")) {
                 out.session_call("session/prompt", json!({ "prompt": prompt }), false)?;
                 return Ok(vec![]);
             }
@@ -933,7 +1047,7 @@ fn image_type(path: &Path) -> Option<&'static str> {
     })
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -1013,6 +1127,33 @@ mod tests {
         assert_eq!(request, json!(0));
         assert_eq!(tool.input.as_deref(), Some("sudo -A ls"));
         assert_eq!(choices.iter().map(|c| c.kind.as_str()).collect::<Vec<_>>(), ["allow_once", "reject_once"]);
+    }
+
+    #[test]
+    fn a_drawer_back_goes_on_from_its_hosts_lines() {
+        let attached = crate::host::Attached { next_id: 3, requests: vec![(json!(3), "session/prompt".into())], lost: true };
+        let lines = [
+            r#"~ {"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[]}}"#,
+            r#"5 {"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"world"}}}}"#,
+            "not a frame",
+            r#"6 {"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#,
+            r#"! {"exited":{"stderr":"bye"}}"#,
+        ]
+        .join("\n");
+        let opts = Options { resume: Some("s".into()), chat: Some(1), ..Default::default() };
+        let host = Process::Host { chat: 1, id: 7 };
+        let (session, events) = Session::run(&opts, host, Box::new(io::sink()), io::Cursor::new(lines), None, Some(attached)).unwrap();
+        let events: Vec<Event> = events.iter().collect();
+        let done = Event::TurnDone { stop_reason: "end_turn".into(), input: 0, output: 0 };
+        assert_eq!(events, [
+            Event::Error("Some of what Claude said while the drawer was closed is lost.".into()),
+            Event::Settings(vec![]),
+            Event::Host { seq: 5, events: vec![Event::TextDelta("world".into())] },
+            Event::Host { seq: 6, events: vec![done] },
+            Event::Exited { stderr: Some("bye".into()) },
+        ]);
+        // Its Drop would `rex kill` chat 1's host, a real one outside the build.
+        std::mem::forget(session);
     }
 
     #[test]

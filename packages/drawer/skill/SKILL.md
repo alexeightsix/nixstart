@@ -23,7 +23,8 @@ Codex (OpenAI's models), in tabs that hold one or several. Everything the user c
   only when the user asked for it. Neither switch a chat to another agent
   (`agent`) unasked.
 - Do not `delete`, `close`, `reload`, `hide` or `stop` unless asked: a
-  reload loses any running turn, and the user may be mid-chat.
+  reload interrupts the drawer (and, when Rex is not running, loses any
+  running turn), and the user may be mid-chat.
 - Prefer passing `chat` explicitly. Without it an action goes to the chat
   on screen, which the user can change at any moment.
 - Paths (`path`, `folder`, `files`, `before`, `after`) must be absolute.
@@ -56,6 +57,11 @@ it says so and exits 1; it never starts one.
   `open` chat, `import` session, `export` path, `set_folder` folder.
 - `--wait` after an action that answers with a `chat` (such as `send`)
   follows it with a `wait` on that chat and prints the wait's answer.
+- A chat you start (`new_chat`, `fork`) is linked to yours by itself:
+  `drawer ctl` sends your chat (`DRAWER_CHAT`) as its `parent`. The user
+  then sees it listed under your chat and in its "Related chats" list,
+  and steps through them with Ctrl+B ] and [. Give `--parent` only to link
+  it elsewhere; `state` shows each chat's `parent` and `children`.
 
 ```sh
 drawer ctl state

@@ -25,6 +25,8 @@ struct Variant {
     fields: Vec<String>,
     description: String,
     group: Option<String>,
+    /// The fields it must be given.
+    required: Vec<String>,
 }
 
 /// The requests of one kind, `tag` being "query" or "action".
@@ -53,7 +55,8 @@ fn variants(schema: &Value, tag: &str) -> Vec<Variant> {
                 })
                 .unwrap_or_default();
             let description = v["description"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
-            Variant { name, fields, description, group: v["x-group"].as_str().map(String::from) }
+            let required = required.iter().filter(|f| **f != tag).map(|f| f.to_string()).collect();
+            Variant { name, fields, description, group: v["x-group"].as_str().map(String::from), required }
         })
         .collect()
 }
@@ -71,6 +74,12 @@ fn choices(prop: &Value, defs: &Value) -> Vec<String> {
 fn row(v: &Variant) -> String {
     // A bar in a cell would end it.
     format!("| `{}` | {} | {} |\n", v.name, v.fields.join(", "), v.description.replace('|', "\\|"))
+}
+
+/// Every action: its name, what it does, and the fields it must be given
+/// (the finder's command palette).
+pub fn actions() -> Vec<(String, String, Vec<String>)> {
+    variants(&schema()["actions"], "action").into_iter().map(|v| (v.name, v.description, v.required)).collect()
 }
 
 /// Markdown tables of every query and action, for agents.

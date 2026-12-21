@@ -9,6 +9,7 @@ mod button;
 mod composer;
 pub mod edge;
 mod form;
+pub mod fuzzy;
 #[cfg(feature = "markdown")]
 pub mod highlight;
 mod history;
@@ -17,6 +18,8 @@ mod list;
 pub mod markdown;
 mod menu;
 mod message;
+mod picker;
+mod preview;
 mod question;
 mod resize_handle;
 mod selectable;
@@ -26,7 +29,7 @@ mod text_field;
 pub mod theme;
 mod tool;
 
-pub use button::{chip, chip_glyph, file_chip, icon_button, icon_chip, icon_toggle, menu_chip, meter, pill, segmented, thumbnail};
+pub use button::{Tip, chip, chip_glyph, file_chip, icon_button, icon_chip, icon_toggle, menu_chip, meter, pill, segmented, thumbnail};
 pub use composer::Composer;
 pub use history::HistoryRow;
 pub use list::{ScrollState, empty_state, scroll_list, scrollbar};
@@ -35,6 +38,8 @@ pub use form::{Tooltip, badge, button, card, heading, icon, row, setting_row, su
 pub use markdown::markdown;
 pub use menu::{MenuItem, context_menu, menu, toast};
 pub use message::{ItemStatus, ListItem, OnPoint, agent_text, audio_chip, copyable, error_text, list_header, list_items, thinking, thought, user_bubble};
+pub use picker::{Picker, PickerItem, PickerLayout, PickerState, PickerStyle, Previewer, PromptPosition, Row, RowRenderer, floating, page_selection, prompt_line, result_row, step_selection, titled_box};
+pub use preview::{DiffLine, Preview, Speaker};
 pub use question::{QuestionCard, QuestionField};
 pub use resize_handle::{ResizeHandle, Resizing};
 pub use selectable::{OnIndex, OnLink, SelectableText};

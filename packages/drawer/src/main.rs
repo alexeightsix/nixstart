@@ -9,6 +9,7 @@
 //!                    never hides, never starts a chat
 //!   drawer --attend  show the chat waiting on you, else one with an unread answer
 //!   drawer ctl …     drive the running drawer: any action or query (instance.rs)
+//!   drawer host …    run a chat's agent in a Rex terminal (host.rs; the drawer starts it)
 //!
 //! The first start keeps running; hiding it (those keys, Ctrl+Q, i3's kill)
 //! keeps its chats. i3 floats it on every workspace (home/desktop/wm/i3.nix);
@@ -22,6 +23,8 @@ mod answers;
 mod chat;
 mod clipboard;
 mod drawer;
+mod github;
+mod host;
 mod i3;
 mod instance;
 mod nvim;
@@ -52,6 +55,14 @@ fn main() {
     // Claude Code's hooks for drawer chats: `drawer hook stop`.
     if args.first().is_some_and(|a| a == "hook") {
         std::process::exit(instance::hook(&args[1..]));
+    }
+    // A chat's agent under Rex, outliving the drawer: `drawer host <spec>` (host.rs).
+    if args.first().is_some_and(|a| a == "host") {
+        std::process::exit(host::main(&args[1..]));
+    }
+    // A GitHub pull request's rows, the `github` widget's command (github.rs).
+    if args.first().is_some_and(|a| a == "gh-pr") {
+        std::process::exit(github::main(&args[1..]));
     }
     // The control API's reference, generated from the code: markdown, or the JSON Schema.
     if args.first().is_some_and(|a| a == "api") {

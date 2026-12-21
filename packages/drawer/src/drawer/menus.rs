@@ -189,7 +189,7 @@ impl Drawer {
                 vec![work, check, unhook(chat.id, widget::PLAN, entry), vec![pin, item("󰈉", ROSE, "Hide", "", hide)]]
             }
             MenuFor::Item(owner, place, at) => {
-                let w = self.chat(owner)?.widgets.get(place)?;
+                let w = self.shown(self.chat(owner)?.widgets.get(place)?);
                 let entry = w.items.get(at)?;
                 let mut does = Vec::new();
                 if let Some(click) = &entry.click {
@@ -205,7 +205,8 @@ impl Drawer {
                 vec![does, vec![item("󰉾", FOAM, "Ask about it…", "", draft(about))], vec![pin(owner, &w.id, Some(w), &entry.content), item("󰈉", ROSE, "Hide", "", hide)]]
             }
             MenuFor::Widget(owner, place) => {
-                let w = self.chat(owner)?.widgets.get(place)?;
+                let own = self.chat(owner)?.widgets.get(place)?;
+                let w = self.shown(own);
                 let set = |set: &dyn Fn(&mut action::WidgetSet)| Action::widget(owner, &w.id, set);
                 let hook = |event: &str, hook: &str| set(&|s| s.hooks = Some([(event.to_string(), hook.to_string())].into()));
                 let mut live = vec![match w.hooks.get("add").map(String::as_str) {
@@ -220,7 +221,7 @@ impl Drawer {
                     live.push(item("󰑐", FOAM, "Refresh now", "", set(&|s| s.command = Some(command.clone()))));
                     live.push(item("󰓛", GOLD, &format!("Stop running: {}", short(command)), "", set(&|s| s.command = Some(String::new()))));
                 }
-                let fold = if w.collapsed { item("󰅀", IRIS, "Unfold", "", set(&|s| s.collapsed = Some(false))) } else { item("󰅂", IRIS, "Fold", "", set(&|s| s.collapsed = Some(true))) };
+                let fold = if own.collapsed { item("󰅀", IRIS, "Unfold", "", set(&|s| s.collapsed = Some(false))) } else { item("󰅂", IRIS, "Fold", "", set(&|s| s.collapsed = Some(true))) };
                 let mut place = vec![fold];
                 for (glyph, label, by) in [("󰁝", "Move up", -1), ("󰁅", "Move down", 1)] {
                     if let Some(to) = self.list_beside(owner, &w.id, by) {
@@ -238,7 +239,7 @@ impl Drawer {
                 let own = vec![
                     item("󰏫", IRIS, "Rename", "Ctrl+R", Action::StartRename { chat: chat_id, tab: false }),
                     if chat.pinned { item("󰐄", IRIS, "Unpin", "", pin) } else { item("󰐃", IRIS, "Pin", "", pin) },
-                    item("󰘬", IRIS, "Fork", "", Action::Fork { chat: chat_id }),
+                    item("󰘬", IRIS, "Fork", "", Action::Fork { chat: chat_id, parent: None }),
                 ];
                 let mut place = Vec::new();
                 if id != self.active {
@@ -306,7 +307,10 @@ impl Drawer {
                 let folders = self.folders().into_iter().filter(|f| chat.in_folder.as_ref() != Some(f));
                 // shortcut: the first dozen folders; drag reaches the rest.
                 groups.push(folders.take(12).map(|f| item("󰉋", GOLD, &f, "", file(Some(f.clone())))).collect());
-                let mut new = vec![item("󰉗", GOLD, "New folder…", "", Action::NewFolder { chat: Some(id), tab })];
+                let mut new = vec![item("󰉗", GOLD, "New folder…", "", Action::NewFolder { chat: Some(id), tab, parent: None })];
+                if let Some(parent) = &chat.in_folder {
+                    new.push(item("󰉗", GOLD, "New sub-folder…", "", Action::NewFolder { chat: Some(id), tab, parent: Some(parent.clone()) }));
+                }
                 if chat.in_folder.is_some() {
                     new.push(item("󰉒", GOLD, "Out of the folder", "", file(None)));
                 }
@@ -321,8 +325,10 @@ impl Drawer {
                     vec![
                         item("󰏫", IRIS, "Rename", "", Action::StartRenameFolder { folder: folder.clone() }),
                         if folded { item("󰅀", IRIS, "Open", "", fold) } else { item("󰅂", IRIS, "Fold", "", fold) },
+                        // A folder lives while a chat is in it: the chat on screen starts this one.
+                        item("󰉗", GOLD, "New sub-folder, for the chat on screen", "", Action::NewFolder { chat: None, tab: false, parent: Some(folder.clone()) }),
                     ],
-                    vec![item("󰅖", LOVE, "Remove the folder (its chats stay)", "", Action::Folder { folder, to: Some(String::new()), folded: None })],
+                    vec![item("󰅖", LOVE, "Remove the folder (what is in it goes up a level)", "", Action::Folder { folder, to: Some(String::new()), folded: None })],
                 ]
             }
             MenuFor::MoveTo(id) => {

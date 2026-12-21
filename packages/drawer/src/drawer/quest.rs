@@ -35,12 +35,14 @@ impl Drawer {
         self.run(Action::Send { chat: Some(id), text: Some(brief), files: Vec::new() }, cx)
     }
 
-    /// Chat `id` is in a quest that is working: its own, or its folder's.
+    /// Chat `id` is in a quest that is working: its own, or that of its
+    /// folder or a folder above it (workers may sit in sub-folders).
     fn quest_working(&self, id: usize) -> bool {
         let Some(chat) = self.chat(id) else { return false };
-        let folder = chat.in_folder.as_deref();
-        chat.quest == Some(Stage::Working)
-            || folder.is_some() && self.chats.iter().any(|c| c.in_folder.as_deref() == folder && c.quest == Some(Stage::Working))
+        let leads = |folder: &str| {
+            self.chats.iter().any(|c| c.quest == Some(Stage::Working) && c.in_folder.as_deref().is_some_and(|q| super::folders::within(folder, q)))
+        };
+        chat.quest == Some(Stage::Working) || chat.in_folder.as_deref().is_some_and(leads)
     }
 
     /// In a working quest no one is asked: chat `id`'s permission request is

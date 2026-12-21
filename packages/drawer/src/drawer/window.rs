@@ -113,7 +113,6 @@ impl Drawer {
             "claude_limits": self.claude_limits,
             "hidden_models": self.hidden_models,
             "folded_folders": self.folded_folders,
-            "history_open": self.history_open,
             "tabs": self.tabs,
             "todo_left": self.todo_left,
             "todo_collapsed": self.todo_collapsed,
@@ -125,7 +124,9 @@ impl Drawer {
             "tabs_collapsed": self.tabs_collapsed,
             "diff_split": self.diff_split,
             "todos_board": self.todos_board,
+            "schedules_graph": self.schedules_graph,
             "notifications": self.notifications,
+            "shared_widgets": self.shared_widgets,
             "hooks_off": self.voice.off,
             "voice": self.voice.name,
         })
@@ -139,8 +140,9 @@ impl Drawer {
     }
 
     /// Starts the drawer afresh, as a new build or after a hang: saves, then
-    /// becomes a new drawer in the same process. Its Neovim and Claude
-    /// processes lose their pipes and exit; chats resume their sessions.
+    /// becomes a new drawer in the same process. Its Neovim loses its pipes
+    /// and exits; agents under Rex run on and are reattached (host.rs), the
+    /// others exit and their chats resume their sessions.
     pub(super) fn reload(&mut self) {
         use std::os::unix::process::CommandExt;
         self.save();

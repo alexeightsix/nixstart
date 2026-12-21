@@ -296,9 +296,22 @@ impl Drawer {
             self.voice.off.remove(words);
         } else {
             self.voice.off.insert(words.into(), minutes.map(|m| now.saturating_add(m.saturating_mul(60))));
+            self.redraw_at_hook_ends(cx);
         }
         cx.notify();
         Ok(())
+    }
+
+    /// Redraws when each timed off ends, so the settings show the hook on again.
+    pub(super) fn redraw_at_hook_ends(&self, cx: &mut Context<Self>) {
+        let now = now();
+        for &until in self.voice.off.values().flatten().filter(|&&t| t > now) {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_secs(until - now)).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            })
+            .detach();
+        }
     }
 
     /// Reads aloud and hears commands in `language` from now on.

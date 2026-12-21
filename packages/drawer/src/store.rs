@@ -42,9 +42,6 @@ pub struct Saved {
     /// Folders folded in the chat list.
     #[serde(default)]
     pub folded_folders: Vec<String>,
-    /// The chat list shows the history.
-    #[serde(default)]
-    pub history_open: bool,
     /// The tabs in order, each with its split.
     #[serde(default)]
     pub tabs: Vec<crate::drawer::Tab>,
@@ -76,10 +73,15 @@ pub struct Saved {
     #[serde(default)]
     pub todos_board: bool,
     #[serde(default)]
+    pub schedules_graph: bool,
+    #[serde(default)]
     pub notifications: Vec<crate::drawer::Notification>,
     /// The spoken commands turned off, by their words: until when (Unix seconds), or no end.
     #[serde(default)]
     pub hooks_off: std::collections::BTreeMap<String, Option<u64>>,
+    /// The widgets several chats show, each once (`Drawer::shared_widgets`).
+    #[serde(default)]
+    pub shared_widgets: Vec<crate::widget::Widget>,
     /// The voice replies are read in (`alba` when none).
     #[serde(default)]
     pub voice: Option<String>,

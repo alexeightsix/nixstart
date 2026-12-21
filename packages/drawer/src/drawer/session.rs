@@ -13,6 +13,9 @@ impl Drawer {
         }
         let Some(chat) = self.chat_mut(id) else { return };
         let fork = chat.fork_of.take();
+        // Its agent may still run under Rex from before a restart (host.rs).
+        let back = chat.session.clone().filter(|_| fork.is_none() && !chat.load);
+        let from = chat.host_seq;
         // Claude Code keeps a session only once it has a message: an empty one is started afresh.
         let resume = if chat.messages.is_empty() && !chat.load { None } else { chat.session.clone() };
         let mut options = agent::Options {
@@ -29,8 +32,35 @@ impl Drawer {
         }
         options.instructions = instructions(id, &self.skills);
         options.chat = Some(id);
-        match agent::Session::start(&options) {
+        let mut attached = None;
+        if let Some(session) = back {
+            let resume = options.resume.replace(session);
+            match agent::Session::attach(&options, from) {
+                Ok(found) => attached = found,
+                Err(e) => {
+                    eprintln!("drawer: cannot go back to chat {id}'s {agent} under Rex: {e}; starting it again");
+                    crate::host::kill(id);
+                }
+            }
+            options.resume = resume;
+        }
+        let back = attached.is_some();
+        let started = attached.map_or_else(
+            || {
+                // A new host numbers its lines from 1.
+                if let Some(chat) = self.chat_mut(id) {
+                    chat.host_seq = 0;
+                }
+                agent::Session::start(&options)
+            },
+            Ok,
+        );
+        match started {
             Ok((session, events)) => {
+                // A turn that ran on while the drawer was away.
+                if back && session.queued() > 0 && let Some(chat) = self.chat_mut(id) {
+                    chat.busy = true;
+                }
                 let tx = self.agent_events.clone();
                 let process = session.process();
                 std::thread::spawn(move || {
@@ -44,6 +74,19 @@ impl Drawer {
             }
             Err(e) => self.fail(id, format!("Cannot start {agent}: {e}")),
         }
+    }
+
+    /// After a restart: goes back to every chat's agent still running under
+    /// Rex (host.rs), shown or not, so a turn's output keeps coming; ends the
+    /// hosts of chats that are gone.
+    pub(super) fn reattach_hosts(&mut self) {
+        let ids: Vec<usize> =
+            self.chats.iter().filter(|c| c.session.is_some() && crate::host::socket(c.id).exists()).map(|c| c.id).collect();
+        for id in ids {
+            self.ensure_session(id);
+        }
+        let keep: Vec<usize> = self.sessions.keys().copied().collect();
+        crate::host::sweep(&keep);
     }
 
     /// Hands the chat to another agent, or only changes its model if that one
@@ -153,6 +196,16 @@ impl Drawer {
         if self.sessions.get(&id).is_none_or(|s| s.process() != process) {
             return;
         }
+        // A host's line (host.rs): its events, then where to go on from after a restart.
+        if let agent::Event::Host { seq, events } = event {
+            for event in events {
+                self.on_agent(id, process, event, cx);
+            }
+            if let Some(chat) = self.chat_mut(id) {
+                chat.host_seq = seq;
+            }
+            return;
+        }
         if matches!(event, agent::Event::Exited { .. }) {
             self.sessions.remove(&id);
         }
@@ -181,6 +234,13 @@ impl Drawer {
             _ => None,
         };
         chat.apply(event);
+        // A scheduled run's share of Claude's windows: how far they moved since it was sent.
+        if let Some(l) = limits
+            && let Some(run) = chat.current_run().filter(|r| r.status == crate::schedule::RunStatus::Running)
+            && let Some(w) = run.load.window
+        {
+            run.load.share = Some(((l.five_hour - w.0).max(0.), (l.seven_day - w.1).max(0.)));
+        }
         if let Some(limits) = limits {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
             self.claude_limits = Some((now, limits));

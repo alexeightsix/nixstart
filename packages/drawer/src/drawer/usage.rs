@@ -212,8 +212,8 @@ fn chart(usage: &Usage) -> Div {
         )
 }
 
-/// The next of 1, 2 or 5 times a power of ten: the axis' end.
-fn nice(n: u64) -> u64 {
+/// The next of 1, 2 or 5 times a power of ten: the axis' end (the schedules chart's too).
+pub(super) fn nice(n: u64) -> u64 {
     let mut unit = 1;
     loop {
         if let Some(end) = [1, 2, 5].into_iter().map(|k| k * unit).find(|end| *end >= n) {
@@ -241,11 +241,11 @@ fn until(at: u64) -> String {
     }
 }
 
-fn section(title: &'static str, body: Div) -> Div {
+pub(super) fn section(title: &'static str, body: Div) -> Div {
     div().flex().flex_col().gap_2().child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(title)).child(body)
 }
 
-fn note(text: impl Into<SharedString>) -> Div {
+pub(super) fn note(text: impl Into<SharedString>) -> Div {
     div().pt_1().text_xs().text_color(rgb(MUTED)).child(text.into())
 }
 
@@ -282,9 +282,10 @@ fn bar(fraction: f32, color: u32) -> Div {
         .child(div().h_full().w(gpui::relative(fraction.clamp(0., 1.))).rounded_full().bg(rgb(color)))
 }
 
-/// A table's row: a name, then four columns lined up at the right.
-fn row(cells: [String; 5]) -> Div {
-    let [name, rest @ ..] = cells;
+/// A table's row: a name, then the other columns lined up at the right.
+pub(super) fn row<const N: usize, E: IntoElement>(cells: [E; N]) -> Div {
+    let mut cells = cells.into_iter();
+    let name = cells.next().expect("a row has a name");
     div()
         .flex()
         .items_center()
@@ -294,11 +295,11 @@ fn row(cells: [String; 5]) -> Div {
         .rounded_md()
         .text_sm()
         .child(div().flex_1().min_w_0().truncate().child(name))
-        .children(rest.map(|cell| div().w(gpui::rems(5.)).flex_none().text_right().text_color(rgb(SUBTLE)).child(cell)))
+        .children(cells.map(|cell| div().w(gpui::rems(5.)).flex_none().text_right().text_color(rgb(SUBTLE)).child(cell)))
 }
 
-fn head(names: [&str; 5]) -> Div {
-    row(names.map(String::from)).text_xs().border_b_1().border_color(white(0x12)).text_color(rgb(MUTED))
+pub(super) fn head<const N: usize>(names: [&'static str; N]) -> Div {
+    row(names).text_xs().border_b_1().border_color(white(0x12)).text_color(rgb(MUTED))
 }
 
 #[cfg(test)]

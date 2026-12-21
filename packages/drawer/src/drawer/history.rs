@@ -1,7 +1,8 @@
-//! The chat list in the side tab bar ("organize my chats in folders"; "chat
-//! history should be in left sidebar not its own pane"): the open tabs, the
-//! folders with their chats open or not, the scheduled chats, then the
-//! history, closed chats and the agents' sessions from a terminal.
+//! The chat list in the side tab bar ("organize my chats in folders"): the
+//! open tabs by folder and project, and the scheduled chats; and the history
+//! page ("it should just be its own page", "grouped by project … not flat"):
+//! the closed chats by the same folders and projects, and the agents'
+//! sessions from a terminal.
 
 use std::collections::HashSet;
 
@@ -13,17 +14,9 @@ use super::*;
 const HISTORY_ROWS: usize = 150;
 
 impl Drawer {
-    /// The folders there are, by name: those some chat is in.
-    pub(super) fn folders(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.chats.iter().filter_map(|c| c.in_folder.clone()).collect();
-        names.sort_by_key(|n| n.to_lowercase());
-        names.dedup();
-        names
-    }
-
-    /// Puts chat `id` (with `tab`, every chat of its tab) in `folder`, or out of any.
+    /// Puts chat `id` (with `tab`, every chat of its tab) in folder path `folder`, or out of any.
     pub(super) fn file_chat(&mut self, id: usize, folder: Option<String>, tab: bool, cx: &mut Context<Self>) {
-        let folder = folder.map(|f| f.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|f| !f.is_empty());
+        let folder = folder.map(|f| folders::normalize(&f)).filter(|f| !f.is_empty());
         for id in if tab { self.tab_chats(id) } else { vec![id] } {
             if let Some(chat) = self.chat_mut(id) {
                 chat.in_folder = folder.clone();
@@ -32,19 +25,29 @@ impl Drawer {
         cx.notify();
     }
 
-    /// Renames, empties (`to` blank) or folds a folder.
+    /// Moves folder path `folder` to path `to`, its sub-folders and their
+    /// folds with it (blank removes it: what was in it goes up one level), or folds it.
     pub(super) fn edit_folder(&mut self, folder: &str, to: Option<String>, folded: Option<bool>, cx: &mut Context<Self>) -> Result<(), String> {
         if !self.folders().iter().any(|f| f == folder) {
             return Err(format!("no folder {folder:?}; there are {:?}", self.folders()));
         }
         let mut name = folder.to_string();
         if let Some(to) = to {
-            let to = to.split_whitespace().collect::<Vec<_>>().join(" ");
-            for chat in self.chats.iter_mut().filter(|c| c.in_folder.as_deref() == Some(folder)) {
-                chat.in_folder = Some(to.clone()).filter(|t| !t.is_empty());
+            let to = folders::normalize(&to);
+            if to != folder && folders::within(&to, folder) {
+                return Err(format!("folder {folder:?} cannot go inside itself, at {to:?}"));
             }
-            self.folded_folders.retain(|f| f != folder);
-            name = to;
+            for chat in &mut self.chats {
+                if let Some(path) = chat.in_folder.take() {
+                    chat.in_folder = folders::moved(&path, folder, &to);
+                }
+            }
+            // A removed folder's fold goes with it. Project paths start with "/": never under a folder.
+            let kept = self.folded_folders.iter().filter(|f| !(to.is_empty() && *f == folder));
+            self.folded_folders = kept.filter_map(|f| folders::moved(f, folder, &to)).collect();
+            self.folded_folders.sort();
+            self.folded_folders.dedup();
+            name = folders::moved(folder, folder, &to).unwrap_or_default();
         }
         match folded {
             Some(true) if !name.is_empty() && !self.folded_folders.contains(&name) => self.folded_folders.push(name),
@@ -60,14 +63,10 @@ impl Drawer {
         if !self.folders().contains(&folder) {
             return Err(format!("no folder {folder:?}"));
         }
-        // The list it is in shows.
-        if self.tab_side.vertical() {
-            self.tabs_collapsed = false;
-        } else {
-            self.history_open = true;
-        }
-        self.folded_folders.retain(|f| *f != folder);
-        self.open_field(Field::Folder(folder.clone()), folder, cx);
+        // The list it is in shows, and it in the list. Only its own name is edited.
+        self.reveal_folder(&folder, cx);
+        let name = folders::name(&folder).to_string();
+        self.open_field(Field::Folder(folder), name, cx);
         Ok(())
     }
 
@@ -81,42 +80,83 @@ impl Drawer {
         cx.notify();
     }
 
+    /// Shows or leaves the history page.
     pub(super) fn toggle_history(&mut self, cx: &mut Context<Self>) {
-        self.history_open = !self.history_open;
-        if self.history_open {
+        self.view = if self.view == View::History { View::Chat } else { View::History };
+        if self.view == View::History {
             self.load_stored(cx);
-            self.tabs_collapsed = false;
-            self.view = View::Chat;
         }
         cx.notify();
     }
 
+    /// The history page: the closed chats grouped as the chat list groups
+    /// the open ones (folders, then projects), and the terminal's sessions.
+    pub(super) fn history_page(&self, cx: &Context<Self>) -> AnyElement {
+        let closed = self.chats.iter().filter(|c| !c.open).count();
+        let head = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().text_lg().text_color(rgb(TEXT)).child("History"))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(count(closed, "closed chat")));
+        let scroll = self.list_scroll("history");
+        let list = div()
+            .id("history")
+            .size_full()
+            .px_5()
+            .py_4()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(div().pb_3().child(head))
+            .children(self.chat_list(false, true, cx));
+        let bar = ui::scrollbar("bar-history", &scroll, Self::on(cx, |_, cx| cx.notify()));
+        div().relative().flex_1().min_h_0().child(list).children(bar).into_any_element()
+    }
+
     /// The rows of the chat list: the folders; then the projects, the open
     /// tabs (with `tabs`) by the folder they work in, and their closed
-    /// chats while the history is shown; the scheduled chats; the history.
-    pub(super) fn chat_list(&self, tabs: bool, cx: &Context<Self>) -> Vec<AnyElement> {
+    /// chats (with `history`); the scheduled chats; with `history`, the
+    /// terminal's sessions.
+    pub(super) fn chat_list(&self, tabs: bool, history: bool, cx: &Context<Self>) -> Vec<AnyElement> {
         let order = self.tab_order();
+        // A chat an agent started goes under that one (`section_rows`), not in its own place.
+        let listed = |c: &Chat| if c.open { tabs } else { history };
+        let nested = |c: &Chat| nested(c, c.parent.and_then(|p| self.chat(p)), &listed, self.tab_chats(c.id).first() == Some(&c.id));
         // A tab goes where its first chat does.
-        let first = |tab: usize| self.tab_chats(tab).first().and_then(|&c| self.chat(c));
+        let first = |tab: usize| self.tab_chats(tab).first().and_then(|&c| self.chat(c)).filter(|c| !nested(c));
         let tab_row = |id: usize| self.tab_entry(id, true, true, cx).map(|t| t.style(ui::TabStyle::Row).into_any_element());
         let mut rows: Vec<AnyElement> = Vec::new();
-        let mut closed: Vec<&Chat> = self.chats.iter().filter(|c| !c.open).collect();
+        let mut closed: Vec<&Chat> = self.chats.iter().filter(|c| !c.open && !nested(c)).collect();
         closed.sort_by_key(|c| (!c.pinned, std::cmp::Reverse(c.updated)));
+        // The folder tree: each folder under its parent, its own chats before its sub-folders.
         for (i, folder) in self.folders().into_iter().enumerate() {
+            if self.folded_folders.iter().any(|f| *f != folder && folders::within(&folder, f)) {
+                continue; // in a folded one
+            }
             let inside = |c: &Chat| c.in_folder.as_deref() == Some(folder.as_str());
+            let under = |c: &Chat| c.in_folder.as_deref().is_some_and(|f| folders::within(f, &folder));
             let open: Vec<usize> = order.iter().copied().filter(|&t| tabs && first(t).is_some_and(inside)).collect();
-            let shut: Vec<&Chat> = closed.iter().copied().filter(|c| inside(c)).collect();
+            // Closed ones only with the history, as projects have them.
+            let shut: Vec<&Chat> = closed.iter().copied().filter(|c| history && inside(c)).collect();
+            let count = order.iter().filter(|&&t| tabs && first(t).is_some_and(under)).count() + closed.iter().filter(|c| history && under(c)).count();
+            if count == 0 && !history {
+                continue;
+            }
             let folded = self.folded_folders.contains(&folder);
-            rows.push(self.folder_row(i, &folder, open.len() + shut.len(), folded, cx));
+            let indent = px(12. * folders::depth(&folder) as f32);
+            rows.push(div().pl(indent).child(self.folder_row(i, &folder, count, folded, cx)).into_any_element());
             if !folded {
-                let children = open.into_iter().filter_map(tab_row).chain(shut.into_iter().map(|c| self.closed_row(c, cx)));
-                rows.push(div().pl_3().flex().flex_col().gap_0p5().children(children).into_any_element());
+                let children = self.section_rows(open, shut, &nested, cx);
+                rows.push(div().pl(indent + px(12.)).flex().flex_col().gap_0p5().children(children).into_any_element());
             }
         }
         // Projects, as Codex and T3 Code group threads: by working folder, in tab order.
         let loose = |c: &Chat| c.in_folder.is_none() && c.schedule.is_none();
         let open: Vec<usize> = order.iter().copied().filter(|&t| tabs && first(t).is_some_and(loose)).collect();
-        let shut: Vec<&Chat> = if self.history_open { closed.iter().copied().filter(|c| loose(c)).take(HISTORY_ROWS).collect() } else { Vec::new() };
+        let shut: Vec<&Chat> = if history { closed.iter().copied().filter(|c| loose(c)).take(HISTORY_ROWS).collect() } else { Vec::new() };
         let mut projects: Vec<PathBuf> = Vec::new();
         for path in open.iter().filter_map(|&t| first(t)).chain(shut.iter().copied()).map(|c| self.folder(c)) {
             if !projects.contains(&path) {
@@ -130,7 +170,7 @@ impl Drawer {
             let folded = self.folded_folders.contains(&path.display().to_string());
             rows.push(self.project_row(i, path, open.len() + shut.len(), folded, cx));
             if !folded {
-                let children = open.into_iter().filter_map(tab_row).chain(shut.into_iter().map(|c| self.closed_row(c, cx)));
+                let children = self.section_rows(open, shut, &nested, cx);
                 rows.push(div().pl_3().flex().flex_col().gap_0p5().children(children).into_any_element());
             }
         }
@@ -145,9 +185,7 @@ impl Drawer {
             rows.push(section("Scheduled", None).into_any_element());
             rows.extend(scheduled);
         }
-        let toggle = cx.listener(|d, _, _, cx| d.dispatch(Action::ToggleHistory, cx));
-        rows.push(section("History", Some(self.history_open)).cursor_pointer().on_click(toggle).into_any_element());
-        if !self.history_open {
+        if !history {
             return rows;
         }
         if shut.is_empty() {
@@ -179,14 +217,58 @@ impl Drawer {
         rows
     }
 
+    /// A section's rows: each open tab (by the chat it shows) and closed chat, each followed by
+    /// the chats it started that sit under it (`nested`), behind a line that folds them.
+    fn section_rows(&self, open: Vec<usize>, shut: Vec<&Chat>, nested: &impl Fn(&Chat) -> bool, cx: &Context<Self>) -> Vec<AnyElement> {
+        let mut rows = Vec::new();
+        let leads = open.into_iter().map(|t| (t, self.tab_chats(t))).chain(shut.into_iter().map(|c| (c.id, vec![c.id])));
+        for (id, chats) in leads {
+            let Some(row) = self.chat(id).filter(|c| !c.open).map(|c| self.closed_row(c, cx)).or_else(|| self.tab_entry(id, true, true, cx).map(|t| t.style(ui::TabStyle::Row).into_any_element())) else {
+                continue;
+            };
+            rows.push(row);
+            let kids: Vec<&Chat> = self.chats.iter().filter(|c| c.parent.is_some_and(|p| chats.contains(&p)) && !chats.contains(&c.id) && nested(c)).collect();
+            if kids.is_empty() {
+                continue;
+            }
+            // shortcut: kept with the folders' fold marks, as `#<id>`; a folder named so would share it.
+            let key = format!("#{id}");
+            let folded = self.folded_folders.contains(&key);
+            let fold = Self::act(cx, Action::FoldRelated { chat: id, folded: !folded });
+            rows.push(
+                div()
+                    .id(("related", id))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .pl_4()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(rgb(TEXT)))
+                    .child(div().font_family(MONO).child(if folded { "󰅂" } else { "󰅀" }))
+                    .child(count(kids.len(), "related chat"))
+                    .on_click(move |_, window, cx| fold(window, cx))
+                    .into_any_element(),
+            );
+            if !folded {
+                let (open, shut): (Vec<&Chat>, Vec<&Chat>) = kids.into_iter().partition(|c| c.open);
+                let children = self.section_rows(open.into_iter().map(|c| c.id).collect(), shut, nested, cx);
+                rows.push(div().pl_3().flex().flex_col().gap_0p5().children(children).into_any_element());
+            }
+        }
+        rows
+    }
+
     /// A folder's row: fold it with a click, drop tabs on it to put them in.
     fn folder_row(&self, at: usize, folder: &str, count: usize, folded: bool, cx: &Context<Self>) -> AnyElement {
         let name = match (&self.field, &self.renaming) {
             (Some(Field::Folder(editing)), Some((_, prompt))) if editing == folder => text_field(prompt).into_any_element(),
-            _ => folder.to_string().into_any_element(),
+            _ => folders::name(folder).to_string().into_any_element(),
         };
         let this = cx.weak_entity();
         let (fold, drop_into, menu) = (folder.to_string(), folder.to_string(), this.clone());
+        let (nest_into, nest) = (folder.to_string(), this.clone());
         div()
             .id(("folder", at))
             .flex()
@@ -220,14 +302,21 @@ impl Drawer {
                 let action = Action::FileChat { chat: Some(dragged.key), folder: Some(drop_into.clone()), tab: dragged.whole };
                 this.update(cx, |d, cx| d.dispatch(action, cx)).ok();
             })
+            // A folder dragged onto another goes in it, its sub-folders with it.
+            .on_drag(folders::DraggedFolder(folder.to_string()), |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+            .drag_over::<folders::DraggedFolder>(|s, _, _, _| s.bg(iris(0x33)))
+            .on_drop(move |dragged: &folders::DraggedFolder, _, cx| {
+                let to = format!("{nest_into}/{}", folders::name(&dragged.0));
+                let action = Action::Folder { folder: dragged.0.clone(), to: Some(to), folded: None };
+                nest.update(cx, |d, cx| d.dispatch(action, cx)).ok();
+            })
             .into_any_element()
     }
 
     /// A project's row: its folder's name, the full path on hover; a click
     /// folds it, + starts a chat working there.
     fn project_row(&self, at: usize, path: &std::path::Path, count: usize, folded: bool, cx: &Context<Self>) -> AnyElement {
-        let home = std::env::var_os("HOME").is_some_and(|h| *path == *h);
-        let name = if home { "Home".to_string() } else { path.file_name().map_or_else(|| tilde(path), |n| n.to_string_lossy().into_owned()) };
+        let name = folders::project_name(path);
         let (fold, new) = (path.to_path_buf(), path.to_path_buf());
         div()
             .id(("project", at))
@@ -248,12 +337,13 @@ impl Drawer {
             .child(div().flex_none().font_family(MONO).text_color(rgb(MUTED)).child(count.to_string()))
             .child(
                 ui::icon_button(("project-new", at), "󰐕")
+                    .tip("New chat here")
                     .size(px(22.))
                     .invisible()
                     .group_hover("project", |s| s.visible())
                     .on_click(cx.listener(move |d, _, _, cx| {
                         cx.stop_propagation();
-                        d.dispatch(Action::NewChat { here: false, folder: Some(new.clone()), background: false }, cx);
+                        d.dispatch(Action::NewChat { here: false, folder: Some(new.clone()), background: false, parent: None }, cx);
                     })),
             )
             .on_hover({
@@ -265,6 +355,12 @@ impl Drawer {
             .drag_over::<ui::DraggedTab>(|s, _, _, _| s.bg(iris(0x33)))
             .on_drop(cx.listener(|d, dragged: &ui::DraggedTab, _, cx| {
                 d.dispatch(Action::FileChat { chat: Some(dragged.key), folder: None, tab: dragged.whole }, cx);
+            }))
+            // A sub-folder dropped here goes to the top level.
+            .drag_over::<folders::DraggedFolder>(|s, _, _, _| s.bg(iris(0x33)))
+            .on_drop(cx.listener(|d, dragged: &folders::DraggedFolder, _, cx| {
+                let to = folders::name(&dragged.0).to_string();
+                d.dispatch(Action::Folder { folder: dragged.0.clone(), to: Some(to), folded: None }, cx);
             }))
             .into_any_element()
     }
@@ -317,6 +413,15 @@ impl Drawer {
     }
 }
 
+/// Whether `chat` is listed under `parent`, the chat that started it, rather than in its own place
+/// in the chat list: both are listed (`listed`: open, or closed with the history shown) in the
+/// same chat-list folder (the user's filing wins over the link), the parent the older; an open
+/// chat only as the first of its tab (`heads_tab`), a tab being one row. Its project (working
+/// folder) does not matter: a worker sits under its lead wherever it works.
+pub(super) fn nested(chat: &Chat, parent: Option<&Chat>, listed: &impl Fn(&Chat) -> bool, heads_tab: bool) -> bool {
+    parent.is_some_and(|p| p.id < chat.id && p.in_folder == chat.in_folder && listed(p) && listed(chat)) && (heads_tab || !chat.open)
+}
+
 /// A scheduled chat's mark: a clock, or paused.
 pub(super) fn schedule_mark(chat: &Chat) -> Option<(&'static str, u32)> {
     chat.schedule.as_ref().map(|s| if s.paused { ("󰏤", MUTED) } else { ("󰥔", IRIS) })
@@ -336,4 +441,29 @@ fn section(title: &'static str, open: Option<bool>) -> gpui::Stateful<gpui::Div>
         .text_color(rgb(MUTED))
         .children(open.map(|open| div().font_family(MONO).child(if open { "󰅀" } else { "󰅂" })))
         .child(title)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chat_sits_under_its_parent_in_the_same_folder_only() {
+        let chat = |id, parent, open, folder: Option<&str>| Chat { parent, open, in_folder: folder.map(String::from), ..Chat::new(id) };
+        let lead = chat(1, None, true, None);
+        let all = |_: &Chat| true;
+        // A worker, open or closed, goes under its lead.
+        assert!(nested(&chat(2, Some(1), true, None), Some(&lead), &all, true));
+        assert!(nested(&chat(2, Some(1), false, None), Some(&lead), &all, false));
+        // Not without a parent, nor one deleted, nor filed elsewhere by the user.
+        assert!(!nested(&lead, None, &all, true));
+        assert!(!nested(&chat(2, Some(9), true, None), None, &all, true));
+        assert!(!nested(&chat(2, Some(1), true, Some("Mine")), Some(&lead), &all, true));
+        // Not while its lead is not listed (closed, the history shut), nor the second chat of a tab.
+        let open_only = |c: &Chat| c.open;
+        assert!(!nested(&chat(3, Some(2), true, None), Some(&chat(2, None, false, None)), &open_only, true));
+        assert!(!nested(&chat(2, Some(1), true, None), Some(&lead), &all, false));
+        // A parent is older: no loops.
+        assert!(!nested(&chat(1, Some(2), true, None), Some(&chat(2, None, true, None)), &all, true));
+    }
 }

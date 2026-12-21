@@ -24,7 +24,7 @@ use gpui::{
 // Rosé Pine, like the rest of the desktop, and the drawer's components:
 // both apps draw with the shared ui crate (packages/drawer/ui).
 use ui::theme::*;
-use ui::{Tooltip, badge, button, card, heading, icon, row, sub_row, switch};
+use ui::{Tip, Tooltip, badge, button, card, heading, icon, row, sub_row, switch};
 
 const SCRIPT: &str = include_str!("../panel.zsh");
 
@@ -1118,7 +1118,6 @@ fn set_fullscreen(on: bool) {
         .status();
 }
 
-/// A tooltip: one line of text, for the collapsed sidebar's icons.
 /// The wallpapers to pick from: (filename, thumbnail), from the thumbnails the
 /// package builds (PANEL_WALLPAPER_THUMBS), in wallpaper-N order.
 fn wallpapers() -> Vec<(String, PathBuf)> {
@@ -2027,6 +2026,7 @@ impl Render for Panel {
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(OVERLAY)))
                                     .child(icon(CLOSE, 13., SUBTLE))
+                                    .tip("Dismiss")
                                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                         this.message = "".into();
                                         this.failed = false;

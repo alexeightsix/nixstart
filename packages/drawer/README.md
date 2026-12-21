@@ -6,6 +6,7 @@ Claude Code in a panel at the right edge of the screen, one key away.
 
 - **Claude or OpenAI's models**, and you can switch in the middle of a chat: the next one is told what was said.
 - **Many chats at once**, in tabs and tmux-style splits, each with its own Claude, folder and model.
+- **Chats that lead other chats.** When Claude starts chats to share out the work, they are listed under it, with their state beside it, and <kbd>Ctrl</kbd> <kbd>B</kbd> <kbd>]</kbd> steps through them.
 - **A real Neovim prompt**, or a plain text box if you prefer. Paste images, mention files with `@`, run shell commands with `!`.
 - **Live lists beside the chat.** Claude keeps its plan there, and whatever else you ask for: pull requests, CI, failing tests, servers.
 - **Code review in the chat.** See every change Claude made, and click a line to ask about it.

@@ -10,11 +10,15 @@ mod chats;
 mod composer;
 mod conversation;
 mod files;
+mod finder;
+pub use finder::{FinderSettings, Source};
+mod folders;
 mod footer;
 mod format;
 mod history;
 mod keys;
 mod layout;
+mod linear;
 mod memo;
 mod notice;
 mod prefs;
@@ -24,6 +28,8 @@ mod prompt;
 mod query;
 mod quest;
 mod scheduled;
+mod schedules;
+mod schedules_chart;
 mod search;
 mod session;
 mod tab_bar;
@@ -48,7 +54,7 @@ use gpui::{
     App, Context, DragMoveEvent, FocusHandle, KeyDownEvent, ScrollHandle, SharedString, Subscription, Task, WeakEntity,
     Window, div, prelude::*, px, rgb,
 };
-use ui::{markdown, theme::*};
+use ui::{Tip, markdown, theme::*};
 
 use crate::{
     agent,
@@ -107,6 +113,8 @@ const RENAME: &str = "rename";
 const SEARCH: &str = "search";
 /// The buffer the todo list is edited in.
 const TODO: &str = "todo";
+/// The finder's query (Ctrl+P).
+const FIND: &str = "find";
 /// How tall the prompt is; longer text scrolls inside it.
 const PROMPT_HEIGHT: f32 = 6.;
 
@@ -213,6 +221,10 @@ enum View {
     Usage,
     /// Every chat's plan and todo lists (widgets.rs).
     Todos,
+    /// Scheduled chats and their runs (schedules.rs).
+    Schedules,
+    /// The closed chats, by folder and project (history.rs).
+    History,
 }
 
 pub struct Drawer {
@@ -235,6 +247,11 @@ pub struct Drawer {
     naming_tab: bool,
     /// Ctrl+F: the search over the chat on screen.
     search: Option<Search>,
+    /// Ctrl+P: the finder over everything (finder.rs), its query's Neovim
+    /// mode, and its look from the settings file.
+    finder: Option<finder::Finder>,
+    find_mode: String,
+    finder_settings: FinderSettings,
     /// Text selected with the mouse: a message of the chat on screen, and
     /// where the drag started and has got to, as byte offsets.
     selection: Option<Selection>,
@@ -289,14 +306,16 @@ pub struct Drawer {
     hidden_models: Vec<String>,
     /// Folders folded in the chat list, by name.
     folded_folders: Vec<String>,
-    /// The chat list shows the history: closed chats, and terminal sessions.
-    history_open: bool,
     /// What the field in `renaming` names, when not a chat or its tab or tags.
     field: Option<Field>,
     /// A schedule is sending: a read-only chat takes it.
     scheduled_send: bool,
     /// The minute schedules were last looked at (Unix minutes).
     scheduled_at: u64,
+    /// Due runs held for lack of tokens, by chat: how many tries, and when the last was.
+    held: HashMap<usize, (u32, u64)>,
+    /// When the running runs' processes were last sampled (Unix seconds).
+    sampled_at: u64,
     /// Local time's offset from UTC (seconds), as of then.
     utc_offset: i64,
     /// What the agents have used, once the usage page has read it.
@@ -332,6 +351,11 @@ pub struct Drawer {
     diff_split: bool,
     /// The todos page is a board of status columns, not a list by chat.
     todos_board: bool,
+    /// The widgets several chats show (`widget --shared true`): each kept once, here; a chat
+    /// that uses one has a `shared` entry of that id among its widgets.
+    shared_widgets: Vec<crate::widget::Widget>,
+    /// The schedules page shows its runs as a graph, not a table.
+    schedules_graph: bool,
     /// Every notification, oldest first (notice.rs), and the banners on screen.
     notifications: Vec<notice::Notification>,
     banners: Vec<gpui::AnyWindowHandle>,
@@ -397,7 +421,7 @@ impl Drawer {
                 }
             }
         });
-        let saved = store::load();
+        let mut saved = store::load();
         let width = saved.as_ref().map_or(percent_of(area, OPEN_PERCENT), |s| (s.width * area.w as f32) as i32);
         let text_size = saved.as_ref().map_or(TEXT_SIZE, |s| s.text_size);
         let saved_opacity = saved.as_ref().map_or_else(default_opacity, |s| s.opacity);
@@ -409,14 +433,16 @@ impl Drawer {
         let todo_filter = saved.as_ref().map(|s| s.todo_filter.clone()).unwrap_or_default();
         let skills = saved.as_ref().map_or_else(session::default_skills, |s| s.skills.clone());
         let (models, hidden_models) = saved.as_ref().map(|s| (s.models.clone(), s.hidden_models.clone())).unwrap_or_default();
-        let (folded_folders, history_open) = saved.as_ref().map_or((Vec::new(), false), |s| (s.folded_folders.clone(), s.history_open));
+        let folded_folders = saved.as_ref().map_or_else(Vec::new, |s| s.folded_folders.clone());
         let claude_limits = saved.as_ref().and_then(|s| s.claude_limits);
         let (todo_left, todo_collapsed) = saved.as_ref().map_or((false, false), |s| (s.todo_left, s.todo_collapsed));
         let tab_side = saved.as_ref().map(|s| s.tab_side).unwrap_or_default();
         let banner_position = saved.as_ref().map(|s| s.banner_position).unwrap_or_default();
         let tabs_collapsed = saved.as_ref().is_some_and(|s| s.tabs_collapsed);
         let (diff_split, todos_board) = saved.as_ref().map_or((false, false), |s| (s.diff_split, s.todos_board));
+        let schedules_graph = saved.as_ref().is_some_and(|s| s.schedules_graph);
         let notifications = saved.as_ref().map(|s| s.notifications.clone()).unwrap_or_default();
+        let saved_shared = saved.as_mut().map(|s| std::mem::take(&mut s.shared_widgets)).unwrap_or_default();
         let mut voice = voice::Voice::default();
         voice.off = saved.as_ref().map(|s| s.hooks_off.clone()).unwrap_or_default();
         voice.name = saved.as_ref().and_then(|s| crate::voice::VOICES.into_iter().find(|v| Some(*v) == s.voice.as_deref())).unwrap_or("alba");
@@ -425,6 +451,9 @@ impl Drawer {
         let (mut chats, active, mut tabs, panes) =
             saved.map_or_else(Default::default, |s| (s.chats, s.active, s.tabs, s.panes));
         let active = layout::starting_chat(&mut chats, active);
+        let mut shared_widgets = saved_shared;
+        // Those no chat uses any more (their chats deleted).
+        shared_widgets.retain(|w| !widgets::users(&chats, &w.id).is_empty());
         layout::from_rows(&mut tabs, &mut chats, &panes, active);
         layout::sync(&mut tabs, &mut chats);
         let mut drawer = Self {
@@ -439,6 +468,9 @@ impl Drawer {
             tagging: None,
             naming_tab: false,
             search: None,
+            finder: None,
+            find_mode: String::new(),
+            finder_settings: FinderSettings::default(),
             selection: None,
             copied: None,
             toast: None,
@@ -466,10 +498,11 @@ impl Drawer {
             claude_limits,
             hidden_models,
             folded_folders,
-            history_open,
             field: None,
             scheduled_send: false,
             scheduled_at: 0,
+            held: HashMap::new(),
+            sampled_at: 0,
             utc_offset: crate::schedule::offset(),
             usage: None,
             tabs,
@@ -487,6 +520,8 @@ impl Drawer {
             tabs_collapsed,
             diff_split,
             todos_board,
+            shared_widgets,
+            schedules_graph,
             notifications,
             banners: Vec::new(),
             confirm_close: None,
@@ -522,7 +557,9 @@ impl Drawer {
         drawer.apply_settings(cx);
         drawer.show_buffer(active);
         drawer.ensure_session(active);
+        drawer.reattach_hosts();
         drawer.watch_mcp(cx);
+        drawer.redraw_at_hook_ends(cx);
         drawer
     }
 
@@ -572,6 +609,7 @@ impl Drawer {
         }
         self.hidden_models = s.hidden_models.unwrap_or(std::mem::take(&mut self.hidden_models));
         self.filter_order = s.filter_order.unwrap_or(std::mem::take(&mut self.filter_order));
+        self.finder_settings = s.finder.unwrap_or_default();
         self.voice.hooks = s.voice_hooks.unwrap_or_default();
         self.voice.language = s.language.unwrap_or_default();
     }
@@ -628,6 +666,7 @@ impl Render for Drawer {
                     .flex_col()
                     .overflow_hidden()
                     .relative()
+                    .child(self.breadcrumb_bar(cx))
                     .children(self.search_bar(cx))
                     .children(self.filter_bar(cx))
                     .child(self.conversation(self.active, cx))
@@ -636,7 +675,7 @@ impl Render for Drawer {
                     .children(self.footer_menu(cx))
                     .children(self.voice_line(cx))
                     .map(|d| if self.active_chat().read_only { d.child(self.read_only_bar(cx)) } else { d.child(self.composer(cx)) })
-                    .children(self.usage_line())
+                    .child(self.usage_line(cx))
                     .children(self.activity_line(cx))
                     .into_any_element();
                 let focused = div().flex_1().min_h_0().flex().overflow_hidden().child(self.with_sidebar(self.active, main, cx)).into_any_element();
@@ -644,8 +683,10 @@ impl Render for Drawer {
                 div().flex_1().min_h_0().min_w_0().flex().flex_col().overflow_hidden().children(self.chat_strip(cx)).child(panes)
             }
             View::Settings => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.prefs(cx)),
-            View::Usage => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.usage_page(cx)),
+            View::Usage => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.usage_page(cx)).child(self.usage_line(cx)),
             View::Todos => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.todos_page(cx)),
+            View::Schedules => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.schedules_page(cx)),
+            View::History => div().flex_1().min_w_0().flex().flex_col().overflow_hidden().child(self.history_page(cx)),
         };
         // Once a frame, after every pane: each keeps what any pane drew.
         self.markdown.sweep();
@@ -664,26 +705,6 @@ impl Render for Drawer {
             .map(|d| {
                 let bar = self.tab_bar(cx).into_any_element();
                 let body = body.into_any_element();
-                // A row of tabs leaves the chat list (folders, history) to a column on the left.
-                let body = if !self.tab_side.vertical() && self.history_open {
-                    let scroll = self.list_scroll("chat-list");
-                    let list = div()
-                        .id("chat-list")
-                        .size_full()
-                        .p_2()
-                        .flex()
-                        .flex_col()
-                        .gap_0p5()
-                        .overflow_y_scroll()
-                        .track_scroll(&scroll)
-                        .children(self.chat_list(false, cx));
-                    // A scrollbar over its right side, so a long list shows it scrolls and can be dragged.
-                    let bar = ui::scrollbar("bar-chat-list", &scroll, Self::on(cx, |_, cx| cx.notify()));
-                    let column = div().relative().flex_none().w(px(240.)).border_r_1().border_color(white(0x0e)).child(list).children(bar);
-                    div().flex_1().min_h_0().flex().child(column).child(body).into_any_element()
-                } else {
-                    body
-                };
                 match self.tab_side {
                     TabSide::Top => d.child(bar).child(body),
                     TabSide::Bottom => d.child(body).child(bar),
@@ -694,6 +715,7 @@ impl Render for Drawer {
                     }
                 }
             })
+            .children(self.finder_view(cx))
             .children(self.close_confirm(cx))
             .children(self.title_card(cx))
             .children(self.schedule_card(cx))

@@ -18,6 +18,10 @@ impl Drawer {
                     }
                     return cx.notify();
                 }
+                if name == FIND {
+                    self.find_typed(state);
+                    return cx.notify();
+                }
                 if name == TODO {
                     if let Some((_, prompt)) = &mut self.todo_edit {
                         *prompt = state;
@@ -46,6 +50,7 @@ impl Drawer {
                 }
             }
             Event::Cancel { name } if name == SEARCH => self.dispatch(Action::CloseSearch, cx),
+            Event::Cancel { name } if name == FIND => self.dispatch(Action::CloseFind, cx),
             Event::Submit { name, text } if name == TODO => self.finish_todo_edit(Some(text), cx),
             Event::Cancel { name } if name == TODO => self.finish_todo_edit(None, cx),
             Event::Submit { name, text } if name == RENAME => {
@@ -53,7 +58,14 @@ impl Drawer {
                 let field = self.field.clone();
                 if let Some(field) = field {
                     let action = match field {
-                        Field::Folder(folder) => Action::Folder { folder, to: Some(text), folded: None },
+                        // The field holds the last name only: the folder stays where it is (blank removes it).
+                        Field::Folder(folder) => {
+                            let to = match super::folders::parent(&folder) {
+                                Some(parent) if !text.trim().is_empty() => format!("{parent}/{text}"),
+                                _ => text,
+                            };
+                            Action::Folder { folder, to: Some(to), folded: None }
+                        }
                         Field::Cron(id) => Action::Schedule { chat: Some(id), cron: Some(text), text: None, paused: None },
                         Field::Answer(id, _) => {
                             if let Some((_, prompt)) = &mut self.renaming {

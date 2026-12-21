@@ -52,13 +52,18 @@ pub enum Action {
     /// Lays the todos page out as a board (`board`: To do, In progress and Done columns, each
     /// step a card under its chat's title) or as a list grouped by chat (the default). Saved.
     TodosLayout { board: bool },
-    /// Saves and restarts the drawer in place, as the newest build; running turns are lost.
+    /// Shows the schedules page's runs as a graph (`graph`: a bar per run over time) or as a
+    /// table, newest first (the default). Saved.
+    SchedulesLayout { graph: bool },
+    /// Saves and restarts the drawer in place, as the newest build; running turns go on under Rex and are picked up again (lost without Rex).
     Reload,
 
     /// A new chat in the folder of the one on screen, in a tab of its own (Ctrl+N), or `here`, in
     /// the tab on screen (Ctrl+Shift+N); with `folder`, working there instead (a project's +).
     /// With `background`, the chat and its tab are made but not shown: what is on screen and in focus
-    /// stays (quest workers). Answers `chat`.
+    /// stays (quest workers). `parent` is the chat that starts it: it is listed under that one, as
+    /// one of its related chats; `drawer ctl` gives its caller's chat (`DRAWER_CHAT`) when the request
+    /// names none, so a chat an agent starts is linked to the agent's own. Answers `chat`.
     #[schemars(extend("x-group" = "Tabs and chats"))]
     NewChat {
         #[serde(default)]
@@ -67,6 +72,8 @@ pub enum Action {
         folder: Option<PathBuf>,
         #[serde(default)]
         background: bool,
+        #[serde(default)]
+        parent: Option<usize>,
     },
     /// Shows a chat and its tab, giving it one again if it was in history. A chat with a pane gets
     /// focus; any other takes the place of its tab's focused pane.
@@ -75,6 +82,10 @@ pub enum Action {
     StepTab { by: isize },
     /// The chat `by` places along in the tab on screen (wraps).
     StepChat { by: isize },
+    /// The related chat `by` places along (wraps; Ctrl+B ] and Ctrl+B [): among the open chats of
+    /// the group of the chat on screen, the lead first, then the chats it started, in the order they
+    /// were started. A chat with a parent is in its parent's group; one without leads its own.
+    StepRelated { by: isize },
     /// Back to the tab that was on screen before this one (Ctrl+B Tab).
     LastTab,
     /// Moves the chat to chat `to`'s tab (in the same one, to its place); without `to`, to a tab
@@ -108,8 +119,13 @@ pub enum Action {
     },
     /// Closes the title editor, or the tags one.
     CancelRename,
-    /// Copies the chat and its session, in the same tab; answers the copy's `chat`.
-    Fork { chat: Option<usize> },
+    /// Copies the chat and its session, in the same tab; answers the copy's `chat`. The copy keeps
+    /// the chat's `parent`, or takes `parent` (filled in by `drawer ctl` as for `new_chat`).
+    Fork {
+        chat: Option<usize>,
+        #[serde(default)]
+        parent: Option<usize>,
+    },
     /// Pins or unpins; with `tab`, every chat of its tab.
     Pin {
         chat: Option<usize>,
@@ -118,26 +134,36 @@ pub enum Action {
         tab: bool,
     },
     /// Puts the chat in folder `folder` of the chat list, made if new; without one, out of any
-    /// folder. With `tab`, every chat of its tab.
+    /// folder. Folders nest: `folder` is a path of names joined by `/` (`Work/Clients/Acme`),
+    /// every folder on it made too. With `tab`, every chat of its tab.
     FileChat {
         chat: Option<usize>,
         folder: Option<String>,
         #[serde(default)]
         tab: bool,
     },
-    /// Puts the chat (with `tab`, every chat of its tab) in a new folder, and opens its name to edit.
+    /// Puts the chat (with `tab`, every chat of its tab) in a new folder, inside folder path
+    /// `parent` if given (a sub-folder), and opens its name to edit.
     NewFolder {
         chat: Option<usize>,
         #[serde(default)]
         tab: bool,
+        parent: Option<String>,
     },
-    /// Renames folder `folder` to `to` (whitespace collapsed; blank empties it, its chats come out),
-    /// and folds it in the chat list (`folded`) or opens it. Only what is given changes.
+    /// Moves folder `folder` (a path, `Work/Acme`) to path `to`, its sub-folders with it:
+    /// `Work/Clients` renames it, `Acme` takes it to the top, `Clients/Acme` nests it under
+    /// `Clients` (a folder of that path already there merges). Blank `to` removes it: its chats
+    /// and sub-folders go up one level. `folded` folds it in the chat list or opens it. Only
+    /// what is given changes.
     Folder { folder: String, to: Option<String>, folded: Option<bool> },
-    /// Opens the in-place editor for folder `folder`'s name; Enter renames it.
+    /// Opens the in-place editor for the last name of folder path `folder`; Enter renames it
+    /// where it is, blank removes it.
     StartRenameFolder { folder: String },
     /// Folds project `folder` (the chats working in that folder) in the chat list, or opens it.
     Project { folder: PathBuf, folded: bool },
+    /// Folds the related chats listed under chat `chat` in the chat list (the chats it started),
+    /// or opens them. Saved.
+    FoldRelated { chat: usize, folded: bool },
     /// Sets the key that starts a reference to another chat in the prompt: one of `>`, `#`, `%`,
     /// `&`, `^`, `+` (default `>`).
     AgentKey { key: String },
@@ -149,15 +175,18 @@ pub enum Action {
     Docs,
     /// Shows or leaves the settings page (width, text size, tab bar).
     ToggleSettings,
-    /// Shows or hides the chat list's history: the closed chats, and the agents' sessions from a
-    /// terminal (then listed in `state.stored`). With the tab bar on top or at the bottom, the list
-    /// shows on the left of the chat.
+    /// Shows or leaves the history page: the closed chats, grouped by folder and project as the
+    /// chat list groups the open ones, and the agents' sessions from a terminal (then listed in
+    /// `state.stored`).
     ToggleHistory,
-    /// Shows or leaves the usage page: both agents' limits and tokens (and reads them into `state.usage`).
+    /// Shows or leaves the usage page, as the footer's 󰄨 button does: both agents' limits and tokens (and reads them into `state.usage`).
     ToggleUsage,
     /// Shows or leaves the todos page: every chat's plan, and its widgets named as todo lists
     /// (todo, plan, task, checklist), grouped by chat.
     ToggleTodos,
+    /// Shows or leaves the schedules page: every scheduled chat, with Run now, Pause and Delete,
+    /// and every run they made, with its status, time and tokens (`state.schedules`).
+    ToggleSchedules,
     /// Opens a stored Claude Code or Codex session (from `state.stored`) as a chat.
     Import { session: String },
     /// Writes the chat as markdown to `path`; without one, a save dialog asks the user.
@@ -403,7 +432,9 @@ pub enum Action {
     /// and prints those to let in), `add` (a popup unless set), `change`, `done`, `fail` and
     /// `remove`; the hook an action, with `{item}`, `{note}` and `{list}` filled in, or
     /// `$ command`, with `$DRAWER_ITEM`; blank stops it. A line has its own as
-    /// `on done > notify "…"`. Id `todo` is the plan itself.
+    /// `on done > notify "…"`. Id `todo` is the plan itself. With `shared` true, `id` is the
+    /// shared widget, one list every chat using it shows: all of the above acts on it, its
+    /// command runs once while any of those chats is on screen, and this chat starts showing it.
     #[schemars(extend("x-group" = "Widgets"))]
     Widget {
         chat: Option<usize>,
@@ -414,10 +445,50 @@ pub enum Action {
     /// Keeps item `item` (its text) of widget `id` at the top of it, or no longer. Id `todo` is the
     /// plan.
     PinItem { chat: Option<usize>, id: String, item: String, pinned: bool },
-    /// Takes widget `id` out of the sidebar.
+    /// Takes widget `id` out of the sidebar; a shared one, out of this chat's only: it is
+    /// deleted once no chat uses it.
     RemoveWidget { chat: Option<usize>, id: String },
+    /// Shows (`used`) shared widget `id` in the chat's sidebar, or no longer; it is deleted once
+    /// no chat uses it.
+    UseWidget { chat: Option<usize>, id: String, used: bool },
     /// Does what a click on item `item` (its text) of widget `id` does.
     ClickItem { chat: Option<usize>, id: String, item: String },
+    /// Shows Linear ticket `ticket` (a key like `ENG-123`, or its URL) in the chat as the shared
+    /// widget `linear:<KEY>`, and fills it: a background chat, one for every ticket, is sent a
+    /// prompt to fetch it with the Linear MCP and write the ticket (status, assignee), its
+    /// sub-issues, linked pull requests and branches, and comments, each a click opening its page.
+    /// Nothing refreshes by itself: the list's pinned first row, Refresh, does it again, and says
+    /// when it last did. Answers the background chat as `chat`, so `--wait` waits for the refresh.
+    Linear { chat: Option<usize>, ticket: String },
+    /// Shows GitHub pull request `pr` (`owner/repo#N`, or its URL) in the chat as the shared
+    /// widget `gh:owner/repo#N`, made or reused. It fills itself every 60 s from the `gh` CLI
+    /// (`drawer gh-pr <pr>`), no tokens spent: the pull request pinned first (title, state,
+    /// checks), its commits, then its comments, reviews and review comments, each a click opening
+    /// its page. When gh is not logged in or the pull request is not found, one row says so.
+    Github { chat: Option<usize>, pr: String },
+    /// Opens the finder (Ctrl+P), a picker with a preview over everything: every source the
+    /// settings name, or `source` alone (`chats`, `files`, `notes`: saved and tagged messages,
+    /// `widgets`: plans and lists, `schedules`, `changes`, `sessions`: the agents' from a terminal,
+    /// `folders`: the chat list's and projects, `actions`), with `query` typed in. Open already,
+    /// it lists anew. `state.finder` shows it.
+    #[schemars(extend("x-group" = "Finder"))]
+    Find { source: Option<Source>, query: Option<String> },
+    /// Moves the finder's pick `by` rows (wrapping round), or to result `index` (from 0).
+    FindSelect { by: Option<isize>, index: Option<usize> },
+    /// Opens the finder's pick, or result `index`, as Enter does: a chat shows, a file is attached,
+    /// a note or change shows in its chat, a list or schedule's chat shows, a session becomes a
+    /// chat, a folder or project shows its newest chat, an action runs (one needing fields is
+    /// written in the prompt as a `!drawer ctl` command). With `alt` (Ctrl+Enter): a chat opens in
+    /// a pane beside, a file opens in its app, a list shows the todos page, a schedule the
+    /// schedules page, a project starts a chat there. The finder closes.
+    FindOpen {
+        index: Option<usize>,
+        #[serde(default)]
+        alt: bool,
+    },
+    /// Closes the finder.
+    CloseFind,
+
     /// *On screen*: picks a message as j/k do; without one, back to the prompt.
     #[schemars(extend("x-group" = "Moving around"))]
     Focus { message: Option<usize> },
@@ -462,6 +533,7 @@ pub struct WidgetSet {
     pub command: Option<String>,
     pub every: Option<u64>,
     pub hooks: Option<std::collections::BTreeMap<String, String>>,
+    pub shared: Option<bool>,
 }
 
 impl Action {
@@ -633,6 +705,10 @@ impl Drawer {
                 self.todos_board = board;
                 cx.notify();
             }
+            SchedulesLayout { graph } => {
+                self.schedules_graph = graph;
+                cx.notify();
+            }
             Notify { chat, text } => self.popup(self.chat_id(chat)?, &text, cx),
             ClearNotifications => self.notifications.clear(),
             ToggleSettings => self.toggle_settings(cx),
@@ -675,16 +751,25 @@ impl Drawer {
                 // Not cx.open_url: the desktop portal it asks opens no local file.
                 i3::open_page(format!("file://{docs}/index.html"), "The drawer · Documentation");
             }
-            NewChat { here, folder, background } => {
+            NewChat { here, folder, background, parent } => {
                 if let Some(f) = &folder && !absolute(f)?.is_dir() {
                     return Err(format!("{}: no such folder", f.display()));
                 }
-                if background {
-                    let id = self.new_chat_behind(here, folder);
-                    cx.notify();
-                    return made(id);
+                let parent = parent.map(|p| self.chat_id(Some(p))).transpose()?;
+                let id = if background { self.new_chat_behind(here, folder) } else { self.new_chat(here, folder, cx) };
+                if let Some(chat) = self.chat_mut(id) {
+                    chat.parent = parent;
                 }
-                return made(self.new_chat(here, folder, cx));
+                cx.notify();
+                return made(id);
+            }
+            FoldRelated { chat, folded } => {
+                let key = format!("#{chat}");
+                self.folded_folders.retain(|f| *f != key);
+                if folded {
+                    self.folded_folders.push(key);
+                }
+                cx.notify();
             }
             Project { folder, folded } => {
                 // shortcut: kept with the folders' fold marks, by path; a folder named like a path would share it.
@@ -698,6 +783,13 @@ impl Drawer {
             Open { chat } => self.open(self.chat_id(Some(chat))?, cx),
             StepTab { by } => self.step_tab(by, cx),
             StepChat { by } => self.step_chat(by, cx),
+            StepRelated { by } => {
+                let group = self.related_group(self.active);
+                if group.len() < 2 {
+                    return Err(format!("chat {} has no open related chats", self.active));
+                }
+                self.step(group, by, cx);
+            }
             LastTab => {
                 if let Some(id) = self.last.filter(|&id| self.chat(id).is_some_and(|c| c.open)) {
                     self.open(id, cx);
@@ -736,8 +828,13 @@ impl Drawer {
             }
             Delete { chat } => self.delete(self.chat_id(chat)?, cx),
             FileChat { chat, folder, tab } => self.file_chat(self.chat_id(chat)?, folder, tab, cx),
-            NewFolder { chat, tab } => {
-                let name = (1..).map(|n| if n == 1 { "New folder".to_string() } else { format!("New folder {n}") }).find(|n| !self.folders().contains(n)).expect("endless");
+            NewFolder { chat, tab, parent } => {
+                let parent = parent.map(|p| super::folders::normalize(&p)).filter(|p| !p.is_empty());
+                let name = (1..)
+                    .map(|n| if n == 1 { "New folder".to_string() } else { format!("New folder {n}") })
+                    .map(|n| parent.as_ref().map_or_else(|| n.clone(), |p| format!("{p}/{n}")))
+                    .find(|n| !self.folders().contains(n))
+                    .expect("endless");
                 self.file_chat(self.chat_id(chat)?, Some(name.clone()), tab, cx);
                 self.start_rename_folder(name, cx)?;
             }
@@ -781,7 +878,14 @@ impl Drawer {
                 self.finish_rename(None);
                 cx.notify();
             }
-            Fork { chat } => return self.fork(self.chat_id(chat)?, cx).map_or_else(|| Err("cannot copy the chat".into()), made),
+            Fork { chat, parent } => {
+                let parent = parent.map(|p| self.chat_id(Some(p))).transpose()?;
+                let id = self.fork(self.chat_id(chat)?, cx).ok_or("cannot copy the chat")?;
+                if parent.is_some() && let Some(copy) = self.chat_mut(id) {
+                    copy.parent = parent;
+                }
+                return made(id);
+            }
             Pin { chat, pinned, tab } => {
                 let id = self.chat_id(chat)?;
                 for id in if tab { self.tab_chats(id) } else { vec![id] } {
@@ -803,11 +907,13 @@ impl Drawer {
             CancelTodoEdit => self.finish_todo_edit(None, cx),
             EditTodo { chat, items } => self.edit_todo(self.chat_id(chat)?, items, cx)?,
             HideTodo { chat, widget, item, hidden } => {
-                let chat = self.chat_mut(self.chat_id(chat)?).expect("checked");
+                let id = self.chat_id(chat)?;
+                // Apart from the shared widgets, which a shared one's items are in.
+                let chat = self.chats.iter_mut().find(|c| c.id == id).expect("checked");
                 let texts = |items: &[agent::PlanEntry]| items.iter().map(|e| e.content.clone()).collect::<Vec<_>>();
                 let (all, out) = match widget {
                     Some(id) => {
-                        let w = chat.widgets.iter_mut().find(|w| w.id == id).ok_or_else(|| format!("no widget {id}"))?;
+                        let w = Self::content_mut(&mut self.shared_widgets, chat, &id).ok_or_else(|| format!("no widget {id}"))?;
                         (texts(&w.items), &mut w.hidden)
                     }
                     None => (texts(chat.todo().unwrap_or_default()), &mut chat.todo_hidden),
@@ -823,11 +929,13 @@ impl Drawer {
             }
             Widget { chat, id, set } => self.set_widget(self.chat_id(chat)?, id, set, cx)?,
             PinItem { chat, id, item, pinned } => {
-                let chat = self.chat_mut(self.chat_id(chat)?).expect("checked");
+                let at = self.chat_id(chat)?;
+                let chat = self.chats.iter_mut().find(|c| c.id == at).expect("checked");
                 if id != crate::widget::PLAN && chat.widget(&id).is_none() {
                     return Err(format!("no widget {id}"));
                 }
-                let pins = &mut chat.widget_mut(&id).pinned;
+                chat.widget_mut(&id);
+                let pins = &mut Self::content_mut(&mut self.shared_widgets, chat, &id).expect("added").pinned;
                 pins.retain(|p| *p != item);
                 if pinned {
                     pins.push(item);
@@ -838,9 +946,24 @@ impl Drawer {
                 let chat = self.chat_mut(self.chat_id(chat)?).expect("checked");
                 chat.widget(&id).ok_or_else(|| format!("no widget {id}"))?;
                 chat.widgets.retain(|w| w.id != id);
+                self.forget_unused_widgets();
+                cx.notify();
+            }
+            UseWidget { chat, id, used } => {
+                if used && !self.shared_widgets.iter().any(|w| w.id == id) {
+                    return Err(format!("no shared widget {id}: make it with `widget {id} --shared true`"));
+                }
+                self.use_widget(self.chat_id(chat)?, &id, used)?;
                 cx.notify();
             }
             ClickItem { chat, id, item } => self.click_item(self.chat_id(chat)?, &id, &item, cx)?,
+            Linear { chat, ticket } => return self.linear(self.chat_id(chat)?, &ticket, cx),
+            Github { chat, pr } => {
+                let (repo, number) = crate::github::pr(&pr).ok_or("a pull request is owner/repo#N or its URL")?;
+                let (id, title, command) = crate::github::widget(&repo, number);
+                let set = WidgetSet { shared: Some(true), title: Some(title), command: Some(command), every: Some(60), ..Default::default() };
+                self.set_widget(self.chat_id(chat)?, id, set, cx)?;
+            }
             TodoFilter { statuses } => {
                 if let Some(bad) = statuses.iter().find(|s| !TODO_STATUSES.contains(&s.as_str())) {
                     return Err(format!("no todo status {bad:?}; they are {TODO_STATUSES:?}"));
@@ -923,6 +1046,7 @@ impl Drawer {
             ToggleHistory => self.toggle_history(cx),
             ToggleUsage => self.toggle_usage(cx),
             ToggleTodos => self.toggle_todos(cx),
+            ToggleSchedules => self.toggle_schedules(cx),
             Agent { chat, agent, model } => self.switch_agent(self.chat_id(chat)?, agent, model, cx)?,
             ShowModel { model, shown } => {
                 self.hidden_models.retain(|m| *m != model);
@@ -1176,6 +1300,19 @@ impl Drawer {
             }
             Scroll { by } => self.scroll_by(by, cx),
             Search { query } => self.start_search(query, cx),
+            Find { source, query } => self.start_find(source, query, cx),
+            FindSelect { by, index } => {
+                let finder = self.finder.as_mut().ok_or("the finder is not open")?;
+                match (by, index) {
+                    (_, Some(index)) if index >= finder.picker.results().len() => return Err(format!("no result {index}")),
+                    (_, Some(index)) => finder.picker.select(index),
+                    (Some(by), None) => finder.picker.move_by(by),
+                    (None, None) => return Err("give `by` or `index`".into()),
+                }
+                cx.notify();
+            }
+            FindOpen { index, alt } => return self.find_open(index, alt, cx),
+            CloseFind => self.close_find(cx),
             SearchStep { by } => self.search_step(by, cx),
             CloseSearch => self.finish_search(cx),
             ToggleFooterMenu { menu } => {
@@ -1196,6 +1333,8 @@ impl Drawer {
     pub(super) fn current_buffer(&self) -> String {
         if self.renaming.is_some() {
             RENAME.into()
+        } else if self.finder.is_some() {
+            FIND.into()
         } else if self.search.is_some() {
             SEARCH.into()
         } else {
@@ -1278,6 +1417,7 @@ pub(super) mod tests {
             DiffView { split: true },
             BannerPosition { position: super::BannerPosition::BottomRight },
             TodosLayout { board: true },
+            SchedulesLayout { graph: true },
             ClearNotifications,
             ToggleSettings,
             Docs,
@@ -1286,11 +1426,13 @@ pub(super) mod tests {
             ViewImage { path: Some("/tmp/a.png".into()) },
             ResizePane { chat: Some(2), width: Some(0.3), height: None },
             Reload,
-            NewChat { here: true, folder: None, background: false },
-            NewChat { here: false, folder: Some("/tmp".into()), background: true },
+            NewChat { here: true, folder: None, background: false, parent: None },
+            NewChat { here: false, folder: Some("/tmp".into()), background: true, parent: Some(3) },
             Project { folder: "/home/me/app".into(), folded: true },
+            FoldRelated { chat: 3, folded: true },
             Open { chat: 2 },
             StepTab { by: -1 },
+            StepRelated { by: -1 },
             StepChat { by: 1 },
             LastTab,
             MoveChat { chat: Some(1), to: None },
@@ -1301,7 +1443,8 @@ pub(super) mod tests {
             FileChat { chat: Some(3), folder: Some("Work".into()), tab: true },
             Folder { folder: "Work".into(), to: Some("Clients".into()), folded: Some(true) },
             StartRenameFolder { folder: "Work".into() },
-            NewFolder { chat: None, tab: false },
+            NewFolder { chat: None, tab: false, parent: None },
+            NewFolder { chat: Some(3), tab: false, parent: Some("Work/Clients".into()) },
             ReadOnly { chat: Some(3), on: true },
             Schedule { chat: Some(3), cron: Some("0 9 * * 1-5".into()), text: Some("Summarise my open PRs".into()), paused: None },
             RunSchedule { chat: None },
@@ -1311,7 +1454,8 @@ pub(super) mod tests {
             StartRename { chat: None, tab: true },
             Rename { chat: Some(1), title: "Mine".into(), tab: false },
             CancelRename,
-            Fork { chat: None },
+            Fork { chat: None, parent: None },
+            Fork { chat: Some(2), parent: Some(1) },
             Pin { chat: Some(1), pinned: true, tab: false },
             Vim { chat: Some(2), on: false },
             Skill { name: "drawer".into(), loaded: false },
@@ -1325,7 +1469,11 @@ pub(super) mod tests {
             Notify { chat: None, text: "Merged".into() },
             PinItem { chat: None, id: "prs".into(), item: "#4 Fix".into(), pinned: true },
             RemoveWidget { chat: None, id: "prs".into() },
+            Action::widget(1, "linear", |w| (w.shared, w.title) = (Some(true), Some("Linear".into()))),
+            UseWidget { chat: Some(2), id: "linear".into(), used: true },
             ClickItem { chat: None, id: "prs".into(), item: "#4 Fix".into() },
+            Linear { chat: Some(1), ticket: "ENG-123".into() },
+            Github { chat: Some(1), pr: "octo/app#42".into() },
             TodoFilter { statuses: vec!["in_progress".into()] },
             StartTodoEdit { chat: None },
             CancelTodoEdit,
@@ -1379,6 +1527,7 @@ pub(super) mod tests {
             Mute { chat: Some(1), muted: true },
             ToggleUsage,
             ToggleTodos,
+            ToggleSchedules,
             ToggleMenu { setting: "effort".into() },
             Expand { chat: None, message: 2, expanded: true },
             CopyMessage { chat: None, message: 2 },
@@ -1391,6 +1540,10 @@ pub(super) mod tests {
             Focus { message: Some(1) },
             Scroll { by: -60. },
             Search { query: Some("error".into()) },
+            Find { source: Some(Source::Files), query: Some("mod.rs".into()) },
+            FindSelect { by: Some(-1), index: None },
+            FindOpen { index: Some(2), alt: true },
+            CloseFind,
             SearchStep { by: 1 },
             CloseSearch,
             ToggleFooterMenu { menu: FooterMenu::Notes },

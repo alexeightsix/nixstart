@@ -1,6 +1,6 @@
 use gpui::{AnyElement, ElementId, SharedString, div, prelude::*, relative, rems, rgb, rgba};
 
-use crate::{OnClick, theme::*};
+use crate::{OnClick, Tip, theme::*};
 
 /// The person's message: a tinted bubble on the right, with any attached
 /// files above the text.
@@ -103,6 +103,7 @@ pub fn copyable(
                 .hover(|s| s.text_color(rgb(TEXT)).border_color(white(0x30)))
                 .child("󰆏")
         })
+        .tip("Copy")
         .on_click(move |_, window, cx| on_copy(window, cx));
     // The right-click menu, for a left click too.
     let open_menu = on_menu.clone();
@@ -125,6 +126,7 @@ pub fn copyable(
         .group_hover(group.clone(), |s| s.opacity(1.))
         .hover(|s| s.text_color(rgb(TEXT)).border_color(white(0x30)))
         .child("󰇘")
+        .tip("More")
         .on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
             cx.stop_propagation();
             open_menu(e.position, window, cx)
@@ -157,6 +159,7 @@ fn play_badge((playing, on_click): (bool, OnClick), group: SharedString) -> impl
         .hover(|s| s.text_color(rgb(TEXT)).border_color(white(0x30)))
         .when(playing, |b| b.border_color(rgb(FOAM)).text_color(rgb(FOAM)).child("󰓛"))
         .when(!playing, |b| b.border_color(white(0x18)).text_color(rgb(SUBTLE)).opacity(0.).group_hover(group, |s| s.opacity(1.)).child("󰐊"))
+        .tip(if playing { "Stop reading" } else { "Read aloud" })
         .on_click(move |_, window, cx| on_click(window, cx))
 }
 
@@ -235,6 +238,7 @@ pub fn list_header(title: SharedString, count: SharedString, collapsed: bool, on
         .child(div().flex_none().child(count))
         .children(menu.clone().map(|menu| {
             crate::button::small_icon_button("list-menu", "󰇘")
+                .tip("More")
                 // The line under it would otherwise fold.
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
@@ -269,6 +273,7 @@ pub fn list_items(items: Vec<ListItem>) -> impl IntoElement {
             .group_hover("list-item", |s| s.visible())
             .children(on_menu.clone().map(|menu| {
                 crate::button::small_icon_button(("item-menu", i), "󰇘")
+                    .tip("More")
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
                         cx.stop_propagation();
@@ -276,7 +281,7 @@ pub fn list_items(items: Vec<ListItem>) -> impl IntoElement {
                     })
             }))
             .children(on_hide.map(|hide| {
-                crate::button::small_icon_button(("item-hide", i), "󰈉").on_click(move |_, window, cx| {
+                crate::button::small_icon_button(("item-hide", i), "󰈉").tip("Hide").on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     hide(window, cx)
                 })
@@ -310,7 +315,7 @@ pub fn list_items(items: Vec<ListItem>) -> impl IntoElement {
                     .text_xs()
                     .text_color(rgb(MUTED))
                     .children(unpin.map(|unpin| {
-                        crate::chip_glyph("󰐃").id("unpin").text_color(rgb(IRIS)).on_click(move |_, window, cx| {
+                        crate::chip_glyph("󰐃").id("unpin").text_color(rgb(IRIS)).tip("Unpin").on_click(move |_, window, cx| {
                             cx.stop_propagation();
                             unpin(window, cx)
                         })
@@ -354,6 +359,7 @@ pub fn audio_chip(id: impl Into<ElementId>, name: String, playing: bool, on_play
                     cx.stop_propagation();
                     on_play(window, cx)
                 })
+                .tip(if playing { "Stop" } else { "Play" })
                 .child(if playing { "󰓛" } else { "󰐊" }),
         )
         .child(div().max_w(gpui::px(180.)).truncate().child(name))
@@ -365,6 +371,7 @@ pub fn audio_chip(id: impl Into<ElementId>, name: String, playing: bool, on_play
                     .text_color(rgb(MUTED))
                     .cursor_pointer()
                     .hover(|s| s.text_color(rgb(TEXT)))
+                    .tip("Remove")
                     .on_click(move |_, window, cx| remove(window, cx))
                     .child("󰅖"),
             )

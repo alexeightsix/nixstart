@@ -127,6 +127,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
   <li><b>Width.</b> Drag its left edge, press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>←</kbd> or <kbd>→</kbd>, or pick a size from 25% to 100% in the settings.</li>
   <li><b>Text size.</b> <kbd>Ctrl</kbd> <kbd>+</kbd>, <kbd>Ctrl</kbd> <kbd>-</kbd>, and <kbd>Ctrl</kbd> <kbd>0</kbd> for the normal size.</li>
   <li><b>See-through or solid.</b> The settings have the background's opacity, and Off for a solid one.</li>
+  <li><b>What a button does.</b> Point at any icon to see what it does, and its key if it has one.</li>
   <li><b>Hiding is never quitting.</b> <kbd>Super</kbd> <kbd>A</kbd>, <kbd>Ctrl</kbd> <kbd>Q</kbd>, <code>:q</code> and the × all hide it. Claude keeps working.</li>
 </ul>
 </section>
@@ -143,13 +144,22 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 </ul>
 <p>The mark on a tab tells you its state: <span class="love">red</span> waits for you, <span class="gold">gold</span> is working, <span class="foam">blue</span> has an answer you have not read. The small <code>2/5</code> is how far its plan is.</p>
 <h3>Closing and finding things again</h3>
-<p>Closing a tab never loses a chat. Click <span class="i">󰋚</span> and the chat list opens its <b>History</b>: closed chats show again, dimmed, under their folder or project. Click one to open it; right-click for pin, fork, rename, export to markdown and delete. If Claude was still working when you closed it, it finishes first.</p>
+<p>Closing a tab never loses a chat. Click <span class="i">󰋚</span> to open the <b>History</b> page: closed chats, dimmed, grouped under their folder and project. Click it again to go back. Click one to open it; right-click for pin, fork, rename, export to markdown and delete. If Claude was still working when you closed it, it finishes first.</p>
 <p>The history also lists your <b>Claude Code sessions from the terminal</b>. Click one to carry on with it here.</p>
+<p><b>Find anything</b> with <kbd>Ctrl</kbd> <kbd>P</kbd> or <span class="i">󰈞</span>: type a few letters of a chat, a file of the chat's folder, a saved or tagged message, a plan or list, a schedule, a change, a terminal session, a folder or an action, and a preview shows what you picked: the chat's last messages, the file, the diff, the list. <kbd>Enter</kbd> opens it (a file goes with your next message); <kbd>Ctrl</kbd> <kbd>Enter</kbd> opens a chat in a pane beside, or a file in its app. <kbd>Esc</kbd> twice closes it. To list one kind only: <code>drawer ctl find --source files</code>.</p>
 <h3>Folders and projects</h3>
 <p>The chat list groups your chats by <b>project</b>, the folder they work in, the way Codex and T3 Code do. Hover over a project and click <span class="i">󰐕</span> to start a chat there. Click its name to fold it.</p>
 <p>Make your own <b>folders</b> too: right-click a tab and choose <b>Move to folder</b>, or drag a tab onto a folder. Right-click a folder to rename it or remove it. Its chats stay.</p>
+<p>Folders can hold <b>sub-folders</b>, as deep as you like. Choose <b>New sub-folder…</b> in <b>Move to folder</b>, or right-click a folder and choose <b>New sub-folder</b>: the chat on screen goes into it. Drag a folder onto another to put it inside, or onto a project to bring it back to the top. A folder's number counts the chats in its sub-folders too. Renaming a folder keeps its sub-folders in it. Removing one moves its chats and sub-folders up one level. From a script, a folder is its path: <code>drawer ctl file_chat --chat 7 --folder "Work/Clients/Acme"</code> makes every folder on the way.</p>
+<p>The <b>breadcrumb</b> over the chat shows where it is: its folders, or its project if it is in none, then the chat that started it, if one did, then its title. Click a folder or a project to open it in the chat list. Click the chat that started it to go there, or the title to rename it. When the drawer is narrow, the segments in the middle get cut short first.</p>
+<h3>Chats Claude starts</h3>
+<p>Claude can share out a big job: it starts more chats, in the background, and sends each one a part. Each of those chats remembers which chat started it. In the chat list they sit <b>under the chat that started them</b>, indented, behind a line such as <b>3 related chats</b>; click that line to fold them. Their marks show as on any tab: working, waiting on you, an answer you have not read. Closed ones show the same way on the History page. A chat you move into a folder of its own stays in that folder.</p>
+<p>Beside the chat that started them, a <b>Related chats</b> list shows each one with its state and the last line of its latest answer. Click one to open it. To go through them in turn, press <kbd>Ctrl</kbd> <kbd>B</kbd> then <kbd>]</kbd> for the next and <kbd>Ctrl</kbd> <kbd>B</kbd> then <kbd>[</kbd> for the previous: first the chat that started them, then each one in the order it was started. Chats you start yourself, with <kbd>Ctrl</kbd> <kbd>N</kbd> or a click, are not linked to anything.</p>
 <h3>Scheduled and read-only chats</h3>
 <p>Write a prompt, then right-click the tab and choose <b>Schedule…</b>. Pick a time, such as weekdays at 9:00, or type a cron line. The chat then sends that prompt by itself at each time. A scheduled chat is read-only: its bar can <b>Run now</b>, <b>Pause</b>, change the time, <b>Fork</b> it to write in, or delete it. Any chat can be made read-only from the same menu.</p>
+<p>The <b>Schedules</b> page (<b>󰃰</b> in the tab bar) lists every scheduled chat, with its time, its next run and how the last one went, and buttons to <b>Run now</b>, <b>Pause</b> or delete it (deleting removes the chat and its runs, and you stay on the page). Under it, every run they made, newest first: when it started, whether it worked, how long it took, and the tokens and cost it used. Click a row to open its chat. Under how long it took: the CPU time and the most memory its chat's processes used. A run cut off by closing the drawer shows as lost. For all of a chat's runs from a script, use <code>drawer ctl runs --chat N</code>.</p>
+<p><b>Tokens first.</b> Before a Claude chat's scheduled run, the drawer checks how much of your 5-hour and weekly limits is left, and whether that is enough for what the chat's last run took. If not, it waits and tries again every 10 minutes. After 6 tries it gives that run up: the chat shows a red error saying why, the run shows as <b>no tokens</b>, and the schedule carries on at its next time. <b>Run now</b> checks too.</p>
+<p>The <b>Schedules</b> page's <b>Graph</b> view charts the latest runs of every scheduled chat, a column each: the tokens it used, and below, how long it took. Blue is done, red failed or no tokens, yellow still running, grey skipped or lost. Point at a column for its chat, time and cost; click it to open the chat.</p>
 </section>
 
 <section id="panes">
@@ -276,7 +286,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
 <ul>
   <li><b>Change it yourself.</b> Click <span class="i">󰏫</span> and edit the list as text: <code>- [ ]</code> to do, <code>- [~]</code> doing, <code>- [x]</code> done. <kbd>Ctrl</kbd> <kbd>Enter</kbd> saves, and Claude is told only what changed.</li>
   <li><b>Right-click a step</b> to mark it done, have it done next, break it down, or ask whether it was really done. You can also pin it to the top, or hide it.</li>
-  <li><b>Make it yours.</b> Show only some steps with the chips. Click the title to fold the list. Drag its edge to make it wider. The arrow folds the whole sidebar to a thin strip that still shows progress, and <span class="i">󰯍</span> moves it to the other side.</li>
+  <li><b>Make it yours.</b> Show only some steps with the chips. Click the title to fold the list. Drag its edge to make it wider. The arrow folds the whole sidebar to a thin strip: a mark per list (red when something failed, gold while a step runs) with its count and a bar. Hover one to see the current step; click it to open the sidebar at that list. With many lists, the strip scrolls. The arrow opens it again, and <span class="i">󰯍</span> moves it to the other side.</li>
 </ul>
 </section>
 
@@ -314,10 +324,23 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
   --template "{{range .}}#{{.number}} {{.title}} | @{{.updatedAt}} | {{.url}}{{\"\\n\"}}{{end}}"'</span></code></pre>
 <p>Or change one line when something happens, for example at the end of a script:</p>
 <pre><code>cargo test &amp;&amp; <span class="k">drawer ctl widget</span> ci --patch <span class="s">"[x] unit tests | all pass"</span></code></pre>
+<h3>One list in several chats</h3>
+<p>A widget can be <b>shared</b>: one list that every chat using it shows, the same items in each, updated in all of them at once. Its <span class="i">󰌹</span> mark says so. Its command runs once, not once per chat.</p>
+<pre><code><span class="k">drawer ctl widget</span> deploys --shared true --title <span class="s">"Deploys"</span> --every 60 --command <span class="s">'./deploys.sh'</span>
+<span class="k">drawer ctl use_widget</span> deploys --chat 7 --used true   <span class="c"># show it in chat 7 too</span></code></pre>
+<p><b>Remove</b> in a chat's list menu takes it out of that chat only. To delete it, remove it from every chat that shows it: <code>drawer ctl state</code> lists them under <code>shared_widgets</code>.</p>
 <h3>Run something when a list changes</h3>
 <p>Ask Claude, for example “tell me out loud when a build fails”, or set a hook yourself:</p>
 <pre><code><span class="k">drawer ctl widget</span> ci --hooks <span class="s">'{"fail": "say \"{item} failed\"", "done": "$ ./deploy.sh"}'</span></code></pre>
 <p>A hook runs on <code>add</code>, <code>change</code>, <code>done</code>, <code>fail</code> or <code>remove</code>. It is <a href="#api">any command</a>, or <code>$</code> and a shell command, which finds the item in <code>$DRAWER_ITEM</code>. <code>before</code> is a shell filter: only the new lines it prints get into the list. An empty hook turns it off.</p>
+<h3>A Linear ticket</h3>
+<p>Show a Linear ticket beside the chat: its status and assignee, its sub-issues, the pull requests and branches linked to it, and its comments. A click on a line opens it in Linear or GitHub.</p>
+<pre><code><span class="k">drawer ctl linear</span> ENG-123</code></pre>
+<p>A ticket's URL works too. A chat in the background, named <b>Linear refresh</b>, reads the ticket with Claude's Linear connector and fills the list, so filling it is a Claude turn. It does not refresh by itself: click <b>Refresh</b>, its first row, which also shows when it last ran. The same ticket shows the same list in every chat. If the Linear connector is not signed in, the list says so in one row.</p>
+<h3>A GitHub pull request</h3>
+<p>Show a pull request beside the chat: its title, state and checks, pinned on top, then its commits, and its comments, reviews and review comments. A click on a line opens it on GitHub.</p>
+<pre><code><span class="k">drawer ctl github</span> owner/repo#42</code></pre>
+<p>The pull request's URL works too. The drawer fills it every minute with the <code>gh</code> command line tool, so no tokens are used. The same pull request shows the same list in every chat. If <code>gh</code> is not logged in (<code>gh auth login</code>) or the pull request is not found, the list says so in one row.</p>
 </section>
 
 <section id="notify">
@@ -336,7 +359,7 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
   <li><b>5h and 7d</b>: how much of your plan's limits is used.</li>
 </ul>
 <p>The line below shows the permission mode, running commands and subagents, your MCP servers, the skills every new chat starts with (click to choose them), and what you saved.</p>
-<p>The <span class="i">󰄨</span> page adds it all up, for Claude and OpenAI: your plans' limits and when they reset, tokens by day and by model over 30 days, and your heaviest chats. It counts what you did in the terminal too, but only on this computer.</p>
+<p>The <span class="i">󰄨</span> button at the end of that line, beside the 5h and 7d meters, opens the usage page; click it again to go back. The page adds it all up, for Claude and OpenAI: your plans' limits and when they reset, tokens by day and by model over 30 days, and your heaviest chats. It counts what you did in the terminal too, but only on this computer.</p>
 </section>
 
 <section id="shortcuts">
@@ -385,7 +408,15 @@ input[type=search] { width: 100%; max-width: 420px; font: 15px Inter, system-ui,
   <span class="k">"agent_key"</span>: <span class="s">"&gt;"</span>,             <span class="c">// mentions a chat: one of &gt; # % &amp; ^ +</span>
   <span class="k">"skills"</span>: [<span class="s">"drawer"</span>],        <span class="c">// what every new chat knows</span>
   <span class="k">"hidden_models"</span>: [<span class="s">"haiku"</span>], <span class="c">// left out of the model menu</span>
-  <span class="k">"filter_order"</span>: [<span class="s">"user"</span>, <span class="s">"agent"</span>, <span class="s">"tool"</span>, <span class="s">"changes"</span>]
+  <span class="k">"filter_order"</span>: [<span class="s">"user"</span>, <span class="s">"agent"</span>, <span class="s">"tool"</span>, <span class="s">"changes"</span>],
+  <span class="k">"finder"</span>: {                    <span class="c">// Ctrl+P</span>
+    <span class="k">"layout"</span>: <span class="s">"flex"</span>,           <span class="c">// horizontal, vertical, flex</span>
+    <span class="k">"preview"</span>: true,
+    <span class="k">"preview_ratio"</span>: 0.55,      <span class="c">// 0.1 to 0.9</span>
+    <span class="k">"width"</span>: 0.94, <span class="k">"height"</span>: 0.9, <span class="c">// of the drawer, 0.3 to 1</span>
+    <span class="k">"prompt_position"</span>: <span class="s">"bottom"</span>, <span class="c">// top, bottom</span>
+    <span class="k">"sources"</span>: [<span class="s">"chats"</span>, <span class="s">"files"</span>, <span class="s">"notes"</span>] <span class="c">// which, in this order</span>
+  }
 }</code></pre>
 <p class="quiet">The comments are for you; leave them out, JSON has none. A name it does not know is refused with a message, so a typo does not go unnoticed. <code>drawer api --settings</code> prints the file's JSON Schema.</p>
 </section>
@@ -431,10 +462,12 @@ printf <span class="s">'{"query":"state"}\n'</span> | socat - UNIX-CONNECT:<span
 <tr><td><code>~/.local/state/drawer/</code></td><td>Your chats, drafts and layout, and the images you pasted</td></tr>
 <tr><td><code>~/.config/drawer/settings.json</code></td><td>Your settings file, if you made one</td></tr>
 <tr><td><code>$XDG_RUNTIME_DIR/drawer.sock</code></td><td>The socket that <code>drawer ctl</code> talks to</td></tr>
+<tr><td><code>$XDG_RUNTIME_DIR/drawer/hosts/</code></td><td>Where each chat's agent under Rex listens for the drawer</td></tr>
 <tr><td><code>$XDG_RUNTIME_DIR/drawer-status.json</code></td><td>How many chats wait, work and are done, for a status bar</td></tr>
 </tbody></table></div>
 <p>The voice is <a href="https://github.com/kyutai-labs/pocket-tts">Pocket TTS</a> by Kyutai, with the voices Kyutai publishes for it (“alba”, the default, is CC BY 4.0). Dictation is Parakeet Ultra by Moondream (CC BY 4.0), run by <a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a>. What the mic hears stays in memory and is never written to a file.</p>
-<p>The last button but one at the top, <span class="i">󰑓</span>, restarts the drawer as its newest build. Your chats come back, but an answer being written is lost, so wait until Claude is done.</p>
+<p>The last button but one at the top, <span class="i">󰑓</span>, restarts the drawer as its newest build. Your chats come back, and with the Rex server running so do their agents: each chat's Claude or Codex runs under Rex, not inside the drawer, so a restart, a crash or a rebuild does not stop it. An answer being written goes on, and what it wrote while the drawer was away shows when it is back; a question or a permission it was waiting on asks again. Without Rex the drawer runs the agents itself, as before, and an answer being written is lost at a restart.</p>
+<p>Rex's Mac and iPhone apps list each chat as a session named <code>drawer-chat-N</code>: they show what it is doing (working, waiting on you, done) and its conversation as text, read-only. On this computer, <code>rex capture -s drawer-chat-N</code> prints it.</p>
 </section>
 
 <section id="trouble">
@@ -478,7 +511,8 @@ const KEYS = [
     ["Ctrl+B N", "New tab, asking for its title first. Esc skips the title"],
     ["Ctrl+H|Ctrl+L", "Previous, next chat in this tab (when it is not split)"],
     ["Ctrl+R", "Rename the chat"],
-    ["Ctrl+B R", "Rename the tab"]]],
+    ["Ctrl+B R", "Rename the tab"],
+    ["Ctrl+B ]|Ctrl+B [", "The next or previous related chat: the chat that started them, then each chat it started"]]],
   ["Panes", [
     ["Ctrl+B %", "Split: a new chat on the right"],
     ['Ctrl+B "', "Split: a new chat below"],
@@ -511,6 +545,9 @@ const KEYS = [
     ["↑|↓", "Scroll, from the first or last line of the prompt"],
     ["PageUp|PageDown", "Scroll a page"],
     ["Ctrl+F", "Search this chat"],
+    ["Ctrl+P", "Find anything: chats, files, notes, lists, schedules, changes, actions"],
+    ["↑|↓", "In the finder: the result above or below (also Ctrl+P and Ctrl+N)"],
+    ["Enter|Ctrl+Enter", "In the finder: open the pick, or its other way (a chat in a pane beside, a file in its app)"],
     ["Enter|Shift+Enter", "In the search: older match, newer match"],
     ["Ctrl+C", "Copy the selected text"]]],
   ["Message by message, in normal mode", [
