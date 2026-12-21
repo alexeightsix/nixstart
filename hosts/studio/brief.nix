@@ -7,6 +7,7 @@ let
 
   runtimePath = lib.makeBinPath ([ cfg.uvPackage cfg.pythonPackage cfg.llmPackage pkgs.git pkgs.util-linux pkgs.coreutils pkgs.bash ]
     ++ lib.optional (cfg.hcPackage != null) cfg.hcPackage);
+  claudeDir = builtins.dirOf cfg.claudePath;
   # hc: either a package (bin/hc) or found in the system PATH.
   hcBin = if cfg.hcPackage != null then "${cfg.hcPackage}/bin/hc" else cfg.hcPath;
 
@@ -17,6 +18,7 @@ let
 
   runScript = pkgs.writeShellScript "brief-run" ''
     set -eu
+    export PATH="$PATH:${claudeDir}"
     cd ${cfg.repoDir}
     ${lib.optionalString (cfg.repoUrl != null) ''
       if [ ! -d .git ]; then
@@ -30,9 +32,10 @@ let
       # this unit's environment or credentials: pass what it needs through `env`.
       exec ${hcBin} run --bg --name "brief-$(date +%Y%m%d-%H%M)" \
         --label app=brief --label role=run --cwd ${cfg.repoDir} \
-        env PATH=${runtimePath}:/run/current-system/sw/bin \
+        env PATH=${runtimePath}:${claudeDir}:/run/current-system/sw/bin \
             UV_PYTHON_DOWNLOADS=never UV_PYTHON=${cfg.pythonPackage}/bin/python3 \
-            BRIEF_SECRETS_DIR=${cfg.secretsDir} \
+            BRIEF_SECRETS_DIR=${cfg.secretsDir} BRIEF_ENV=${cfg.env} \
+            HOME=${runHome} XDG_RUNTIME_DIR=/run/user/${toString cfg.herdrUid} \
         uv run --script brief.py
     '' else ''
       exec uv run --script brief.py
@@ -64,13 +67,28 @@ in
     schedule = mkOption {
       type = types.listOf types.str;
       default = [ "*-*-* 08,12,16,20:00:00" ];
-      description = "systemd OnCalendar expressions.";
+      description = "systemd OnCalendar expressions WITHOUT a zone; timeZone is appended to each.";
+    };
+    env = mkOption {
+      type = types.enum [ "dev" "prod" ];
+      default = "dev";
+      description = "BRIEF_ENV for the run (both modes). dev: the brief is written to files under state/out and never sent. prod: it is sent through the configured channel (Signal). Set \"prod\" only when real sends should start.";
+    };
+    timeZone = mkOption {
+      type = types.str;
+      default = "America/Toronto";
+      description = "IANA zone appended to every schedule entry (the host clock is UTC).";
+    };
+    claudePath = mkOption {
+      type = types.str;
+      default = "/run/current-system/sw/bin/claude";
+      description = "The claude CLI used by the summarizer (`claude -p`). Its directory is added to the run PATH; the run is root with HOME=/root, so it uses that user's Claude login.";
     };
 
     secretsDir = mkOption {
       type = types.path;
       default = "/var/lib/brief/secrets";
-      description = "Directory with one file per secret: signal_number, signal_group, llm_key, healthchecks_url, calendar_ics_urls. Created 0700, owned by the run user; BRIEF_SECRETS_DIR points here.";
+      description = "Directory with one file per secret: signal_number (the user's own number; linked device), llm_key, healthchecks_url, calendar_ics_urls. Created 0700, owned by the run user; BRIEF_SECRETS_DIR points here.";
     };
 
     runInHerdr = mkOption {
@@ -129,6 +147,7 @@ in
           UV_PYTHON_DOWNLOADS = "never";
           UV_PYTHON = "${cfg.pythonPackage}/bin/python3";
           BRIEF_SECRETS_DIR = cfg.secretsDir;
+          BRIEF_ENV = cfg.env;
           HOME = runHome;
         } // lib.optionalAttrs cfg.runInHerdr {
           XDG_RUNTIME_DIR = "/run/user/${toString cfg.herdrUid}";
@@ -151,7 +170,7 @@ in
         after = [ "network-online.target" ];
         wants = [ "network-online.target" ];
         timerConfig = {
-          OnCalendar = cfg.schedule;
+          OnCalendar = map (e: "${e} ${cfg.timeZone}") cfg.schedule;
           Persistent = true;
           Unit = "brief.service";
         };
@@ -172,7 +191,7 @@ in
   ]);
 
   # --- sops-nix wiring (when studio imports sops-nix) -------------------------------------
-  #   sops.secrets = lib.genAttrs [ "signal_number" "signal_group" "llm_key" "healthchecks_url" "calendar_ics_urls" ]
+  #   sops.secrets = lib.genAttrs [ "signal_number" "llm_key" "healthchecks_url" "calendar_ics_urls" ]
   #     (n: { sopsFile = ./secrets.yaml; key = "brief/${n}"; owner = "root" /* the run user: root with runInHerdr */; path = "/var/lib/brief/secrets/${n}"; });
   #   (or per secret: sops.secrets."brief/signal_number" = { owner = "root" /* the run user: root with runInHerdr */; path = "/var/lib/brief/secrets/signal_number"; };)
   #   services.brief.secretsDir = "/var/lib/brief/secrets";

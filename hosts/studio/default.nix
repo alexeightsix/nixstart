@@ -36,7 +36,6 @@
     signal.enable = true;
     repoDir = "/root/brief";
     secretsDir = "/root/brief/secrets";
-    schedule = [ "*-*-* 08,12,16,20:00:00 America/Toronto" ];
   };
   system.stateVersion = "26.11";
 }
