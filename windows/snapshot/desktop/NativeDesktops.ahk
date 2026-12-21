@@ -26,6 +26,16 @@ desktopRules.Set(
     "fsquirt.exe", 9
 )
 
+; One app per desktop that is always there: opened when this script starts and
+; whenever the desktop is visited, brought to the front by Win+number, and kept
+; maximized. Closed, it stays closed until the next visit.
+homeApps := Map(
+    1, EnvGet("LOCALAPPDATA") "\Superlogical\Rex\rexapp.exe",
+    2, A_ProgramFiles "\Mozilla Firefox\firefox.exe",
+    5, EnvGet("LOCALAPPDATA") "\Programs\Obsidian\Obsidian.exe"
+)
+SetTimer OpenHomeApps, -5000   ; after Windows has started its own sign-in apps
+
 SetTimer RouteAppWindows, 750
 RouteAppWindows()
 
@@ -74,6 +84,8 @@ RouteAppWindows() {
             if exe = "Ableton Live 12 Suite.exe" && InStr(WinGetTitle(hwnd), "Ableton Live 12 Suite")
                 && WinGetMinMax(hwnd) = 0
                 WinMaximize hwnd
+            if IsHomeApp(exe) && WinGetMinMax(hwnd) = 0 && IsMainWindow(hwnd) && OnCurrentDesktop(hwnd)
+                WinMaximize hwnd   ; current desktop only, as this also activates
         } catch {
             ; A window may close between enumeration and inspection, or belong
             ; to an elevated process (e.g. an installer) we can't query.
@@ -81,7 +93,93 @@ RouteAppWindows() {
     }
 }
 
-; Taskbar: auto-hidden on desktops 1 (Ableton) and 2 (Rex), always visible on the others.
+IsHomeApp(exe) {
+    global homeApps
+    for , path in homeApps {
+        if path ~= "i)\\\Q" exe "\E$"
+            return true
+    }
+    return false
+}
+
+; Not a dialog (owned, or no maximize button), F11 full screen (no sizing
+; border) or Firefox's video pop-out.
+IsMainWindow(hwnd) {
+    style := WinGetStyle(hwnd)
+    title := WinGetTitle(hwnd)
+    return (style & 0x10000) && (style & 0x40000)   ; WS_MAXIMIZEBOX, WS_THICKFRAME
+        && !DllCall("GetWindow", "Ptr", hwnd, "UInt", 4, "Ptr")   ; GW_OWNER
+        && title && title != "Picture-in-Picture"
+}
+
+OnCurrentDesktop(hwnd) {
+    global desktopDll
+    return DllCall(desktopDll "\GetWindowDesktopNumber", "Ptr", hwnd, "Int")
+        = DllCall(desktopDll "\GetCurrentDesktopNumber", "Int")
+}
+
+; The app's topmost real window on any desktop, or 0. In F11 full screen it has
+; no sizing border, so only visibility, a title and no owner are required.
+HomeWindow(index) {
+    global homeApps
+    SplitPath homeApps[index], &exe
+    DetectHiddenWindows true   ; windows on other desktops count as hidden
+    for hwnd in WinGetList("ahk_exe " exe) {
+        try {
+            if DllCall("IsWindowVisible", "Ptr", hwnd, "Int") && WinGetTitle(hwnd)
+                && WinGetTitle(hwnd) != "Picture-in-Picture"
+                && !DllCall("GetWindow", "Ptr", hwnd, "UInt", 4, "Ptr")
+                return hwnd
+        }
+    }
+    return 0
+}
+
+; Opens the desktop's app unless it has a window. True if it was launched.
+OpenHomeApp(index) {
+    global homeApps
+    static launched := Map()
+    if !homeApps.Has(index) || HomeWindow(index)
+        return false
+    ; It may still be starting from a moment ago.
+    if launched.Has(index) && A_TickCount - launched[index] < 15000
+        return false
+    launched[index] := A_TickCount
+    try Run '"' homeApps[index] '"', EnvGet("USERPROFILE")
+    return true
+}
+
+OpenHomeApps() {
+    global homeApps
+    for index in homeApps
+        OpenHomeApp(index)
+}
+
+; Opens the app if needed and gives it focus once its window is there, unless
+; you have moved to another desktop by then.
+ShowHomeApp(index) {
+    global desktopDll
+    OpenHomeApp(index)
+    deadline := A_TickCount + 10000
+    SetTimer Focus, 100
+    Focus()
+    Focus() {
+        hwnd := 0
+        if DllCall(desktopDll "\GetCurrentDesktopNumber", "Int") != index || A_TickCount > deadline {
+            SetTimer Focus, 0
+            return
+        }
+        try {
+            hwnd := HomeWindow(index)
+            if hwnd && OnCurrentDesktop(hwnd) {
+                SetTimer Focus, 0
+                WinActivate hwnd
+            }
+        }
+    }
+}
+
+; Taskbar: auto-hidden on desktops 1 (Ableton), 2 (Rex) and 6 (Obsidian), always visible on the others.
 ; Polling catches every way of switching (Win+number, Ctrl+Win+arrows, Task View).
 SetTimer UpdateTaskbar, 150
 OnMessage DllCall("RegisterWindowMessageW", "Str", "TaskbarCreated", "UInt"), (*) => UpdateTaskbar(true)
@@ -93,7 +191,15 @@ UpdateTaskbar(force := false) {
     desktop := DllCall(desktopDll "\GetCurrentDesktopNumber", "Int")
     if desktop < 0
         return
-    hide := desktop = 0 || desktop = 1
+    ; However the desktop was reached. Focus is left alone here, so picking
+    ; another window from the taskbar or Task View still works.
+    static lastDesktop := -1
+    if desktop != lastDesktop {
+        if lastDesktop >= 0
+            OpenHomeApp(desktop)
+        lastDesktop := desktop
+    }
+    hide := desktop = 0 || desktop = 1 || desktop = 5
     if hide = lastHide && !force
         return
     data := Buffer(A_PtrSize = 8 ? 48 : 36, 0)   ; APPBARDATA
@@ -104,7 +210,7 @@ UpdateTaskbar(force := false) {
 }
 
 SwitchDesktop(index) {
-    global desktopDll
+    global desktopDll, homeApps
     count := DllCall(desktopDll "\GetDesktopCount", "Int")
     if index >= count
         return
@@ -112,7 +218,10 @@ SwitchDesktop(index) {
     ; Windows can leave keyboard focus on a window from the previous desktop,
     ; so the next key press lands there. Hand focus to the new desktop.
     Sleep 60
-    FocusTopWindowOnDesktop(index)
+    if homeApps.Has(index)
+        ShowHomeApp(index)
+    else
+        FocusTopWindowOnDesktop(index)
 }
 
 FocusTopWindowOnDesktop(index) {
