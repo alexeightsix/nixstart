@@ -241,7 +241,7 @@ in
     bindsym $mod+Shift+Up move up
     bindsym $mod+Shift+Right move right
 
-    # $mod+h is Hex's dictation key (hold to talk); Hex grabs it itself.
+    bindsym $mod+h split h
     bindsym $mod+v split v
     bindsym $mod+f fullscreen toggle
     bindsym $mod+g layout tabbed
