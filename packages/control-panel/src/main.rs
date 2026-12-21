@@ -26,6 +26,9 @@ use gpui::{
 use ui::theme::*;
 use ui::{Tip, Tooltip, badge, button, card, heading, icon, row, sub_row, switch};
 
+/// The Backup tab's data: ~/dev's backup to the VM (packages/backup-dev).
+mod backup;
+
 const SCRIPT: &str = include_str!("../panel.zsh");
 
 /// Line icons (../icons), compiled in. Drawn in black and tinted when
@@ -74,6 +77,7 @@ icons! {
     INFO = "info.svg",
     CHECK = "check.svg",
     ALERT = "alert.svg",
+    BACKUP = "backup.svg",
 }
 
 /// A bluetooth device as bluez reports it.
@@ -1178,10 +1182,38 @@ struct Panel {
     last_enforced: Option<Instant>,
     message: SharedString,
     failed: bool,
+    /// The Backup tab: what backup-dev last recorded, re-read every couple of
+    /// seconds; "Back up now" pressed and not yet running; and why starting
+    /// one failed.
+    backup: backup::Backup,
+    backup_starting: bool,
+    backup_error: Option<String>,
 }
 
 impl Panel {
     fn new(cx: &mut Context<Self>) -> Self {
+        // The Backup tab, re-read on its own: its files, and the timer.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let b = cx.background_executor().spawn(async { backup::read() }).await;
+                let alive = this
+                    .update(cx, |this, cx| {
+                        if this.backup_starting && b.running() {
+                            this.backup_starting = false;
+                        }
+                        this.backup = b;
+                        // Relative times ("12 min ago") move on regardless.
+                        cx.notify();
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        })
+        .detach();
+
         // Poll, so a device that connects or drops on its own shows up.
         cx.spawn(async move |this, cx| {
             loop {
@@ -1234,7 +1266,174 @@ impl Panel {
             last_enforced: None,
             message: "".into(),
             failed: false,
+            backup: backup::read(),
+            backup_starting: false,
+            backup_error: None,
         }
+    }
+
+    /// Start a backup (the timer's service), and show it starting until the
+    /// script reports it running.
+    fn back_up_now(&mut self, cx: &mut Context<Self>) {
+        self.backup_starting = true;
+        self.backup_error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async { backup::start() }).await;
+            this.update(cx, |this, cx| {
+                if let Err(e) = result {
+                    this.backup_starting = false;
+                    this.backup_error = Some(e);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The Backup tab: the last run and "Back up now", the schedule and
+    /// where it goes, rsync's output when it failed, and the recent runs.
+    fn backup_section(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let b = &self.backup;
+        let running = self.backup_starting || b.running();
+
+        let (glyph, tint, title, mut lines) = match &b.last {
+            None => (
+                INFO,
+                None,
+                "No backup yet".to_string(),
+                vec![("The first runs a couple of minutes after login".to_string(), SUBTLE)],
+            ),
+            Some(r) if r.running() => (
+                CLOCK,
+                Some(GOLD),
+                "Backing up…".to_string(),
+                vec![(
+                    format!("Started {} ({})", r.started_local, r.started.map(backup::ago).unwrap_or_default()),
+                    SUBTLE,
+                )],
+            ),
+            Some(r) => {
+                let mut l = vec![(
+                    format!(
+                        "{}{}",
+                        r.finished_local,
+                        r.duration.map(|d| format!(" · took {}", backup::took(d))).unwrap_or_default()
+                    ),
+                    SUBTLE,
+                )];
+                if r.ok() {
+                    l.extend(backup::sent_text(r).map(|t| (t, SUBTLE)));
+                } else {
+                    l.push((r.message.clone(), LOVE));
+                }
+                (
+                    if r.ok() { CHECK } else { ALERT },
+                    Some(if r.ok() { FOAM } else { LOVE }),
+                    format!(
+                        "{} {}",
+                        if r.ok() { "Backed up" } else { "Failed" },
+                        r.finished.map(backup::ago).unwrap_or_default()
+                    ),
+                    l,
+                )
+            }
+        };
+        if self.backup_starting && !b.running() {
+            lines.insert(0, ("Starting…".to_string(), GOLD));
+        }
+        if let Some(e) = &self.backup_error {
+            lines.push((e.clone(), LOVE));
+        }
+        let now_button = button("backup-now", if running { "Running" } else { "Back up now" }, !running)
+            .when(!running, |d| d.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.back_up_now(cx))));
+        let last = card().child(row(
+            badge(glyph, tint.is_some(), tint.unwrap_or(FOAM)),
+            title,
+            lines,
+            now_button,
+        ));
+
+        let next = match b.next {
+            Some(t) if t > backup::now() => format!("Next backup in {}", backup::span(t - backup::now())),
+            Some(_) => "Next backup due now".to_string(),
+            None => "Not scheduled: the backup-dev timer is not running".to_string(),
+        };
+        let destination = b
+            .last
+            .as_ref()
+            .map(|r| r.destination.clone())
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| "root@vm:/mnt/backup/hosts/xps/dev".into());
+        let schedule = card().child(row(
+            badge(CLOCK, false, IRIS),
+            next,
+            [
+                Some(("At login, then every hour · one way, nothing deleted".to_string(), SUBTLE)),
+                Some((format!("~/dev to {}", destination.trim_start_matches("root@")), MUTED)),
+                b.newest_snapshot().map(|l| (format!("Newest snapshot {l}"), MUTED)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            div(),
+        ));
+
+        let log = (!b.log_tail.is_empty()).then(|| {
+            card()
+                .p_3()
+                .font_family(MONO)
+                .text_xs()
+                .text_color(rgb(SUBTLE))
+                .children(b.log_tail.iter().map(|l| div().child(l.clone())))
+        });
+
+        let history = card().children(b.history.iter().enumerate().map(|(i, r)| {
+            let detail = if r.ok() {
+                backup::sent_text(r).unwrap_or_else(|| r.message.clone())
+            } else {
+                r.message.clone()
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_4()
+                .py(px(8.))
+                .when(i > 0, |d| d.border_t_1().border_color(rgb(OVERLAY)))
+                .child(icon(if r.ok() { CHECK } else { ALERT }, 15., if r.ok() { FOAM } else { LOVE }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().text_sm().text_color(rgb(TEXT)).child(r.finished_local.clone()))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(if r.ok() { SUBTLE } else { LOVE }))
+                                .truncate()
+                                .child(detail),
+                        ),
+                )
+                .child(div().text_xs().text_color(rgb(MUTED)).child(r.duration.map(backup::took).unwrap_or_default()))
+        }));
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(last)
+            .child(schedule)
+            .when_some(log, |d, log| d.child(div().pt_3().child(heading("Last log"))).child(log))
+            .child(div().pt_3().child(heading("History")))
+            .child(if b.history.is_empty() {
+                card().p_4().text_sm().text_color(rgb(MUTED)).child("No runs yet")
+            } else {
+                history
+            })
     }
 
     /// Show tab `k`, from its top.
@@ -2087,6 +2286,11 @@ impl Render for Panel {
                 section("Wallpaper").child(card().child(grid)).into_any_element(),
             ));
         }
+        sections.push((
+            "Backup",
+            BACKUP,
+            section("Backup").child(self.backup_section(cx)).into_any_element(),
+        ));
         if let Some(system) = system {
             sections.push(("System", REBUILD, section("System").child(system).into_any_element()));
         }
@@ -2203,6 +2407,7 @@ impl Render for Panel {
                 "System" if s.disk_boot.is_some_and(|(free, size)| size > 0 && free * 10 < size) => {
                     Some(LOVE)
                 }
+                "Backup" if self.backup.failed() => Some(LOVE),
                 _ => None,
             }
         };

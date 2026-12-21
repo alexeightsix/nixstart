@@ -28,6 +28,7 @@
     ./desktop/power/idle.nix
 
     ../packages/control-panel/home.nix
+    ../packages/backup-dev/home.nix
 
     ./desktop/apps/ghostty.nix
     ./desktop/apps/vicinae.nix
