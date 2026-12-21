@@ -40,17 +40,15 @@
   };
 
   # studio, the VM (hosts/studio): agents' builds (studio.sh) and ~/dev's
-  # backup reach it as root@studio. shortcut: the tailnet gives the name
-  # "studio" to the Windows desktop and calls the VM studio-1, so the name
-  # is pointed at the VM's tailnet address here; drop the HostName line once
-  # the Windows machine is renamed in the Tailscale admin console.
+  # backup reach it as root@studio. Its tailnet name is studio-vm (the
+  # Windows desktop is studio-windows); its host key is pinned here.
   programs.ssh.extraConfig = ''
-    Host studio studio-1
-      HostName 100.70.108.68
+    Host studio
+      HostName studio-vm
       HostKeyAlias studio
   '';
   programs.ssh.knownHosts.studio = {
-    hostNames = [ "studio" "studio-1" "100.70.108.68" ];
+    hostNames = [ "studio" "studio-vm" "100.70.108.68" ];
     publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKoqQUPVUGcEzJStdHFCVaM+dtk4n8CtD8qz+gUOmZqw";
   };
 
