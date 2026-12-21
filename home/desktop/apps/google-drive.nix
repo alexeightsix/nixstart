@@ -4,7 +4,8 @@
 #   ~/dev/spotlight/drive/My Drive
 #   ~/dev/spotlight/drive/Shared with me
 #
-# and, from the personal account (alexlatour@gmail.com), its Audio folder:
+# and, from the personal account (alexlatour@gmail.com), the studio PC's
+# audio work (the dev folder that Drive for desktop backs up from "My Computer"):
 #
 #   ~/Audio
 #
@@ -32,8 +33,7 @@
 #   client in the "rclone" project of alexlatour@gmail.com's Google Cloud:
 #   https://rclone.org/drive/#making-your-own-client-id
 #   rclone config create gdrive-personal drive scope=drive.readonly \
-#     client_id=<id> client_secret=<secret> \
-#     root_folder_id=1gcN3lbF-QNsmEg3OGSIvd9apOBdzlEFf   # the Audio folder
+#     client_id=<id> client_secret=<secret>
 #     log in as alexlatour@gmail.com
 #   systemctl --user start google-drive-audio
 #
@@ -71,7 +71,7 @@ let
         ]
         ++ extraFlags
       );
-      ExecStop = ''/run/wrappers/bin/fusermount3 -u "${dir}"'';
+      ExecStop = ''/run/wrappers/bin/fusermount3 -uz "${dir}"'';
       Restart = "on-failure";
       RestartSec = 10;
     };
@@ -86,8 +86,11 @@ in
   ];
   # Skipped until the gdrive-personal remote exists (see the top).
   systemd.user.services.google-drive-audio =
-    lib.recursiveUpdate (mount "gdrive-personal" "${config.home.homeDirectory}/Audio" [ ])
+    lib.recursiveUpdate
+      (mount "gdrive-personal" "${config.home.homeDirectory}/Audio" [
+        "--drive-root-folder-id 1nQWtuzUFoeFmDWyrInvRFknAqoHjt2aq" # My Computer/dev
+      ])
       {
-        Service.ExecCondition = "${pkgs.gnugrep}/bin/grep -q '^\\[gdrive-personal\\]' ${rcloneConfig}";
+        Service.ExecCondition = "${pkgs.gnugrep}/bin/grep -qxF '[gdrive-personal]' ${rcloneConfig}";
       };
 }
