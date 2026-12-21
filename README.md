@@ -91,7 +91,8 @@ Instructions for coding agents (Claude Code) working on this config:
 
 - [compiling-rust](home/dev/skills/compiling-rust/SKILL.md): how to build,
   test and work on the Rust apps (the control panel, the shared ui crate,
-  weather-wallpaper). Agents do all of it in the VM (`root@vm`, over SSH),
+  weather-wallpaper). Agents do all of it on studio (`root@studio`, over SSH,
+  the headless VM used for agents and for the xps laptop's backup),
   with Nix setting up the environment, and clean up after themselves; only
   the final apply runs on the laptop.
 

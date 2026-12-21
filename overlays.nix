@@ -23,9 +23,10 @@ inputs: final: prev: {
 
   herdr-app = final.callPackage ./packages/herdr-app { };
 
-  tern = final.callPackage ./packages/tern { };
-
   claude-desktop = final.callPackage ./packages/claude-desktop { };
+  # Hex from upstream's prebuilt binary; the flake input gives its module and
+  # desktop entry (packages/hex).
+  hex-bin = final.callPackage ./packages/hex { src = inputs.hex; };
 
   opencode-desktop = final.callPackage ./packages/opencode-desktop { };
 
@@ -54,26 +55,5 @@ inputs: final: prev: {
       '';
     });
   };
-
-  # witr builds itself; this only lifts its package into the same namespace
-  # as everything else so modules do not have to reach into `inputs`.
-  #
-  # Its checkPhase does not survive a Linux sandbox, so the tests are off.
-  # Both failures are in the harness rather than the program — every
-  # `Building subPackage` step passes and the binary is fine:
-  #
-  #   internal/launchd   launchd is macOS-only, so on Linux the package has no
-  #                      eligible files at all and `go test ./...` fails at
-  #                      setup with "build constraints exclude all Go files".
-  #   internal/proc      TestGetLockedFilesFindsHeldLock asserts that a lock it
-  #                      just took shows up in /proc; inside the sandbox it
-  #                      does not.
-  #
-  # Narrower options do not cover both: -skip takes a test name, and the
-  # launchd failure is a whole package failing to configure, which has no test
-  # name to skip. Upstream would have to fix the filter in its own flake.
-  witr = (inputs.witr.packages.${prev.stdenv.hostPlatform.system}.default).overrideAttrs (_: {
-    doCheck = false;
-  });
 
 }

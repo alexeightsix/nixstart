@@ -26,7 +26,7 @@ use gpui::{
 use ui::theme::*;
 use ui::{Tip, Tooltip, badge, button, card, heading, icon, row, sub_row, switch};
 
-/// The Backup tab's data: ~/dev's backup to the VM (packages/backup-dev).
+/// The Backup tab's data: ~/dev's backup to studio (packages/backup-dev).
 mod backup;
 
 const SCRIPT: &str = include_str!("../panel.zsh");
@@ -1365,18 +1365,14 @@ impl Panel {
             .as_ref()
             .map(|r| r.destination.clone())
             .filter(|d| !d.is_empty())
-            .unwrap_or_else(|| "root@vm:/mnt/backup/hosts/xps/dev".into());
+            .unwrap_or_else(|| "root@studio:/mnt/backup/hosts/xps/dev".into());
         let schedule = card().child(row(
             badge(CLOCK, false, IRIS),
             next,
-            [
-                Some(("At login, then every hour · one way, nothing deleted".to_string(), SUBTLE)),
-                Some((format!("~/dev to {}", destination.trim_start_matches("root@")), MUTED)),
-                b.newest_snapshot().map(|l| (format!("Newest snapshot {l}"), MUTED)),
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            vec![
+                ("At login, then every hour · rsync, one way, nothing deleted".to_string(), SUBTLE),
+                (format!("~/dev to {}", destination.trim_start_matches("root@")), MUTED),
+            ],
             div(),
         ));
 

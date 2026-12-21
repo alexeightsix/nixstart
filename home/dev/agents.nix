@@ -48,8 +48,6 @@ in
       pkgs.herdr
       pkgs.herdr-app
 
-      pkgs.tern # packages/tern, Stencil's terminal workspace
-
       # Lets Claude Code see the screen and use the mouse and keyboard. It is
       # an MCP server, added to Claude Code once by hand:
       # ("computer-use" is reserved for Claude Code's macOS-only built-in):
