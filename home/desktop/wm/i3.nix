@@ -242,6 +242,9 @@ in
     bindsym $mod+Shift+Right move right
 
     bindsym $mod+h split h
+    # Hex dictation (Hex is in toggle mode). i3 owns the key, not Hex: Hex's
+    # own listener for command+z also fired on Ctrl+Z and swallowed undo.
+    bindsym $mod+z exec --no-startup-id ${pkgs.hex-bin}/bin/hex dictation toggle
     bindsym $mod+v split v
     bindsym $mod+f fullscreen toggle
     bindsym $mod+g layout tabbed

@@ -1,6 +1,10 @@
-# Hex, local voice dictation: hold the shortcut, speak, and it types into the
-# focused window. On i3/X11 Hex grabs its shortcut itself, so nothing is bound
-# in i3. The package ships anomaly.hex.desktop for the launcher.
+# Hex, local voice dictation: press the shortcut, speak, press it again, and
+# it types into the focused window. The shortcut is i3's $mod+z
+# (desktop/wm/i3.nix), which runs `hex dictation toggle`. Hex's own
+# dictation_hotkey is parked on option+shift+f12 (it cannot be none; set with
+# `hex settings set`), because its listener for command+z also caught Ctrl+Z
+# and swallowed undo everywhere. The package ships anomaly.hex.desktop for the
+# launcher.
 { inputs, pkgs, ... }:
 {
   imports = [ inputs.hex.homeManagerModules.hex ];
