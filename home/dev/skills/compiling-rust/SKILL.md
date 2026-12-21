@@ -10,8 +10,8 @@ description: How to build, test, run and work on the Rust apps in ~/nixstart (pa
 Agents build, test and run the Rust apps **on studio**, never on this
 laptop. Studio is `root@studio`, a headless NixOS VM on the user's desktop,
 reached over Tailscale SSH (no password). It is used for two things: agents'
-work, as here, and the backup of the xps laptop (this machine's ~/dev, in
-/mnt/backup/hosts/xps/dev, from packages/backup-dev). Whatever the task is, building, testing,
+work, as here, and the backup of the laptop (this machine's ~/dev, in
+/mnt/backup/hosts/laptop/dev, from packages/backup-dev). Whatever the task is, building, testing,
 running the app, trying a dependency or a script:
 
 1. **On studio.** Through `studio.sh` (below), which copies the working tree to

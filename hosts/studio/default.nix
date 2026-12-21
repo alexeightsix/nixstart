@@ -22,7 +22,7 @@
   services.tailscale.enable = true;
   virtualisation.docker.enable = true;
   security.sudo.wheelNeedsPassword = false;
-  # Backups are pushed here, each host into hosts/<host> (the xps laptop:
+  # Backups are pushed here, each host into hosts/<host> (the laptop:
   # packages/backup-dev, owned studio). Nothing on studio pulls them.
   systemd.tmpfiles.rules = [ "d /mnt/backup/hosts 0755 studio users -" ];
   fileSystems."/mnt/backup" = {

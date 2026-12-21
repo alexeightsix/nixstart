@@ -1,7 +1,7 @@
 # backup-dev: back up ~/dev from this laptop to studio, with rsync.
 #
 # One way: laptop -> studio (root@studio), into
-#   /mnt/backup/hosts/xps/dev/
+#   /mnt/backup/hosts/laptop/dev/
 # New files are added and changed ones overwritten; nothing on studio is
 # ever deleted (no --delete: a file removed here stays there), and nothing
 # comes back. The folder holds this backup and nothing else. Build output and
@@ -18,7 +18,7 @@
 
 host=${BACKUP_DEV_HOST:-root@studio}
 src=${BACKUP_DEV_SRC:-$HOME/dev}
-root=${BACKUP_DEV_ROOT:-/mnt/backup/hosts/xps/dev}
+root=${BACKUP_DEV_ROOT:-/mnt/backup/hosts/laptop/dev}
 state=${XDG_STATE_HOME:-$HOME/.local/state}/backup-dev
 log=$state/rsync.log
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=10)
@@ -58,7 +58,7 @@ prepare='
 set -e
 root=$1
 mountpoint -q /mnt/backup
-for d in /mnt/backup/hosts/xps "$root"; do
+for d in "${root%/*}" "$root"; do
   [ -d "$d" ] || install -d -o studio -g users -m 0755 "$d"
 done
 '

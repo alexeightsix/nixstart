@@ -1365,7 +1365,7 @@ impl Panel {
             .as_ref()
             .map(|r| r.destination.clone())
             .filter(|d| !d.is_empty())
-            .unwrap_or_else(|| "root@studio:/mnt/backup/hosts/xps/dev".into());
+            .unwrap_or_else(|| "root@studio:/mnt/backup/hosts/laptop/dev".into());
         let schedule = card().child(row(
             badge(CLOCK, false, IRIS),
             next,
