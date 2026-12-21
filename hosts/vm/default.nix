@@ -30,6 +30,10 @@
   services.openssh = { enable = true; settings.PermitRootLogin = "no"; };
   services.tailscale.enable = true;
   virtualisation.docker.enable = true;
+  # Agents and rustc share 12 GB at most, so a spike swaps instead of getting
+  # something killed. Low swappiness: only when memory is really short.
+  swapDevices = [ { device = "/var/lib/swapfile"; size = 8 * 1024; } ];
+  boot.kernel.sysctl."vm.swappiness" = 10;
   security.sudo.wheelNeedsPassword = false;
   # Backups are pushed here, each host into hosts/<host> (the laptop:
   # packages/backup-dev, owned vm). Nothing on the VM pulls them.

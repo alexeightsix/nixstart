@@ -12,15 +12,15 @@ The older `configuration.nix` and `install.sh` at the top of this folder are an 
 
 | Item | Value |
 |---|---|
-| Hyper-V VM | `vm` (was `nixos`), Generation 2, Secure Boot off, 4 vCPU, 1–8 GB dynamic RAM, 64 GB `nixos.vhdx` |
+| Hyper-V VM | `vm` (was `nixos`), Generation 2, Secure Boot off, 8 vCPU, 1–12 GB dynamic RAM, 64 GB `nixos.vhdx`. Changed December 21, 2026 from 4 vCPU and 8 GB; the PC keeps the rest for Ableton. 8 GB swap file at `/var/lib/swapfile` |
 | Starts with Windows | Yes: Automatic Start Action = Always start, Stop = Shut down |
 | Network | Internal switch `NixNAT` + `New-NetNat` on `192.168.100.0/24`. Host is `192.168.100.1`, VM is `192.168.100.10` (static; the NAT has no DHCP) |
 | SSH from the LAN | Host port 22 → VM:22 (`Add-NetNatStaticMapping`), firewall rule "NixOS VM SSH" limited to `LocalSubnet` |
 | SSH from this PC | `ssh vm@192.168.100.10` with this PC's `~/.ssh/id_rsa` (in `vm`'s `~/.ssh/authorized_keys`). VM host key: `SHA256:B42F0guA1VFP/fv4f5HyGie+5GsWh1qEqeayfegEeKY` (ED25519) |
 | SSH from anywhere | Tailscale, machine name `vm` (was `studio-vm`), 100.70.108.68. Tailscale SSH works as `root` and `vm` |
-| User | `vm` (`studio` for part of December 21, 2026): wheel + docker, passwordless sudo, console auto-login, bash |
+| User | `vm` (`studio` for part of December 21, 2026): wheel + docker, passwordless sudo, console auto-login, zsh |
 | Backup drive | Physical disk 0, **WD Blue SA510 1 TB**, passed through to the VM (offline in Windows). btrfs partition labeled `Backup`, UUID `9e0a2469-3e12-4cda-871b-1bb91a782ead`, mounted read-write at `/mnt/backup` with `nofail`. Holds **only** `hosts/legacy/` (the old backup, for example `hosts/legacy/home/alex/dev`; read-only ACL for uid 1000, now `vm`) and `hosts/<host>/` for the hourly pushes (`hosts/laptop/dev/`). The old OS root that was also on this drive was deleted on December 21, 2026 |
-| Software | SSH, Tailscale, Docker, a Rex server (as `vm`), a Herdr server (as `root`), Rust, make, Bun, Node, rsync, a plain Neovim, and the `brief` bot with what it needs (`claude`, git, signal-cli in Docker) |
+| Software | SSH, Tailscale, Docker, a Rex server (as `vm`), a Herdr server (as `root`), Rust, make, Bun, Node, rsync, a plain Neovim, the laptop's zsh setup and command-line tools (`hosts/vm/zsh.nix`), and the `brief` bot with what it needs (`claude`, git, signal-cli in Docker) |
 
 The other 1 TB drive (WD_BLACK) is the Windows boot drive. The Samsung 850 EVO 250 GB showed no partitions and is untouched.
 

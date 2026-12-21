@@ -44,7 +44,7 @@ if (-not (Get-NetNat -Name $NatName -ErrorAction SilentlyContinue)) {
     New-NetNat -Name $NatName -InternalIPInterfaceAddressPrefix "$Prefix.0/24" | Out-Null
 }
 
-# 4. VM: Gen 2, Secure Boot off, 4 GB dynamic RAM, 4 vCPU, 64 GB dynamic disk (skipped if it exists)
+# 4. VM: Gen 2, Secure Boot off, 4 GB dynamic RAM, 8 vCPU, 64 GB dynamic disk (skipped if it exists)
 Step "Creating VM $VmName"
 if (Get-VM -Name $VmName -ErrorAction SilentlyContinue) {
     Write-Host "    VM '$VmName' already exists - keeping it"
@@ -54,7 +54,7 @@ if (Get-VM -Name $VmName -ErrorAction SilentlyContinue) {
     New-VM -Name $VmName -Generation 2 -MemoryStartupBytes 4GB -NewVHDPath $vhd -NewVHDSizeBytes 64GB -SwitchName $SwitchName | Out-Null
 }
 if ((Get-VM -Name $VmName).State -eq 'Off') {
-    Set-VM -Name $VmName -ProcessorCount 4 -DynamicMemory -MemoryMinimumBytes 1GB -MemoryMaximumBytes 8GB -AutomaticCheckpointsEnabled $false -AutomaticStartAction Start -AutomaticStartDelay 0 -AutomaticStopAction ShutDown
+    Set-VM -Name $VmName -ProcessorCount 8 -DynamicMemory -MemoryMinimumBytes 1GB -MemoryMaximumBytes 12GB -AutomaticCheckpointsEnabled $false -AutomaticStartAction Start -AutomaticStartDelay 0 -AutomaticStopAction ShutDown
     Set-VMFirmware -VMName $VmName -EnableSecureBoot Off
 }
 Get-VMNetworkAdapter -VMName $VmName | Connect-VMNetworkAdapter -SwitchName $SwitchName
