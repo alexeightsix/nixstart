@@ -1,5 +1,5 @@
-# What the VM carries, and nothing else: SSH, Tailscale and Docker (default.nix), the Rex
-# and Herdr servers, and the tools below.
+# What the VM carries, and nothing else: SSH, Tailscale and Docker (default.nix), the brief
+# bot (brief.nix), the Rex and Herdr servers, and the tools below.
 { pkgs, lib, rex, ... }:
 let
   rexPkg = rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
@@ -14,7 +14,10 @@ in {
     gnumake
     bun nodejs # npm comes with nodejs
     neovim # no config
+    claude-code git uv # for brief (brief.nix): its summaries, and working on it
   ]);
+
+  nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "claude-code";
 
   # Both servers run in their account's user manager, from boot.
   users.users.vm.linger = true;

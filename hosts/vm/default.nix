@@ -6,7 +6,7 @@
   # The nixstart commit deployed, for `nixos-version --json` ("<rev>-dirty"
   # when deployed from uncommitted changes).
   system.configurationRevision = rev;
-  imports = [ ./hardware-configuration.nix ./tools.nix ];
+  imports = [ ./hardware-configuration.nix ./tools.nix ./brief.nix ];
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
   networking.hostName = "vm";
@@ -37,6 +37,13 @@
   fileSystems."/mnt/backup" = {
     device = "/dev/disk/by-uuid/9e0a2469-3e12-4cda-871b-1bb91a782ead"; fsType = "btrfs";
     options = [ "nofail" "x-systemd.device-timeout=10s" ];
+  };
+  # The brief bot: a timer that runs /root/brief in a Herdr terminal, as root.
+  services.brief = {
+    enable = true;
+    repoDir = "/root/brief";
+    secretsDir = "/root/brief/secrets";
+    signal.enable = true;
   };
   system.stateVersion = "26.11";
 }

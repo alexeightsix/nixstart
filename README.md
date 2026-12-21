@@ -30,7 +30,8 @@ sudo nixos-rebuild switch --flake .#laptop
 that runs Windows. The Rust apps are built on it, and the laptop's hourly backup
 of `~/dev` (`packages/backup-dev`) lands there in `/mnt/backup/hosts/laptop/dev/`.
 It has SSH, Tailscale, Docker, a Rex server (as `vm`), a Herdr server (as `root`), Rust,
-make, Bun, Node, rsync and a plain Neovim (`hosts/vm/tools.nix`).
+make, Bun, Node, rsync and a plain Neovim (`hosts/vm/tools.nix`), and it runs the
+`brief` bot (`hosts/vm/brief.nix`) with the Claude Code, git and uv that needs.
 
 It lives in `hosts/vm/` rather than `system/`: it is a small config of its own,
 on the stable NixOS release, and uses none of the shared `system/` and `home/`
