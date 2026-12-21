@@ -38,6 +38,7 @@
     ./desktop/apps/network.nix
     ./desktop/apps/google-drive.nix
     ./desktop/apps/hex.nix
+    ./desktop/apps/vault-sync.nix
 
     ./dev/git.nix
     ./dev/neovim.nix

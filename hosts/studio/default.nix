@@ -6,7 +6,7 @@
   # The nixstart commit deployed, for `nixos-version --json` ("<rev>-dirty"
   # when deployed from uncommitted changes).
   system.configurationRevision = rev;
-  imports = [ ./hardware-configuration.nix ./extras.nix ];
+  imports = [ ./hardware-configuration.nix ./extras.nix ./brief.nix ];
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
   networking.hostName = "studio";
@@ -28,6 +28,14 @@
   fileSystems."/mnt/backup" = {
     device = "/dev/disk/by-uuid/9e0a2469-3e12-4cda-871b-1bb91a782ead"; fsType = "btrfs";
     options = [ "nofail" "x-systemd.device-timeout=10s" ];
+  };
+  # The Signal briefing bot. Its code is the working repo /root/brief, built by
+  # the agents in herdr there; the vault comes from the laptop (vault-sync.nix).
+  services.brief = {
+    enable = true;
+    signal.enable = true;
+    repoDir = "/root/brief";
+    secretsDir = "/root/brief/secrets";
   };
   system.stateVersion = "26.11";
 }
