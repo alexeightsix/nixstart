@@ -12,10 +12,13 @@ desktopRules.CaseSense := "Off"
 desktopRules.Set(
     "TONEX.exe", 1,
     "Ableton Live 12 Suite.exe", 0,
+    "rexapp.exe", 1,
     "chrome.exe", 2,
     "firefox.exe", 2,
     "ChatGPT.exe", 3,
     "claude.exe", 3,
+    "Obsidian.exe", 5,
+    "Zoom.exe", 6,
     "SystemSettings.exe", 9,
     "SndVol.exe", 9,
     "Focusrite Control.exe", 9,
