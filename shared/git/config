@@ -1,0 +1,13 @@
+# Included by git on both systems. Name and email are set per machine.
+[init]
+	defaultBranch = main
+[merge]
+	conflictstyle = zdiff3
+[pull]
+	rebase = true
+[advice]
+	skippedCherryPicks = false
+[delta]
+	# n and N move between diff sections
+	navigate = true
+	dark = false

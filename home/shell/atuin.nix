@@ -22,14 +22,7 @@ in
     enable = true;
     enableZshIntegration = false;
     flags = [ "--disable-up-arrow" ];
-    settings = {
-      style = "compact";
-      show_preview = true;
-      show_help = false;
-      show_tabs = false;
-      ai.enabled = true;
-      ai.model = "max";
-    };
+    settings = builtins.fromTOML (builtins.readFile ../../shared/atuin/config.toml);
   };
 
   # The same guard the integration uses: atuin's widgets need the line editor.

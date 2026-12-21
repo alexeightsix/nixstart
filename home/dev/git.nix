@@ -12,23 +12,16 @@ in
     settings = {
       user.name = cfg.user.fullName;
       user.email = cfg.user.email;
-
-      init.defaultBranch = "main";
-      merge.conflictstyle = "zdiff3";
-      pull.rebase = true;
-      advice.skippedCherryPicks = false;
     };
+    includes = [ { path = "${cfg.shared}/git/config"; } ];
   };
 
   # .gitconfig set core.pager and interactive.diffFilter to delta by hand;
-  # the module does both, and keeps the two in step.
+  # the module does both, and keeps the two in step. Its options are in
+  # shared/git/config.
   programs.delta = {
     enable = true;
     enableGitIntegration = true;
-    options = {
-      navigate = true; # n and N move between diff sections
-      dark = false; # or light = true, or omit for auto-detection
-    };
   };
 
   programs.gh = {

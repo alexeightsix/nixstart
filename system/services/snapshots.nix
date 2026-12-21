@@ -3,7 +3,7 @@
 # The root filesystem is a NixOS generation and rolls back from the boot menu;
 # /home is the one directory that is neither reproducible nor disposable.
 #
-# The layout matches what the `restore` alias in dotfiles/zsh/alias expects:
+# The layout matches what the `restore` alias in shared/zsh/alias expects:
 # snapper's own /home/.snapshots/<number>/snapshot/<path>. Snapshots are not
 # backups — they die with the filesystem holding them.
 {

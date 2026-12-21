@@ -12,7 +12,8 @@ NixOS with this config, on two machines and a VM:
 | displays | `dock` — follows the monitor | `monitors` — fixed, both always attached |
 | RAM RGB | soldered, none | Fury Renegade, held dark |
 
-`system/` and `home/` are shared. What differs lives in one file per machine —
+`system/` and `home/` are shared. Settings that Windows and the VM use as well (zsh, aliases,
+Atuin, git, Neovim, the command-line tools) are in [`shared/`](shared/README.md). What differs lives in one file per machine —
 `system/machine-laptop.nix` and `system/machine-studio.nix` — each importing
 its own hardware module. `system/hardware/xps13.nix` and
 `system/hardware/desktop.nix` are deliberately *not* in `system/default.nix`:
@@ -30,12 +31,13 @@ sudo nixos-rebuild switch --flake .#laptop
 that runs Windows. The Rust apps are built on it, and the laptop's hourly backup
 of `~/dev` (`packages/backup-dev`) lands there in `/mnt/backup/hosts/laptop/dev/`.
 It has SSH, Tailscale, Docker, a Rex server (as `vm`), a Herdr server (as `root`), Rust,
-make, Bun, Node, rsync and a plain Neovim (`hosts/vm/tools.nix`), and it runs the
+make, Bun, Node, rsync and a plain Neovim (`hosts/vm/tools.nix`), the laptop's zsh setup
+(`hosts/vm/zsh.nix`), and it runs the
 `brief` bot (`hosts/vm/brief.nix`) with the Claude Code, git and uv that needs.
 
 It lives in `hosts/vm/` rather than `system/`: it is a small config of its own,
-on the stable NixOS release, and uses none of the shared `system/` and `home/`
-modules. Deploy it from the laptop:
+on the stable NixOS release, and uses none of the `system/` and `home/` modules,
+only `shared/`. Deploy it from the laptop:
 
 ```sh
 nixos-rebuild switch --flake .#vm --target-host root@vm
