@@ -74,6 +74,19 @@
   # and the internal mic simply do not appear.
   hardware.firmware = [ pkgs.sof-firmware ];
 
+  # On 2026-12-21 the card came up on the "off" profile after a boot (no
+  # speaker, no mic, only "Dummy Output"), likely because the SOF card was not
+  # ready when WirePlumber chose. HiFi is the profile with the speaker and the
+  # internal mic, so it is pinned.
+  services.pipewire.wireplumber.extraConfig."51-xps-audio-profile" = {
+    "monitor.alsa.rules" = [
+      {
+        matches = [ { "device.name" = "~alsa_card\\..*sof_sdw.*"; } ];
+        actions.update-props."device.profile" = "HiFi";
+      }
+    ];
+  };
+
   # The fingerprint reader in the "Platinum Backlit ... with Fingerprint
   # Reader" option. fprintd drives it for login and sudo; if enrolment
   # fails, this is the thing to turn off first — nothing else depends on it.
