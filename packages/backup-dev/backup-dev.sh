@@ -4,8 +4,8 @@
 #   /mnt/backup/hosts/xps/dev/
 # New files are added and changed ones overwritten; nothing on studio is
 # ever deleted (no --delete: a file removed here stays there), and nothing
-# comes back. The folder holds this backup and nothing else. Excludes and
-# owner (studio:users) are those of studio's pull job (nixstart hosts/studio/backup-pull.nix).
+# comes back. The folder holds this backup and nothing else. Build output and
+# caches are left out; files are owned studio:users there.
 #
 # The record is rsync's own log, $XDG_STATE_HOME/backup-dev/rsync.log: its
 # --stats for each run, between two lines of this script's,

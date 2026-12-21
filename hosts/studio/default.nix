@@ -6,7 +6,7 @@
   # The nixstart commit deployed, for `nixos-version --json` ("<rev>-dirty"
   # when deployed from uncommitted changes).
   system.configurationRevision = rev;
-  imports = [ ./hardware-configuration.nix ./extras.nix ./backup-pull.nix ];
+  imports = [ ./hardware-configuration.nix ./extras.nix ];
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
   networking.hostName = "studio";
@@ -22,6 +22,9 @@
   services.tailscale.enable = true;
   virtualisation.docker.enable = true;
   security.sudo.wheelNeedsPassword = false;
+  # Backups are pushed here, each host into hosts/<host> (the xps laptop:
+  # packages/backup-dev, owned studio). Nothing on studio pulls them.
+  systemd.tmpfiles.rules = [ "d /mnt/backup/hosts 0755 studio users -" ];
   fileSystems."/mnt/backup" = {
     device = "/dev/disk/by-uuid/9e0a2469-3e12-4cda-871b-1bb91a782ead"; fsType = "btrfs";
     options = [ "nofail" "x-systemd.device-timeout=10s" ];
