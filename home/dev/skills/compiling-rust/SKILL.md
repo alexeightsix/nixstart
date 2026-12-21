@@ -50,10 +50,12 @@ installs the result on this machine (see Applying).
 Build only the app's compiled layer, not the whole system:
 
     ~/skills/compiling-rust/vm.sh -- sh -c \
-      'nix build --no-link -L "path:$PWD#nixosConfigurations.laptop.pkgs.control-panel.passthru.binary" 2>&1 \
-         | grep -E "(error|warning)(\[|:)" -A8 | head -80'
+      'nix build --no-link -L "path:$PWD#nixosConfigurations.laptop.pkgs.control-panel.passthru.binary" > build.log 2>&1
+       rc=$?; grep -E "(error|warning)(\[|:)|Killed" -A8 build.log | head -80; echo "exit $rc"'
 
-Without `-L` nothing prints, so a clean build shows no output. crane runs
+Write the log to a file and filter that. Never pipe `nix build` straight
+into `head`: when head has its lines it closes the pipe and the build dies
+with it, looking like a success. crane runs
 `cargo test` in its check phase, so a build that succeeds passed its tests.
 To see them, in the same run: `nix log <the .drv it built> | grep -E '^test |test result'`.
 
