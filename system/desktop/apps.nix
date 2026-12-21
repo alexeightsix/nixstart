@@ -14,6 +14,7 @@
     zoom-us
     teams-for-linux # Microsoft dropped its Linux client; this is the community wrapper
     telegram-desktop
+    signal-desktop
 
     # notes, api, db
     obsidian
