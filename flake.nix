@@ -144,6 +144,7 @@
         studio = inputs.nixpkgs-studio.lib.nixosSystem {
           system = "x86_64-linux";
           modules = [ ./hosts/studio ];
+          specialArgs.rev = self.rev or self.dirtyRev or null;
         };
       };
 

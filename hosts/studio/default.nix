@@ -1,8 +1,11 @@
 # studio, the VM: NixOS Hyper-V guest on the desktop, root@studio over Tailscale.
 # Deployed from the laptop: nixos-rebuild switch --flake ~/nixstart#studio --target-host root@studio
 # (its /etc/nixos is retired; edit here).
-{ config, ... }:
+{ config, rev ? null, ... }:
 {
+  # The nixstart commit deployed, for `nixos-version --json` ("<rev>-dirty"
+  # when deployed from uncommitted changes).
+  system.configurationRevision = rev;
   imports = [ ./hardware-configuration.nix ./extras.nix ./backup-pull.nix ];
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
