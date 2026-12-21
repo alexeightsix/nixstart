@@ -119,12 +119,6 @@ let
   barOutputs = lib.concatMapStrings (o: "output ${o}\n    ") desktop.barOutputs;
 in
 {
-  # In the launcher too (AGENTS.md); $mod+a below is the usual way.
-  home.packages = [ pkgs.drawer ];
-  # How agents drive the drawer (`drawer ctl`), for Claude Code and the rest.
-  home.file.".claude/skills/drawer/SKILL.md".source = ../../../packages/drawer/skill/SKILL.md;
-  home.file.".agents/skills/drawer/SKILL.md".source = ../../../packages/drawer/skill/SKILL.md;
-
   xdg.configFile."i3/config".text = ''
     set $mod Mod4
 
@@ -164,11 +158,10 @@ in
     # windows there (class "zoom"). From system/desktop/apps.nix.
     exec --no-startup-id zoom
 
-    # Chrome on $mod+3, and a terminal on $mod+1. The terminal gets a class of
-    # its own so only this one is pinned: assigning com.mitchellh.ghostty
-    # would send every $mod+Return to workspace 1 as well.
+    # Chrome on $mod+3, and Herdr on $mod+4 (also $mod+a) — the assigns below
+    # put them there. Workspace 1 starts empty.
     exec --no-startup-id ${lib.getExe pkgs.google-chrome}
-    exec --no-startup-id ${lib.getExe config.programs.ghostty.package} --class=com.mitchellh.ghostty.login
+    exec --no-startup-id ${pkgs.herdr-app}/bin/herdr-app
 
     bindsym XF86AudioRaiseVolume exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ +10%
     bindsym XF86AudioLowerVolume exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ -10%
@@ -255,19 +248,12 @@ in
     bindsym $mod+e layout toggle split
     bindsym $mod+Shift+space floating toggle
     bindsym $mod+space focus mode_toggle
-    # The drawer (packages/drawer): opens if closed, closes if open. With
-    # Shift it only shows (never hides, never starts a chat), pushing the
-    # tiled windows left instead of floating over them;
-    # $mod+n opens it, or starts another chat in the open one. The control
-    # panel's drawer shares its edge, so it steps aside first (--make-way).
-    # Double quotes: i3 splits commands at `;` and does not count single
-    # quotes as quoting, so 'a; b' ran as two broken halves.
-    bindsym $mod+a exec --no-startup-id "sh -c 'control-panel --make-way; exec ${lib.getExe pkgs.drawer}'"
-    bindsym $mod+Shift+a exec --no-startup-id "sh -c 'control-panel --make-way; exec ${lib.getExe pkgs.drawer} --push'"
-    bindsym $mod+n exec --no-startup-id "sh -c 'control-panel --make-way; exec ${lib.getExe pkgs.drawer} --new'"
+    # Herdr's workspace, the same as $mod+4. (The agent drawer that had this
+    # key is its own repository now, ~/projects/drawer, and not installed.)
+    bindsym $mod+a ${wsSwitch 4}
     # The control panel (packages/control-panel): in drawer mode, the
-    # default, opens if closed and closes if open, taking the agent drawer's
-    # place while it is out; in full screen mode, goes to its workspace.
+    # default, opens if closed and closes if open; in full screen mode, goes
+    # to its workspace.
     bindsym $mod+s exec --no-startup-id control-panel --toggle
 
     assign [class="^zoom$"] number 7
@@ -279,7 +265,8 @@ in
     # `number 6` is "6" on the primary screen, as with workspace 10 below.
     assign [class="(?i)obsidian"] number 6
     assign [class="^Google-chrome$"] 3
-    assign [class="^com.mitchellh.ghostty.login$"] number 1
+    # Herdr: one window over herdr-core's terminals, started at login.
+    assign [class="^herdr-app$"] number 4
     # No assign for the control panel: in full screen mode it moves itself to the workspace set
     # in its own settings (packages/control-panel).
 
@@ -291,12 +278,6 @@ in
     # the net under that, not the fix.
     for_window [class="(?i)flameshot"] floating enable
 
-    # The drawer: floating above everything, on every workspace. It sizes
-    # and places itself (packages/drawer/src/i3.rs).
-    for_window [class="^drawer$"] floating enable, sticky enable, border pixel 0
-    # Its notification banners: on top, everywhere, and never taking focus.
-    for_window [class="^drawer-notice$"] floating enable, sticky enable, border pixel 0
-    no_focus [class="^drawer-notice$"]
 
     ${builtins.readFile ./i3-colors.conf}
 

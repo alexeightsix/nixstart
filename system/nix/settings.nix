@@ -39,7 +39,7 @@
       options = "--delete-older-than 30d";
     };
 
-    # Builds run at idle CPU and IO priority, so a long compile (the drawer's
+    # Builds run at idle CPU and IO priority, so a long compile (GPUI's
     # Rust dependencies, say) never locks up the desktop: they get whatever
     # the session leaves ("ensure when building we dont lock up the CPU").
     daemonCPUSchedPolicy = "idle";
@@ -54,7 +54,7 @@
     settings.cores = 6;
 
     # Keep what builds were built from. The Rust apps' dependency layers
-    # (GPUI's ~700 crates, packages/control-panel and packages/drawer) are
+    # (GPUI's ~700 crates, packages/control-panel) are
     # build-time only, so GC used to delete them and the next build compiled
     # them all again, now on six cores. With these, anything the current
     # system was built from stays until its generation goes.

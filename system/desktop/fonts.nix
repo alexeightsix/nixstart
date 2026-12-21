@@ -8,7 +8,7 @@
       nerd-fonts.jetbrains-mono
       jetbrains-mono
       noto-fonts
-      inter # the drawer's interface font (packages/drawer)
+      inter # the control panel's interface font (packages/ui)
       noto-fonts-color-emoji
     ];
 

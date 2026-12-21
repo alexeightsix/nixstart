@@ -31,7 +31,6 @@
 
     ./desktop/apps/ghostty.nix
     ./desktop/apps/vicinae.nix
-    ./desktop/apps/drawer.nix
     ./desktop/apps/flameshot.nix
     ./desktop/apps/dunst.nix
     ./desktop/apps/gtk.nix

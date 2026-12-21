@@ -48,6 +48,8 @@ in
       pkgs.herdr
       pkgs.herdr-app
 
+      pkgs.tern # packages/tern, Stencil's terminal workspace
+
       # Lets Claude Code see the screen and use the mouse and keyboard. It is
       # an MCP server, added to Claude Code once by hand:
       # ("computer-use" is reserved for Claude Code's macOS-only built-in):
@@ -60,22 +62,6 @@ in
       # mid-rebuild, and a sudo prompt nothing can answer.
       agentApply
     ];
-
-    # Codex runs commands in a sandbox that cannot reach the drawer's socket.
-    # These few are let out of it: what every drawer chat is told to do on each
-    # turn. Not all of `drawer ctl`, whose `shell` would be a way out of the
-    # sandbox for anything.
-    # A copy, not home.file: Codex skips rules files that are symlinks.
-    home.activation.codexRules =
-      let
-        rules = pkgs.writeText "drawer.rules" ''
-          prefix_rule(pattern = ["drawer", "ctl", ["state", "messages", "tag", "change"]], decision = "allow")
-          prefix_rule(pattern = ["drawer", "ctl", "widget", "todo"], decision = "allow")
-        '';
-      in
-      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        run install -Dm 0644 ${rules} ~/.codex/rules/drawer.rules
-      '';
 
     # GTK and Qt apps join the accessibility bus only with this on, so the
     # desktop MCP server can read their buttons and fields by name.
@@ -108,16 +94,26 @@ in
       move_tab_next = "ctrl+shift+right"
     '';
 
-    # How agents build the Rust apps here: through the capped Nix daemon, the
-    # fast binary-only loop, offline Cargo.lock changes, the shared ui crate
-    # (packages/drawer/ui) and applying. The repo's skills live in
-    # home/dev/skills; .claude/skills links to them so Claude finds them in
-    # the checkout, and this links them for every session, since builds are
-    # started from elsewhere too (~, the drawer).
-    home.file.".claude/skills/compiling-rust/SKILL.md".source = ./skills/compiling-rust/SKILL.md;
-    # How to fill a drawer chat's Changes filter (the user's review of every
-    # edit) and keep each change small; loaded into every drawer chat
-    # (home/desktop/apps/drawer.nix).
-    home.file.".claude/skills/drawer-changes/SKILL.md".source = ./skills/drawer-changes/SKILL.md;
+    # The skills live in this repository, home/dev/skills, one folder each.
+    # Every folder there is linked, live (into the checkout, not the store, so
+    # an edit needs no rebuild), where agents look for skills: ~/.claude/skills
+    # for Claude Code and ~/.agents/skills for Codex and the rest. ~/skills is
+    # the whole folder, for you. A new folder is linked at the next apply;
+    # home/dev/skills-off holds the ones that are kept but not linked.
+    home.file =
+      let
+        link = config.lib.file.mkOutOfStoreSymlink;
+        dir = "${cfg.checkout}/home/dev/skills";
+        names = lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./skills));
+      in
+      {
+        "skills".source = link dir;
+      }
+      // lib.listToAttrs (
+        lib.concatMap (name: [
+          (lib.nameValuePair ".claude/skills/${name}" { source = link "${dir}/${name}"; })
+          (lib.nameValuePair ".agents/skills/${name}" { source = link "${dir}/${name}"; })
+        ]) names
+      );
   };
 }

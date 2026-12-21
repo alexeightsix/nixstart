@@ -47,22 +47,10 @@ let
   patch = json.generate "claude-plugins.json" {
     extraKnownMarketplaces = marketplaces;
     enabledPlugins = lib.genAttrs plugins (_: true);
-    # The drawer's todo list stays true: before a drawer chat's turn ends,
-    # `drawer hook stop` sends Claude back, once, if the list was not updated
-    # since the user's last message or a step is left in progress. Outside the
-    # drawer (no DRAWER_CHAT) it does nothing. Ours, like the keys above: jq's
-    # `*` replaces arrays, so `hooks.Stop` is whole here.
-    hooks.Stop = [
-      {
-        hooks = [
-          {
-            type = "command";
-            command = "drawer hook stop";
-            timeout = 10;
-          }
-        ];
-      }
-    ];
+    # Ours, like the keys above: jq's `*` replaces arrays, so `hooks.Stop` is
+    # whole here. Empty since the drawer (and its `drawer hook stop`) left
+    # this repository; set rather than dropped, so the old entry goes too.
+    hooks.Stop = [ ];
   };
 
   emptySettings = json.generate "claude-settings.json" { };

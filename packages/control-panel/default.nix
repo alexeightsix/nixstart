@@ -64,8 +64,8 @@ let
   '';
 
   # Only what the binary is built from, so editing home.nix or nixos.nix does
-  # not recompile it. Rooted at packages/ for the ui crate it shares with the
-  # drawer (packages/drawer/ui, by path); the build runs in control-panel/.
+  # not recompile it. Rooted at packages/ for the ui crate (packages/ui, by
+  # path); the build runs in control-panel/.
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -74,8 +74,8 @@ let
       ./src
       ./panel.zsh
       ./icons
-      ../drawer/ui/Cargo.toml
-      ../drawer/ui/src
+      ../ui/Cargo.toml
+      ../ui/src
     ];
   };
 

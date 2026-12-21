@@ -23,15 +23,13 @@ inputs: final: prev: {
 
   herdr-app = final.callPackage ./packages/herdr-app { };
 
+  tern = final.callPackage ./packages/tern { };
+
   claude-desktop = final.callPackage ./packages/claude-desktop { };
 
   opencode-desktop = final.callPackage ./packages/opencode-desktop { };
 
   control-panel = final.callPackage ./packages/control-panel {
-    craneLib = inputs.crane.mkLib final;
-  };
-
-  drawer = final.callPackage ./packages/drawer {
     craneLib = inputs.crane.mkLib final;
   };
 
