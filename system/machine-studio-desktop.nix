@@ -6,14 +6,14 @@
 { ... }:
 {
   imports = [
-    ./hardware/hw-desktop.nix
+    ./hardware/hw-studio-desktop.nix
     ./hardware/desktop.nix
     # The Fury Renegade DIMMs, held dark. Desktop only — importing it here is
     # the gate; see the header in that file.
     ./hardware/rgb.nix
   ];
 
-  networking.hostName = "desktop";
+  networking.hostName = "studio-desktop";
 
   nixstart.system = {
     # First-boot password only, and world-readable in the store — run

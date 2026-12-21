@@ -1,11 +1,11 @@
-# backup-dev: back up ~/dev from this laptop to studio, with rsync.
+# backup-dev: back up ~/dev from this machine to the VM, with rsync.
 #
-# One way: laptop -> studio (root@studio), into
-#   /mnt/backup/hosts/laptop/dev/
-# New files are added and changed ones overwritten; nothing on studio is
+# One way: this machine -> the VM (root@vm), into
+#   /mnt/backup/hosts/<this machine's hostname>/dev/
+# New files are added and changed ones overwritten; nothing on the VM is
 # ever deleted (no --delete: a file removed here stays there), and nothing
 # comes back. The folder holds this backup and nothing else. Build output and
-# caches are left out; files are owned studio:users there.
+# caches are left out; files are owned vm:users there.
 #
 # The record is rsync's own log, $XDG_STATE_HOME/backup-dev/rsync.log: its
 # --stats for each run, between two lines of this script's,
@@ -16,9 +16,9 @@
 # control panel's Backup tab reads it. A second run while one is going exits
 # at once.
 
-host=${BACKUP_DEV_HOST:-root@studio}
+host=${BACKUP_DEV_HOST:-root@vm}
 src=${BACKUP_DEV_SRC:-$HOME/dev}
-root=${BACKUP_DEV_ROOT:-/mnt/backup/hosts/laptop/dev}
+root=${BACKUP_DEV_ROOT:-/mnt/backup/hosts/$HOSTNAME/dev}
 state=${XDG_STATE_HOME:-$HOME/.local/state}/backup-dev
 log=$state/rsync.log
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=10)
@@ -51,22 +51,22 @@ fail() {
 
 [ -d "$src" ] || fail "$src does not exist" 1
 
-# On studio, before copying: the backup drive is mounted (not the bare mount
-# point, which would fill studio's own disk), and the folders exist; they
-# are made only when missing, owned by studio as the pull job's would be.
+# On the VM, before copying: the backup drive is mounted (not the bare mount
+# point, which would fill the VM's own disk), and the folders exist; they
+# are made only when missing, owned by vm as the pull job's would be.
 prepare='
 set -e
 root=$1
 mountpoint -q /mnt/backup
 for d in "${root%/*}" "$root"; do
-  [ -d "$d" ] || install -d -o studio -g users -m 0755 "$d"
+  [ -d "$d" ] || install -d -o vm -g users -m 0755 "$d"
 done
 '
 if ! out=$(ssh "${ssh_opts[@]}" "$host" bash -c "$(printf '%q' "$prepare")" _ "$root" 2>&1); then
   if ssh "${ssh_opts[@]}" "$host" true 2> /dev/null; then
-    fail "studio's backup drive (/mnt/backup) is not ready${out:+: $out}" 1
+    fail "the VM's backup drive (/mnt/backup) is not ready${out:+: $out}" 1
   else
-    fail "studio ($host) is not reachable" 1
+    fail "the VM ($host) is not reachable" 1
   fi
 fi
 
@@ -75,7 +75,7 @@ fi
 # build output and caches. The log gets the stats and errors, not a line per
 # file (--log-file-format=''); what rsync prints to stderr (ssh's errors) is
 # added after, in the log's format.
-err=$(rsync -aH --partial --timeout=300 --stats --chown=studio:users \
+err=$(rsync -aH --partial --timeout=300 --stats --chown=vm:users \
   --log-file="$log" --log-file-format='' \
   -e "ssh ${ssh_opts[*]}" \
   --exclude=node_modules/ --exclude=target/ --exclude=.direnv/ \

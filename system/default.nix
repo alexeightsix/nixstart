@@ -3,7 +3,7 @@
 # Machine-specific hardware modules are NOT here — system/hardware/xps13.nix
 # and system/hardware/desktop.nix contradict each other (kvm-intel against
 # kvm-amd, Xe2 force_probe against amdgpu) and are imported by the machine
-# file that wants them: system/machine-laptop.nix, system/machine-desktop.nix.
+# file that wants them: system/machine-laptop.nix, system/machine-studio-desktop.nix.
 {
   imports = [
     ./options.nix

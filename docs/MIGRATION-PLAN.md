@@ -6,7 +6,7 @@
 The workstation currently runs Fedora on its M.2. That install is being
 destroyed deliberately. Windows moves from the small SATA SSD onto the M.2 and
 grows to fill it; NixOS is then installed onto the SSD Windows vacated, using
-`system/machine-desktop.nix` from this repo.
+`system/machine-studio-desktop.nix` from this repo.
 
 ---
 
@@ -180,20 +180,20 @@ sudo scripts/install/install.sh "$WIN" --swap 32G
 ```
 
 The machine is detected from DMI and printed first — on this board it resolves
-to `desktop`. Pass it explicitly (`install.sh desktop "$WIN"`) to be certain.
+to `studio-desktop`. Pass it explicitly (`install.sh studio-desktop "$WIN"`) to be certain.
 
 Do **not** pass `--luks`: that is the laptop's choice.
 
 `install.sh` partitions, formats btrfs with `@ @home @nix @log`, writes
-`system/hardware/hw-desktop.nix` and `filesystems-desktop.nix`, adds the
-import, and runs `nixos-install --flake .#desktop`.
+`system/hardware/hw-studio-desktop.nix` and `filesystems-studio-desktop.nix`, adds the
+import, and runs `nixos-install --flake .#studio-desktop`.
 
 ---
 
 ## 5. Phase 3 — verify, restore, push
 
 1. Boot NixOS. Check network, i3, and both outputs at the modes in
-   `system/machine-desktop.nix`: `DisplayPort-1` 3840x2160@30 at `0x0`,
+   `system/machine-studio-desktop.nix`: `DisplayPort-1` 3840x2160@30 at `0x0`,
    `HDMI-A-0` 1920x1080@60 at `3840x0`.
 2. Reconnect the backup disk and restore:
    ```bash
@@ -205,8 +205,8 @@ import, and runs `nixos-install --flake .#desktop`.
    ```
 3. Confirm the boot menu offers Windows as well as NixOS. If not, use the
    firmware boot menu or add an entry pointing at the M.2 ESP.
-4. **Commit and push** the generated `hw-desktop.nix` and
-   `filesystems-desktop.nix` — see `AGENT-PROMPT.md`.
+4. **Commit and push** the generated `hw-studio-desktop.nix` and
+   `filesystems-studio-desktop.nix` — see `AGENT-PROMPT.md`.
 5. Only once both OSes boot and the restore is verified may the `Backup` disk
    be reused. Confirm with the user first.
 

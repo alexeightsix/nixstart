@@ -1,8 +1,8 @@
 # nixstart
 
-NixOS with this config, on two machines:
+NixOS with this config, on two machines and a VM:
 
-| | `laptop` | `desktop` |
+| | `laptop` | `studio-desktop` |
 |---|---|---|
 | board | Dell XPS 13 9350 | MSI PRO B650M-A WIFI (MS-7D77) |
 | CPU | Core Ultra 7 258V (Lunar Lake) | Ryzen 9 7900X |
@@ -13,16 +13,72 @@ NixOS with this config, on two machines:
 | RAM RGB | soldered, none | Fury Renegade, held dark |
 
 `system/` and `home/` are shared. What differs lives in one file per machine —
-`system/machine-laptop.nix` and `system/machine-desktop.nix` — each importing
+`system/machine-laptop.nix` and `system/machine-studio-desktop.nix` — each importing
 its own hardware module. `system/hardware/xps13.nix` and
 `system/hardware/desktop.nix` are deliberately *not* in `system/default.nix`:
 they contradict each other (`kvm-intel` against `kvm-amd`, Xe2 `force_probe`
 against `amdgpu`), so the machine file imports the one that is true.
 
 ```sh
-sudo nixos-rebuild switch --flake .#desktop
+sudo nixos-rebuild switch --flake .#studio-desktop
 sudo nixos-rebuild switch --flake .#laptop
 ```
+
+### The VM
+
+`vm` is a headless NixOS guest in Hyper-V, on `studio-desktop`'s hardware while
+that runs Windows. The Rust apps are built on it, and the laptop's hourly backup
+of `~/dev` (`packages/backup-dev`) lands there in `/mnt/backup/hosts/laptop/dev/`.
+It has SSH, Tailscale, Docker, a Rex server (as `vm`), a Herdr server (as `root`), Rust,
+make, Bun, Node, rsync and a plain Neovim (`hosts/vm/tools.nix`).
+
+It lives in `hosts/vm/` rather than `system/`: it is a small config of its own,
+on the stable NixOS release, and uses none of the shared `system/` and `home/`
+modules. Deploy it from the laptop:
+
+```sh
+nixos-rebuild switch --flake .#vm --target-host root@vm
+```
+
+`vm` is also its user account and its name on the tailnet. It used to be called
+`studio`.
+
+### Tailscale
+
+Every device is on one private Tailscale network, where they reach each other by
+name from anywhere:
+
+| Device | Name on Tailscale | Notes |
+| --- | --- | --- |
+| XPS (laptop) | `laptop` | NixOS |
+| Studio (desktop) | `studio-windows` | while it runs Windows; it has no entry for NixOS yet, so run `tailscale up` there once |
+| VM | `vm` | runs inside the studio PC; shown as `studio-vm` until it is renamed in the Tailscale admin console |
+| Pixel 9a | `phone` | |
+| GL.iNet router | `router` | |
+
+The main traffic is the XPS connecting to `root@vm` over SSH, to deploy the VM, to
+build Rust on it and for the backup below. Its address and host key are in
+`system/services/tailscale.nix`. No device shares its local network or is an exit
+node for the others.
+
+### Backup
+
+The laptop pushes; the VM has no backup timer of its own.
+
+1. Two minutes after login, and an hour after each run, a user timer on the XPS
+   starts `backup-dev` (`packages/backup-dev`).
+2. It copies `~/dev` with rsync, over SSH on Tailscale, to `root@vm`.
+3. The files land on the backup drive in the studio PC, in
+   `/mnt/backup/hosts/<hostname>/dev/` (`hosts/laptop/dev/` for the XPS).
+
+It adds and updates files and never deletes any on the VM. It skips
+`node_modules/`, `target/`, `.direnv/`, `result*` and `.cache/`. Nothing is backed
+up while the laptop is asleep or offline, or while the studio PC is off. The log is
+`~/.local/state/backup-dev/rsync.log`, also shown in the control panel's Backup tab.
+
+### Windows
+
+For Windows 11 setup, see [`windows/`](windows/).
 
 ## Install
 
@@ -65,8 +121,8 @@ sudo nixos-rebuild switch --flake .#laptop
    ```
 
    Which machine is detected from DMI — a Dell XPS is `laptop`, anything else
-   is `desktop` — and printed before anything happens. Pass it explicitly
-   (`install.sh desktop /dev/sdb`) to override. `--luks` is the laptop's
+   is `studio-desktop` — and printed before anything happens. Pass it explicitly
+   (`install.sh studio-desktop /dev/sdb`) to override. `--luks` is the laptop's
    choice; the desktop does not leave the desk.
 
    This erases the disk. Add `--dry-run` first to see the plan.
@@ -91,8 +147,8 @@ Instructions for coding agents (Claude Code) working on this config:
 
 - [compiling-rust](home/dev/skills/compiling-rust/SKILL.md): how to build,
   test and work on the Rust apps (the control panel, the shared ui crate,
-  weather-wallpaper). Agents do all of it on studio (`root@studio`, over SSH,
-  the headless VM used for agents and for the laptop's backup),
+  weather-wallpaper). Agents do all of it on the VM (`root@vm`, over SSH,
+  the headless `vm`),
   with Nix setting up the environment, and clean up after themselves; only
   the final apply runs on the laptop.
 

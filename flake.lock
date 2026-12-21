@@ -256,7 +256,7 @@
         "type": "github"
       }
     },
-    "nixpkgs-studio": {
+    "nixpkgs-vm": {
       "locked": {
         "lastModified": 1797808816,
         "narHash": "sha256-vJFigjmXHH8iHNqF5rExgZeRZktXNgyxaGLo+jFnY28=",
@@ -476,7 +476,7 @@
         "hex": "hex",
         "home-manager": "home-manager_3",
         "nixpkgs": "nixpkgs_4",
-        "nixpkgs-studio": "nixpkgs-studio",
+        "nixpkgs-vm": "nixpkgs-vm",
         "rex": "rex",
         "rose-pine-gtk-theme": "rose-pine-gtk-theme",
         "sops-nix": "sops-nix",
