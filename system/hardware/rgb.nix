@@ -7,7 +7,7 @@
 # that fails on every boot.
 #
 # That is why this is not in system/default.nix. It is imported by
-# system/machine-studio-desktop.nix and by nothing else; the import is the gate.
+# system/machine-studio.nix and by nothing else; the import is the gate.
 #
 # Originally `cargo install fury-renegade-rgb` into ~/.cargo/bin, with a unit
 # whose ExecStart had $HOME baked in by an unquoted heredoc. The ExecStart is

@@ -41,7 +41,7 @@
 
   # vm, the VM (hosts/vm): agents' builds (vm.sh) and ~/dev's backup reach it
   # as root@vm. By tailnet address, so it works whatever the tailnet calls it
-  # (the Windows desktop is studio-windows); its host key is pinned here.
+  # (`studio` is the desktop); its host key is pinned here.
   programs.ssh.extraConfig = ''
     Host vm
       HostName 100.70.108.68

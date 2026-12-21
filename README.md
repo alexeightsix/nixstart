@@ -2,7 +2,7 @@
 
 NixOS with this config, on two machines and a VM:
 
-| | `laptop` | `studio-desktop` |
+| | `laptop` | `studio` |
 |---|---|---|
 | board | Dell XPS 13 9350 | MSI PRO B650M-A WIFI (MS-7D77) |
 | CPU | Core Ultra 7 258V (Lunar Lake) | Ryzen 9 7900X |
@@ -13,20 +13,20 @@ NixOS with this config, on two machines and a VM:
 | RAM RGB | soldered, none | Fury Renegade, held dark |
 
 `system/` and `home/` are shared. What differs lives in one file per machine —
-`system/machine-laptop.nix` and `system/machine-studio-desktop.nix` — each importing
+`system/machine-laptop.nix` and `system/machine-studio.nix` — each importing
 its own hardware module. `system/hardware/xps13.nix` and
 `system/hardware/desktop.nix` are deliberately *not* in `system/default.nix`:
 they contradict each other (`kvm-intel` against `kvm-amd`, Xe2 `force_probe`
 against `amdgpu`), so the machine file imports the one that is true.
 
 ```sh
-sudo nixos-rebuild switch --flake .#studio-desktop
+sudo nixos-rebuild switch --flake .#studio
 sudo nixos-rebuild switch --flake .#laptop
 ```
 
 ### The VM
 
-`vm` is a headless NixOS guest in Hyper-V, on `studio-desktop`'s hardware while
+`vm` is a headless NixOS guest in Hyper-V, on `studio`'s hardware while
 that runs Windows. The Rust apps are built on it, and the laptop's hourly backup
 of `~/dev` (`packages/backup-dev`) lands there in `/mnt/backup/hosts/laptop/dev/`.
 It has SSH, Tailscale, Docker, a Rex server (as `vm`), a Herdr server (as `root`), Rust,
@@ -41,8 +41,8 @@ modules. Deploy it from the laptop:
 nixos-rebuild switch --flake .#vm --target-host root@vm
 ```
 
-`vm` is also its user account and its name on the tailnet. It used to be called
-`studio`.
+`vm` is also its user account and its name on Tailscale. Until December 2026 it was
+called `studio`, which is now the desktop's name.
 
 ### Tailscale
 
@@ -52,15 +52,16 @@ name from anywhere:
 | Device | Name on Tailscale | Notes |
 | --- | --- | --- |
 | XPS (laptop) | `laptop` | NixOS |
-| Studio (desktop) | `studio-windows` | while it runs Windows; it has no entry for NixOS yet, so run `tailscale up` there once |
-| VM | `vm` | runs inside the studio PC; shown as `studio-vm` until it is renamed in the Tailscale admin console |
+| Studio (desktop) | `studio` | this entry is its Windows install; NixOS on it has none yet, and will need `tailscale up` once |
+| VM | `vm` | NixOS; runs inside the studio PC, accepts Tailscale SSH |
 | Pixel 9a | `phone` | |
 | GL.iNet router | `router` | |
 
 The main traffic is the XPS connecting to `root@vm` over SSH, to deploy the VM, to
 build Rust on it and for the backup below. Its address and host key are in
-`system/services/tailscale.nix`. No device shares its local network or is an exit
-node for the others.
+`system/services/tailscale.nix`. The router
+offers its local subnets, but the Tailscale admin console shows them as needing
+attention and no routes are in use. No device is an exit node.
 
 ### Backup
 
@@ -122,8 +123,8 @@ For Windows 11 setup, see [`windows/`](windows/).
    ```
 
    Which machine is detected from DMI — a Dell XPS is `laptop`, anything else
-   is `studio-desktop` — and printed before anything happens. Pass it explicitly
-   (`install.sh studio-desktop /dev/sdb`) to override. `--luks` is the laptop's
+   is `studio` — and printed before anything happens. Pass it explicitly
+   (`install.sh studio /dev/sdb`) to override. `--luks` is the laptop's
    choice; the desktop does not leave the desk.
 
    This erases the disk. Add `--dry-run` first to see the plan.

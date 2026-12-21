@@ -133,11 +133,11 @@
         };
 
       laptop = mkMachine ./system/machine-laptop.nix;
-      studio-desktop = mkMachine ./system/machine-studio-desktop.nix;
+      studio = mkMachine ./system/machine-studio.nix;
     in
     {
       nixosConfigurations = {
-        inherit laptop studio-desktop;
+        inherit laptop studio;
 
         # The VM: its own small config with none of the laptop's modules.
         # nixos-rebuild switch --flake ~/nixstart#vm --target-host root@vm

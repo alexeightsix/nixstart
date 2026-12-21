@@ -1,4 +1,4 @@
-# vm: NixOS Hyper-V guest on studio-desktop, root@vm over Tailscale.
+# vm: NixOS Hyper-V guest on studio (the desktop), root@vm over Tailscale.
 # Deployed from the laptop: nixos-rebuild switch --flake ~/nixstart#vm --target-host root@vm
 # (its /etc/nixos is retired; edit here).
 { config, rev ? null, ... }:
