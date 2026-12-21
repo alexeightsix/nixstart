@@ -87,6 +87,30 @@
     ];
   };
 
+  # The internal mics are digital, on the rt714's DMIC inputs. On 2026-12-21
+  # its input selectors were left on the analog MIC1/MIC2 (UCM's boot setup did
+  # not run), so the mic gave only silence; DMIC4 on all four is what worked.
+  # Runs after WirePlumber so it lands after anything UCM sets.
+  # shortcut: values found by trial on one boot; revisit if the mic goes quiet.
+  systemd.user.services.xps-mic-inputs = {
+    description = "Point the rt714 mic inputs at the built-in digital mics";
+    wantedBy = [ "wireplumber.service" ];
+    after = [ "wireplumber.service" ];
+    serviceConfig.Type = "oneshot";
+    path = [ pkgs.alsa-utils ];
+    script = ''
+      # The card's controls appear a few seconds into the session.
+      for _ in $(seq 30); do
+        amixer -c 0 cget name='rt714 ADC 22 Mux' >/dev/null 2>&1 && break
+        sleep 1
+      done
+      sleep 5
+      for n in 22 23 24 25; do
+        amixer -q -c 0 cset name="rt714 ADC $n Mux" DMIC4
+      done
+    '';
+  };
+
   # The fingerprint reader in the "Platinum Backlit ... with Fingerprint
   # Reader" option. fprintd drives it for login and sudo; if enrolment
   # fails, this is the thing to turn off first — nothing else depends on it.
