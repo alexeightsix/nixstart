@@ -259,6 +259,9 @@ FocusTopWindowOnDesktop(index) {
 #a::SwitchDesktop(3)   ; Win+A = desktop 4 (Claude); replaces Quick Settings
 
 
+; Win+T turns the LG TV on or off (replaces cycling through the taskbar).
+#t::Run 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' EnvGet("USERPROFILE") '\Scripts\tv.ps1" toggle', , "Hide"
+
 ; Keep Win available as a modifier and suppress Start on a bare Win press.
 ~LWin::SendEvent "{Blind}{vkE8}"
 ~RWin::SendEvent "{Blind}{vkE8}"
