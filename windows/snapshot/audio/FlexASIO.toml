@@ -1,0 +1,10 @@
+backend = "Windows WASAPI"
+bufferSizeSamples = 256
+
+[input]
+device = "Line In (Realtek(R) Audio)"
+wasapiExclusiveMode = false
+
+[output]
+device = "Speakers (USB Advanced Audio Device)"
+wasapiExclusiveMode = false

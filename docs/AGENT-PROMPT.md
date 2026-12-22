@@ -30,7 +30,7 @@ disagree the plan wins. If it is not on the ISO:
 4. **Boot Windows from the M.2 with the 850 EVO disconnected.** Confirm it
    reaches the desktop, then grow C: to fill the disk.
 5. **Only then** install NixOS onto the 850 EVO:
-   `scripts/install/install.sh desktop <device> --swap 32G`.
+   `scripts/install/install.sh studio <device> --swap 32G`.
 6. **Make the config build and boot.** See below — this is the real work.
 7. **Restore** `dev`, `Downloads`, `.ssh`; `chmod 700 ~/.ssh`, `600` on the
    private keys.
@@ -56,10 +56,10 @@ disagree the plan wins. If it is not on the ISO:
 
 ### What is already true of this repo
 
-`desktop` is a real machine in this flake, not a placeholder. It evaluates.
-`system/machine-desktop.nix` holds its facts and imports:
+`studio` is a real machine in this flake, not a placeholder. It evaluates.
+`system/machine-studio.nix` holds its facts and imports:
 
-- `system/hardware/hw-desktop.nix` — disk layout, by-label, no LUKS
+- `system/hardware/hw-studio.nix` — disk layout, by-label, no LUKS
 - `system/hardware/desktop.nix` — `kvm-amd`, AMD microcode, `amdgpu` in the
   initrd for early KMS, redistributable firmware for the MT7922
 - `system/hardware/rgb.nix` — the Fury Renegade DIMMs held dark. Desktop only;
@@ -70,8 +70,8 @@ disagree the plan wins. If it is not on the ISO:
 against `kvm-amd`, Xe2 `force_probe` against `amdgpu`. Never import both.
 
 `install.sh` detects the machine from DMI (a Dell XPS is `laptop`, anything
-else `desktop`) and prints what it found. It writes
-`system/hardware/hw-desktop.nix` and `filesystems-desktop.nix` on install, so
+else `studio`) and prints what it found. It writes
+`system/hardware/hw-studio.nix` and `filesystems-studio.nix` on install, so
 it **overwrites** the committed hardware file with what it finds on the real
 machine. That is intended; check the result rather than assuming it matches.
 
@@ -89,7 +89,7 @@ machine. That is intended; check the result rather than assuming it matches.
   `wpctl set-default` state under `~/.local/state/wireplumber/default-nodes`
   wins over the rule; delete it.
 - **Laptop-only UI.** `dock` follows an internal panel being plugged and
-  unplugged; this machine has none, and `machine-desktop.nix` uses the
+  unplugged; this machine has none, and `machine-studio.nix` uses the
   `monitors` option instead (a fixed xrandr line, applied by
   `home/desktop/display/fixed.nix`). Setting both is a build error. After
   first boot, walk the bar and the drawer and confirm nothing renders a
@@ -106,7 +106,7 @@ You are responsible for this config building and booting here, not just for
 running the installer.
 
 ```bash
-nixos-rebuild build --flake .#desktop    # must pass before you reboot
+nixos-rebuild build --flake .#studio    # must pass before you reboot
 nixos-rebuild build --flake .#laptop     # must still pass — do not break it
 ```
 
@@ -116,21 +116,21 @@ a list of edits, do not work around a broken module outside version control.
 The point of this config is that the machine is reproducible from the repo.
 
 ```bash
-git add system/hardware/hw-desktop.nix system/hardware/filesystems-desktop.nix
+git add system/hardware/hw-studio.nix system/hardware/filesystems-studio.nix
 git commit -m "desktop: hardware config from the real machine"
 git push
 ```
 
 - **Commit only what you changed.** Leave unrelated modifications alone.
 - **Never break `laptop`.** It is a real, installed machine. Desktop facts go
-  in `machine-desktop.nix` or `hardware/desktop.nix`, not in shared modules.
+  in `machine-studio.nix` or `hardware/desktop.nix`, not in shared modules.
   If you do touch `system/` or `home/`, confirm the laptop still evaluates
   before pushing.
 - Push incrementally, so a later failure does not lose the work.
 - If `git push` is rejected for auth, say so and ask — do not leave the fixes
   only on a disk that is about to be wiped.
 
-**Done means `nixos-rebuild build --flake .#desktop` succeeds from a clean
+**Done means `nixos-rebuild build --flake .#studio` succeeds from a clean
 clone of what is on GitHub, and the machine boots from it.**
 
 ### Progress so far (2026-12-20) — read this first on a resumed session

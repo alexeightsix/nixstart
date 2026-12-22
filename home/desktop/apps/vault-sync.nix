@@ -1,5 +1,5 @@
 # Mirror the Obsidian vault to studio every 15 minutes, one way, for the
-# brief bot (hosts/studio/brief.nix reads it from /var/lib/brief/vault).
+# brief bot (hosts/vm/brief.nix reads it from /var/lib/brief/vault).
 { pkgs, ... }:
 {
   systemd.user.services.vault-sync = {

@@ -1,5 +1,5 @@
 # NixOS module for the "brief" bot (see PLAN.md / SPEC.md).
-# Import from hosts/studio:  imports = [ ./brief.nix ];  services.brief.enable = true;
+# Copied from the brief repo (root@vm:/root/brief/nix/brief.nix); its settings are in default.nix.
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.brief;

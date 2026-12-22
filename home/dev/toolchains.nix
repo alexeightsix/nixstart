@@ -1,4 +1,5 @@
 # The development toolchains: one list per entry in nixstart.home.languages.
+# Those Windows installs too (go, bun, pnpm, uv, sccache) are in shared/tools.json.
 {
   config,
   lib,
@@ -11,20 +12,14 @@ let
 
   toolchains =
     with pkgs;
-    lib.optionals (has "go") [
-      go
-    ]
-    ++ lib.optionals (has "node") [
+    lib.optionals (has "node") [
       nodejs
-      pnpm
-      bun
       typescript
     ]
     ++ lib.optionals (has "python") [
       # pynvim inside the interpreter: as a separate package it is not importable,
       # and Neovim's Python provider needs it.
       (python3.withPackages (p: [ p.pynvim ]))
-      uv
     ]
     ++ lib.optionals (has "lua") [
       lua
@@ -32,7 +27,6 @@ let
     ]
     ++ lib.optionals (has "rust") [
       rustup
-      sccache
     ]
     ++ lib.optionals (has "android") [
       # The SDK puts adb, emulator, sdkmanager and avdmanager on PATH itself,

@@ -14,6 +14,7 @@
     ./shell/aliases.nix
     ./shell/atuin.nix
     ./shell/tools.nix
+    ./shell/shared.nix
 
     ./desktop/wm/i3.nix
     ./desktop/wm/statusbar.nix
@@ -52,6 +53,7 @@
 
   # Both live in this repository, so the store path is this flake's source.
   nixstart.home.dotfiles = lib.mkDefault "${self}/dotfiles";
+  nixstart.home.shared = lib.mkDefault "${self}/shared";
   nixstart.home.wallpapers = lib.mkDefault "${self}/wallpapers";
 
   home.username = config.nixstart.home.user.name;

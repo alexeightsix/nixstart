@@ -39,16 +39,16 @@
     '';
   };
 
-  # studio, the VM (hosts/studio): agents' builds (studio.sh) and ~/dev's
-  # backup reach it as root@studio. Its tailnet name is studio-vm (the
-  # Windows desktop is studio-windows); its host key is pinned here.
+  # vm, the VM (hosts/vm): agents' builds (vm.sh) and ~/dev's backup reach it
+  # as root@vm. By tailnet address, so it works whatever the tailnet calls it
+  # (`studio` is the desktop); its host key is pinned here.
   programs.ssh.extraConfig = ''
-    Host studio
-      HostName studio-vm
-      HostKeyAlias studio
+    Host vm
+      HostName 100.70.108.68
+      HostKeyAlias vm
   '';
-  programs.ssh.knownHosts.studio = {
-    hostNames = [ "studio" "studio-vm" "100.70.108.68" ];
+  programs.ssh.knownHosts.vm = {
+    hostNames = [ "vm" "100.70.108.68" ];
     publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKoqQUPVUGcEzJStdHFCVaM+dtk4n8CtD8qz+gUOmZqw";
   };
 

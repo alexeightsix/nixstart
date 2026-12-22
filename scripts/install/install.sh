@@ -4,10 +4,10 @@
 #
 #   install.sh <device> [options]
 #   install.sh /dev/nvme0n1 --luks --swap 40G    # machine detected from DMI
-#   install.sh desktop /dev/sdb --swap 32G       # or name it
+#   install.sh studio /dev/sdb --swap 32G  # or name it
 #
 # Which machine is detected from DMI: a Dell XPS is `laptop`, anything else is
-# `desktop`. The test is "is it an XPS" rather than a list of known boards,
+# `studio`. The test is "is it an XPS" rather than a list of known boards,
 # because laptop is the one machine with a hardware module behind it
 # (system/hardware/xps13.nix). Naming it explicitly always wins.
 #
@@ -65,7 +65,7 @@ detect_machine() {
     # Belt and braces: a Dell in a laptop chassis is the XPS even when the
     # firmware leaves product_name blank, which some of them do.
     case "$vendor:$chassis" in Dell*:8|Dell*:9|Dell*:10|Dell*:14) echo laptop; return ;; esac
-    echo desktop
+    echo studio
 }
 
 if [ -z "$MACHINE" ]; then

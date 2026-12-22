@@ -79,3 +79,10 @@ Why it is done this way (the long version is at the top of
 
 tmux is not installed on this machine. `agent-apply` carries its own copy for
 the detached session, so do not reach for `tmux` directly.
+
+## Settings Windows uses too go in `shared/`
+
+zsh, aliases, Atuin, git, Neovim and the command-line tool list are read by
+NixOS, Windows and the VM from `shared/` (see `shared/README.md`). Change them
+there, not in `home/`, and add a new command-line tool to `shared/tools.json`
+unless it only makes sense on Linux.

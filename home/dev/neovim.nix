@@ -1,7 +1,7 @@
 # Neovim — installed, not managed.
 #
 # This module deliberately does not use `programs.neovim`, does not generate an
-# init.lua, and does not write to ~/.config/nvim. dotfiles/nvim stays exactly
+# init.lua, and does not write to ~/.config/nvim. shared/nvim stays exactly
 # what it is: a lazy.nvim tree with its own lazy-lock.json, edited in place and
 # reloaded without a rebuild. Putting it in the store would make every plugin
 # change a `nixos-rebuild`, and lazy.nvim cannot write its lockfile to a
@@ -27,20 +27,12 @@ in
     home.packages =
       with pkgs;
       [
-        neovim
-
         # treesitter compiles parsers on :TSUpdate (its main branch through
         # the tree-sitter CLI), telescope/fd/rg back the pickers, and `make`
         # is needed by a couple of plugins' build steps.
-        gcc
-        tree-sitter
-        gnumake
-        cmake
+        # Those, and neovim itself, are in shared/tools.json.
         git
         curl
-        unzip
-        ripgrep
-        fd
 
         # Providers.
         neovim-node-client
@@ -59,16 +51,12 @@ in
         gopls
         templ
         golangci-lint
-      ]
-      ++ lib.optionals (enabled "lua") [
-        lua-language-server
-        stylua
       ];
 
     home.sessionVariables.EDITOR = "nvim";
 
     home.file.".config/nvim" = {
-      source = config.lib.file.mkOutOfStoreSymlink "${cfg.checkout}/dotfiles/nvim";
+      source = config.lib.file.mkOutOfStoreSymlink "${cfg.checkout}/shared/nvim";
     };
   };
 }

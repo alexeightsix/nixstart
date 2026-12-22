@@ -3,7 +3,7 @@
 #
 # - GitHub Pull Requests checks a PR out, shows each file's diff, and reads
 #   and writes its review comments without leaving the editor.
-# - vscode-neovim runs the real Neovim (dotfiles/nvim, through
+# - vscode-neovim runs the real Neovim (shared/nvim, through
 #   ~/.config/nvim) for editing, so the keymaps are the same ones.
 # - The language extensions match lua/config/lsp.lua's servers. gopls,
 #   rust-analyzer and the rest come from PATH (home/dev/neovim.nix, rustup),
@@ -57,7 +57,7 @@ let
     "terminal.integrated.fontFamily" = font;
     "terminal.integrated.fontSize" = fontSize;
 
-    # dotfiles/nvim/lua/config/options.lua, as near as VS Code has it.
+    # shared/nvim/lua/config/options.lua, as near as VS Code has it.
     "editor.lineNumbers" = "relative";
     "editor.tabSize" = 2;
     "editor.insertSpaces" = true;

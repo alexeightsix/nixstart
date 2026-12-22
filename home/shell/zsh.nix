@@ -1,4 +1,4 @@
-# The login shell. $DOTFILES is exported because the alias files read it.
+# The login shell. $NIXSTART_SHARED is exported because the alias files read it.
 {
   config,
   lib,
@@ -29,10 +29,9 @@ in
       # No "fzf": programs.fzf in tools.nix already sources fzf's key bindings
       # and completion from static files, where the plugin ran `fzf --zsh` on
       # every shell start to produce the same thing a second time.
-      plugins = [
-        "docker-compose"
-        "colorize"
-      ];
+      plugins = lib.filter (p: p != "") (
+        lib.splitString "\n" (builtins.readFile ../../shared/zsh/plugins.txt)
+      );
       theme = "dracula";
       # oh-my-zsh's own directory is read-only in the store, so the Dracula
       # theme is a custom-directory drop-in.
@@ -50,27 +49,17 @@ in
     autosuggestion.enable = false;
     syntaxHighlighting.enable = true;
 
-    history = {
-      size = 100000;
-      save = 100000;
-      ignoreDups = true;
-      share = true;
+    sessionVariables = {
+      NIXSTART_SHARED = "${cfg.checkout}/shared";
+      SBX_WORKSPACE_ROOT = "${config.home.homeDirectory}/dev/spotlight-workspaces";
     };
 
-    sessionVariables = {
-      DOTFILES = "${cfg.checkout}/dotfiles";
-      DISABLE_AUTO_UPDATE = "true";
-      DISABLE_UPDATE_PROMPT = "true";
-      SBX_WORKSPACE_ROOT = "${config.home.homeDirectory}/dev/spotlight-workspaces";
-      FZF_DEFAULT_OPTS = lib.concatStringsSep " " [
-        "--color=fg:#f8f8f2,bg:#282a36,hl:#bd93f9"
-        "--color=fg+:#f8f8f2,bg+:#44475a,hl+:#bd93f9"
-        "--color=info:#ffb86c,prompt:#50fa7b,pointer:#ff79c6"
-        "--color=marker:#ff79c6,spinner:#ffb86c,header:#6272a4"
-      ];
-    };
+    envExtra = "source ${cfg.shared}/zsh/env.zsh";
 
     initContent = lib.mkMerge [
+      # After home-manager's own history settings.
+      (lib.mkOrder 1000 "source ${cfg.shared}/zsh/options.zsh")
+
       # Machine-local secrets. Guarded: a missing file should cost you the
       # keys, not the shell.
       (lib.mkOrder 500 ''

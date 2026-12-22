@@ -36,12 +36,17 @@ in
       '';
     };
 
+    shared = mkOption {
+      type = types.path;
+      description = "Store path of shared/ in this repository, the settings Windows reads too.";
+    };
+
     checkout = mkOption {
       type = types.str;
       default = "/home/alex/nixstart";
       description = ''
         Working checkout of this repository, referred to by path and never
-        read. dotfiles/nvim and dotfiles/pi are linked from here so an edit
+        read. shared/nvim and dotfiles/pi are linked from here so an edit
         takes effect on save rather than on `nixos-rebuild`.
       '';
     };

@@ -1,4 +1,4 @@
-# One file per alias, named after it, under the dotfiles checkout's zsh/alias/.
+# One file per alias, named after it, in shared/zsh/alias/, which Windows reads too.
 #
 # The convention is deliberate — "a name you cannot grep for by filename is a
 # name you forget you defined" — and more than half of those files are shell
@@ -16,10 +16,7 @@ let
 in
 {
   programs.zsh.initContent = lib.mkOrder 550 ''
-    for alias_file in ${cfg.checkout}/dotfiles/zsh/alias/*(N); do
-      source "$alias_file"
-    done
-    unset alias_file
+    source ${cfg.checkout}/shared/zsh/aliases.zsh
   '';
 
   programs.zsh.shellAliases = {
@@ -63,19 +60,14 @@ in
   };
 
   # The binaries the alias files shell out to. eza, lazygit, gh and fzf come
-  # from their programs.* modules; fd and ripgrep from neovim.nix.
+  # from their programs.* modules; fd, ripgrep and glow from shared/tools.json.
   home.packages = with pkgs; [
-    glow-rose-pine
     vhs
 
     # Odds and ends that belong to no toolchain in particular.
-    jq
     gettext
     ncdu
     witr # "why is this running?" — traces a process/port/container to its origin
-    btop
     htop
-    fastfetch
-    tree
   ];
 }

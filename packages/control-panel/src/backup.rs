@@ -1,5 +1,5 @@
 //! The Backup tab's data: what `backup-dev` (packages/backup-dev, the one-way
-//! rsync of ~/dev from this laptop to studio) did, read from rsync's own log,
+//! rsync of ~/dev from this laptop to the VM) did, read from rsync's own log,
 //! and when its timer fires next. The panel only reads these and starts the
 //! user service; the backup itself is the script's.
 //!
@@ -298,17 +298,17 @@ mod tests {
     }
 
     const LOG: &str = "\
-2026/12/21 09:00:00 [100] backup-dev: started @1000 /home/alex/dev -> root@studio:/mnt/backup/hosts/laptop/dev
+2026/12/21 09:00:00 [100] backup-dev: started @1000 /home/alex/dev -> root@vm:/mnt/backup/hosts/laptop/dev
 2026/12/21 09:00:01 [101] building file list
 2026/12/21 09:01:04 [101] Number of files: 41,233 (reg: 40,000, dir: 1,233)
 2026/12/21 09:01:04 [101] Number of regular files transferred: 41,233
 2026/12/21 09:01:04 [101] Total file size: 5,100,000,000 bytes
 2026/12/21 09:01:04 [101] Total transferred file size: 5,100,000,000 bytes
 2026/12/21 09:01:04 [100] backup-dev: finished @1064 exit 0
-2026/12/21 10:00:00 [200] backup-dev: started @4600 /home/alex/dev -> root@studio:/mnt/backup/hosts/laptop/dev
-2026/12/21 10:00:01 [200] backup-dev: error: studio (root@studio) is not reachable
+2026/12/21 10:00:00 [200] backup-dev: started @4600 /home/alex/dev -> root@vm:/mnt/backup/hosts/laptop/dev
+2026/12/21 10:00:01 [200] backup-dev: error: the VM (root@vm) is not reachable
 2026/12/21 10:00:01 [200] backup-dev: finished @4601 exit 1
-2026/12/21 11:00:00 [300] backup-dev: started @8200 /home/alex/dev -> root@studio:/mnt/backup/hosts/laptop/dev
+2026/12/21 11:00:00 [300] backup-dev: started @8200 /home/alex/dev -> root@vm:/mnt/backup/hosts/laptop/dev
 2026/12/21 11:00:01 [301] building file list
 ";
 
@@ -318,14 +318,14 @@ mod tests {
         assert_eq!(runs.len(), 3);
         let first = &runs[0];
         assert!(first.ok());
-        assert_eq!(first.destination, "root@studio:/mnt/backup/hosts/laptop/dev");
+        assert_eq!(first.destination, "root@vm:/mnt/backup/hosts/laptop/dev");
         assert_eq!(first.started_local, "21 Dec 09:00");
         assert_eq!(first.duration, Some(64));
         assert_eq!(first.files_total, Some(41_233));
         assert_eq!(first.bytes_sent, Some(5_100_000_000));
         assert_eq!(sent_text(first).unwrap(), "41,233 files (5.1 GB) copied · 41,233 files, 5.1 GB in all");
         assert_eq!(runs[1].state, "failed");
-        assert_eq!(runs[1].message, "Studio (root@studio) is not reachable");
+        assert_eq!(runs[1].message, "The VM (root@vm) is not reachable");
         assert!(runs[2].running());
         // The same unfinished run, once its script is gone, was cut off.
         assert_eq!(parse(LOG, |_| false)[2].message, "Cut off before it finished");

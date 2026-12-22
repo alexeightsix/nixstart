@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>MPK Pad Editor</title>
+<style>html,body{margin:0;height:100%;background:#1b1d20;color:#9aa1a8;font:15px "Segoe UI",system-ui,sans-serif;display:grid;place-items:center}
+b{color:#e6e8ea;display:block;font-size:18px;margin-bottom:6px}</style></head>
+<body><div><b>MPK Pad Editor</b>Starting up…</div>
+<script>
+// Shown instantly while the local server starts; moves to the editor once it answers.
+const url = 'http://localhost:47832/';
+(async function wait() {
+  try { await fetch(url + 'api/ping', { method: 'POST', mode: 'no-cors' }); location.replace(url); }
+  catch { setTimeout(wait, 300); }
+})();
+</script></body></html>
