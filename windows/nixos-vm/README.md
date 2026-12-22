@@ -6,7 +6,7 @@ The older `configuration.nix` and `install.sh` at the top of this folder are an 
 
 **It has been `vm` everywhere since the evening of December 21, 2026:** the Hyper-V VM, the host name, the login and the Tailscale name. Its config is nixstart's [`hosts/vm`](../../hosts/vm). `studio` is now this PC's Tailscale name.
 
-**Don't run `nixos-rebuild` from `/etc/nixos` on the VM.** Those files are still the first install's.
+**Don't run `nixos-rebuild` from `/etc/nixos` on the VM.** Those files are still the first install's. A plain `sudo nixos-rebuild switch` on the VM builds from them, and it drops `brief`, the `signal-cli` container and the swap file, because those come only from nixstart. This happened on December 22, 2026 and was undone with `sudo nixos-rebuild switch --rollback`. To apply a change from the VM itself, see [Applying a change from the VM](#applying-a-change-from-the-vm).
 
 ## What's running
 
@@ -20,7 +20,8 @@ The older `configuration.nix` and `install.sh` at the top of this folder are an 
 | SSH from anywhere | Tailscale, machine name `vm` (was `studio-vm`), 100.70.108.68. Tailscale SSH works as `root` and `vm` |
 | User | `vm` (`studio` for part of December 21, 2026): wheel + docker, passwordless sudo, console auto-login, zsh |
 | Backup drive | Physical disk 0, **WD Blue SA510 1 TB**, passed through to the VM (offline in Windows). btrfs partition labeled `Backup`, UUID `9e0a2469-3e12-4cda-871b-1bb91a782ead`, mounted read-write at `/mnt/backup` with `nofail`. Holds **only** `hosts/legacy/` (the old backup, for example `hosts/legacy/home/alex/dev`; read-only ACL for uid 1000, now `vm`) and `hosts/<host>/` for the hourly pushes (`hosts/laptop/dev/`). The old OS root that was also on this drive was deleted on December 21, 2026 |
-| Software | SSH, Tailscale, Docker, a Rex server (as `vm`), Rust, make, Bun, Node, rsync, a plain Neovim, the laptop's zsh setup and command-line tools (`hosts/vm/zsh.nix`), and the `brief` bot with what it needs (`claude`, git, signal-cli in Docker) |
+| Backup drive in Windows | Read-only SMB share `\\192.168.100.10\backup` of `/mnt/backup`, mapped as **`B:`** on this PC (persistent). Samba user `vm`, NAT subnet only. Since December 22, 2026; see [Reading the backup drive from Windows](#reading-the-backup-drive-from-windows) |
+| Software | SSH, Tailscale, Docker, Samba (`hosts/vm/samba.nix`), a Rex server (as `vm`), Rust, make, Bun, Node, rsync, a plain Neovim, the laptop's zsh setup and command-line tools (`hosts/vm/zsh.nix`), and the `brief` bot with what it needs (`claude`, git, signal-cli in Docker) |
 
 The other 1 TB drive (WD_BLACK) is the Windows boot drive. The Samsung 850 EVO 250 GB showed no partitions and is untouched.
 
@@ -53,6 +54,35 @@ These steps recreate the **first install** (host and user `vm`), not the current
 - **Ways in.** Console auto-login, this PC's SSH key, or Tailscale SSH. Don't remove `services.getty.autologinUser` without a working key.
 - **The console ignores text pasted by remote-control tools.** Single key presses work.
 
+## Reading the backup drive from Windows
+
+The backup drive is passed through to the VM, so Windows must keep it **Offline**. Don't mount it in Windows as well, not even read-only: two systems mounting one btrfs volume at once corrupts it or shows stale data, and `wsl --mount` needs the disk to itself anyway. The VM shares it with Windows over SMB instead (added December 22, 2026).
+
+- **VM side:** nixstart's [`hosts/vm/samba.nix`](../../hosts/vm/samba.nix), imported by `hosts/vm/default.nix`. It shares `/mnt/backup` as `backup` with `read only = yes`, allows only `192.168.100.` and localhost, requires SMB3, has no guest access and lets only user `vm` in. `openFirewall` opens 139/445; `hosts allow` keeps everyone outside the NAT out (Tailscale is a trusted interface either way). NetBIOS (`nmbd`) is off, so use the IP, not a name.
+- **Samba password:** separate from any login (`vm` has no login password). It was set to a random value that only Windows Credential Manager holds. Set a new one with `ssh vm@192.168.100.10 sudo smbpasswd -a vm`; Samba keeps it in `/var/lib/samba`, outside nixstart.
+- **Windows side** (normal PowerShell, not admin, or the drive is invisible to Explorer):
+  ```powershell
+  cmdkey /add:192.168.100.10 /user:vm /pass:<samba password>
+  net use B: \\192.168.100.10\backup /persistent:yes
+  ```
+  Check: `dir B:\` lists `hosts`, and creating a file on `B:` fails with access denied.
+- **If `B:` is missing after a reboot,** the VM was probably still starting when Windows reconnected. Open `B:` in Explorer once, or run `net use B: \\192.168.100.10\backup`.
+
+## Applying a change from the VM
+
+nixstart normally deploys from the laptop (`nixos-rebuild switch --flake ~/nixstart#vm --target-host root@vm`). To apply a change from the VM's own copy (`~/dev/nixstart`) instead, build the flake directly. Flakes are off on the VM, so pass the feature flag:
+
+```bash
+cd ~/dev/nixstart
+git add <new files>    # a flake only sees files git tracks
+NEW=$(nix --extra-experimental-features 'nix-command flakes' build .#nixosConfigurations.vm.config.system.build.toplevel --no-link --print-out-paths)
+nix --extra-experimental-features nix-command store diff-closures /run/current-system $NEW   # only your change should show
+sudo nix-env -p /nix/var/nix/profiles/system --set $NEW
+sudo $NEW/bin/switch-to-configuration switch
+```
+
+Building first, before changing anything, shows whether the VM's copy matches the deployed system: the result should be the same store path as `readlink -f /run/current-system`. Then **copy the change to the laptop's nixstart** (or commit and push it), or the next deploy from the laptop removes it.
+
 ## Hourly backups of the laptop (push)
 
 The **laptop** (`laptop` on Tailscale, formerly `xps`) runs the schedule and pushes its files to `/mnt/backup/hosts/laptop/dev/` with rsync over Tailscale SSH, a couple of minutes after login and then every hour (`packages/backup-dev` in nixstart). It connects to the VM as `root`, and files are stored as `studio:users`. The VM has no backup timer. Details are in [`laptop-backup-agent.md`](laptop-backup-agent.md).
@@ -68,4 +98,5 @@ journalctl --since today | grep 'rsync --server.*hosts/laptop'
 ## Still to do
 
 - Update the laptop: `git pull` in nixstart there, reconcile its unpushed commit `f1cd802`, then apply it. Until then its backups fail, because its installed config still connects to `studio-vm` and stores files as the user `studio`, and neither name exists any more.
+- Commit `hosts/vm/samba.nix` and the import in `hosts/vm/default.nix` (applied from the VM's copy on December 22, 2026, uncommitted there) and get them into the laptop's nixstart, or the next deploy from the laptop removes the `B:` share.
 - Windows power plan: set sleep to **Never** (Control Panel → Power Options), so the VM and backups stay reachable.

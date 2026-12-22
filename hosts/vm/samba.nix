@@ -1,7 +1,7 @@
 { ... }:
 {
   # Read-only SMB share of /mnt/backup for the Windows host (studio), over the
-  # Hyper-V NAT only. Windows: net use \\\\192.168.100.10\\backup /user:vm
+  # Hyper-V NAT only. Windows: net use \\192.168.100.10\backup /user:vm
   services.samba = {
     enable = true;
     openFirewall = true;

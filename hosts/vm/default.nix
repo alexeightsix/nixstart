@@ -6,7 +6,7 @@
   # The nixstart commit deployed, for `nixos-version --json` ("<rev>-dirty"
   # when deployed from uncommitted changes).
   system.configurationRevision = rev;
-  imports = [ ./hardware-configuration.nix ./tools.nix ./zsh.nix ./brief.nix ];
+  imports = [ ./hardware-configuration.nix ./tools.nix ./zsh.nix ./brief.nix ./samba.nix ];
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
   networking.hostName = "vm";
