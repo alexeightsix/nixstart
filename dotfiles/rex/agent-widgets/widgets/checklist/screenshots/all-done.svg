@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="536" height="262" viewBox="0 0 536 262">
+<rect x="0.5" y="0.5" width="535" height="261" rx="10" fill="#14161b" stroke="#2b2f38"/>
+<path d="M0.5 30 V10.5 A10 10 0 0 1 10.5 0.5 H525 A10 10 0 0 1 535 10.5 V30 Z" fill="#1d2027"/>
+<circle cx="22" cy="15" r="6" fill="#ff5f57"/>
+<circle cx="38" cy="15" r="6" fill="#febc2e"/>
+<circle cx="54" cy="15" r="6" fill="#28c840"/>
+<text x="268" y="19" fill="#d7dae0" fill-opacity="0.6" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="middle">Checklist</text>
+<text y="61" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" font-weight="bold"><tspan x="16.0">M</tspan><tspan x="24.4">o</tspan><tspan x="32.8">r</tspan><tspan x="41.2">n</tspan><tspan x="49.6">i</tspan><tspan x="58.0">n</tspan><tspan x="66.4">g</tspan><tspan x="83.2">r</tspan><tspan x="91.6">o</tspan><tspan x="100.0">u</tspan><tspan x="108.4">t</tspan><tspan x="116.8">i</tspan><tspan x="125.2">n</tspan><tspan x="133.6">e</tspan></text>
+<text y="61" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#7ccf8a" font-weight="bold"><tspan x="394.0">✓</tspan><tspan x="410.8">a</tspan><tspan x="419.2">l</tspan><tspan x="427.6">l</tspan><tspan x="444.4">d</tspan><tspan x="452.8">o</tspan><tspan x="461.2">n</tspan><tspan x="469.6">e</tspan><tspan x="494.8">4</tspan><tspan x="503.2">/</tspan><tspan x="511.6">4</tspan></text>
+<rect x="16.0" y="68" width="504.0" height="16" fill="#7ccf8a"/>
+<text y="81" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#7ccf8a"></text>
+<rect x="16.0" y="86" width="25.2" height="20" fill="#7ccf8a"/>
+<text y="101" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#14161b" font-weight="bold"><tspan x="16.0">[</tspan><tspan x="24.4">✓</tspan><tspan x="32.8">]</tspan></text>
+<rect x="41.2" y="86" width="8.4" height="20" fill="#d7dae0"/>
+<rect x="49.6" y="86" width="33.6" height="20" fill="#7ccf8a"/>
+<text y="101" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#14161b"><tspan x="49.6">d</tspan><tspan x="58.0">o</tspan><tspan x="66.4">n</tspan><tspan x="74.8">e</tspan></text>
+<rect x="83.2" y="86" width="33.6" height="20" fill="#d7dae0"/>
+<rect x="116.8" y="86" width="50.4" height="20" fill="#d7dae0"/>
+<text y="101" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#14161b" fill-opacity="0.5" text-decoration="line-through"><tspan x="116.8">C</tspan><tspan x="125.2">o</tspan><tspan x="133.6">f</tspan><tspan x="142.0">f</tspan><tspan x="150.4">e</tspan><tspan x="158.8">e</tspan></text>
+<rect x="167.2" y="86" width="352.8" height="20" fill="#d7dae0"/>
+<text y="121" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#7ccf8a" font-weight="bold"><tspan x="16.0">[</tspan><tspan x="24.4">✓</tspan><tspan x="32.8">]</tspan></text>
+<text y="121" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#7ccf8a"><tspan x="49.6">d</tspan><tspan x="58.0">o</tspan><tspan x="66.4">n</tspan><tspan x="74.8">e</tspan></text>
+<text y="121" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5" text-decoration="line-through"><tspan x="116.8">I</tspan><tspan x="125.2">n</tspan><tspan x="133.6">b</tspan><tspan x="142.0">o</tspan><tspan x="150.4">x</tspan><tspan x="167.2">t</tspan><tspan x="175.6">o</tspan><tspan x="192.4">z</tspan><tspan x="200.8">e</tspan><tspan x="209.2">r</tspan><tspan x="217.6">o</tspan></text>
+<text y="141" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#7ccf8a" font-weight="bold"><tspan x="16.0">[</tspan><tspan x="24.4">✓</tspan><tspan x="32.8">]</tspan></text>
+<text y="141" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#7ccf8a"><tspan x="49.6">d</tspan><tspan x="58.0">o</tspan><tspan x="66.4">n</tspan><tspan x="74.8">e</tspan></text>
+<text y="141" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5" text-decoration="line-through"><tspan x="116.8">R</tspan><tspan x="125.2">e</tspan><tspan x="133.6">v</tspan><tspan x="142.0">i</tspan><tspan x="150.4">e</tspan><tspan x="158.8">w</tspan><tspan x="175.6">o</tspan><tspan x="184.0">p</tspan><tspan x="192.4">e</tspan><tspan x="200.8">n</tspan><tspan x="217.6">p</tspan><tspan x="226.0">u</tspan><tspan x="234.4">l</tspan><tspan x="242.8">l</tspan><tspan x="259.6">r</tspan><tspan x="268.0">e</tspan><tspan x="276.4">q</tspan><tspan x="284.8">u</tspan><tspan x="293.2">e</tspan><tspan x="301.6">s</tspan><tspan x="310.0">t</tspan><tspan x="318.4">s</tspan></text>
+<text y="161" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#7ccf8a" font-weight="bold"><tspan x="16.0">[</tspan><tspan x="24.4">✓</tspan><tspan x="32.8">]</tspan></text>
+<text y="161" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#7ccf8a"><tspan x="49.6">d</tspan><tspan x="58.0">o</tspan><tspan x="66.4">n</tspan><tspan x="74.8">e</tspan></text>
+<text y="161" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5" text-decoration="line-through"><tspan x="116.8">S</tspan><tspan x="125.2">t</tspan><tspan x="133.6">a</tspan><tspan x="142.0">n</tspan><tspan x="150.4">d</tspan><tspan x="158.8">u</tspan><tspan x="167.2">p</tspan><tspan x="184.0">n</tspan><tspan x="192.4">o</tspan><tspan x="200.8">t</tspan><tspan x="209.2">e</tspan><tspan x="217.6">s</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" font-weight="bold"><tspan x="16.0">s</tspan><tspan x="24.4">p</tspan><tspan x="32.8">a</tspan><tspan x="41.2">c</tspan><tspan x="49.6">e</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="66.4">d</tspan><tspan x="74.8">o</tspan><tspan x="83.2">n</tspan><tspan x="91.6">e</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="108.4">·</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" font-weight="bold"><tspan x="125.2">s</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="142.0">s</tspan><tspan x="150.4">t</tspan><tspan x="158.8">a</tspan><tspan x="167.2">t</tspan><tspan x="175.6">u</tspan><tspan x="184.0">s</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="200.8">·</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" font-weight="bold"><tspan x="217.6">f</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="234.4">f</tspan><tspan x="242.8">i</tspan><tspan x="251.2">l</tspan><tspan x="259.6">t</tspan><tspan x="268.0">e</tspan><tspan x="276.4">r</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="293.2">·</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" font-weight="bold"><tspan x="310.0">a</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="326.8">a</tspan><tspan x="335.2">d</tspan><tspan x="343.6">d</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="360.4">·</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" font-weight="bold"><tspan x="377.2">e</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="394.0">e</tspan><tspan x="402.4">d</tspan><tspan x="410.8">i</tspan><tspan x="419.2">t</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="436.0">·</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" font-weight="bold"><tspan x="452.8">d</tspan></text>
+<text y="241" font-family="JetBrains Mono, monospace" font-size="14" xml:space="preserve" fill="#d7dae0" fill-opacity="0.5"><tspan x="469.6">d</tspan><tspan x="478.0">e</tspan><tspan x="486.4">l</tspan></text>
+</svg>

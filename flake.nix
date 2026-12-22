@@ -57,7 +57,7 @@
     # Rex, Superlogical's terminal multiplexer: its own prebuilt flake, with
     # the home-manager module used in home/dev/rex.nix. The channel URL locks
     # to a per-release URL, so `nix flake update` moves it to the newest preview.
-    # Preview, not stable: custom Lua block types (~/dev/agent-widgets) need
+    # Preview, not stable: custom Lua block types (dotfiles/rex/agent-widgets) need
     # 1.1.0-preview.2 or newer.
     rex = {
       url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";

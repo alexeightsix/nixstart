@@ -1,0 +1,79 @@
+# agent-widgets
+
+Widgets for [Rex](https://www.superlogical.com/rex) that you and your coding
+agents share. Each widget is a Rex block type written in Lua. It opens in a
+pane, you use it with the keyboard, and agents drive it from the command line
+with `rex block call`.
+
+![The checklist widget, with an agent's plan half done](widgets/checklist/screenshots/agent-plan.png)
+
+## Widgets
+
+| Widget | What it does | Docs |
+| --- | --- | --- |
+| [Checklist](widgets/checklist/) | A list with checkboxes and a progress bar. Agents post their plan and check off steps as they go. | [People](widgets/checklist/README.md) · [Agents](widgets/checklist/AGENTS.md) |
+
+## Requirements
+
+**Rex Server 1.1.0-preview.2 or newer.** That release (21 Dec 2026) added Lua
+block types. Rex 1.0.x servers load this repo's config without errors but
+offer no widgets.
+
+To get the preview with Nix, use the flake
+`https://pkgs.superlogical.com/rex/nix/preview.tar.gz`. Other installs can
+switch to the preview update channel.
+
+## Install
+
+```sh
+scripts/install.sh
+```
+
+This links the repo into your Rex config, adds one `require` line to
+`~/.config/rex/init.lua`, reloads Rex, and links two skills into
+`~/.claude/skills`:
+
+- **`rex-widgets`** teaches agents to open and update widgets. Its description
+  sits in every Claude Code session's prompt, so agents running in Rex reach for
+  a checklist when a task has steps.
+- **`rex-widget-authoring`** teaches agents to build new widgets the way this
+  repo does.
+
+`scripts/install.sh --uninstall` removes all of it. Rex's own agent skill
+(`rex skill setup`) is separate, and worth installing too: it teaches agents
+the rest of Rex.
+
+## Try it
+
+```sh
+rex block new com.agentwidgets.checklist.checklist '{"title":"Today","items":["Write","Review","Ship"]}'
+```
+
+Then press <kbd>j</kbd>, <kbd>k</kbd>, and <kbd>Space</kbd> in the new pane, or
+let an agent do it:
+
+```sh
+rex block call -b BLOCK check '{"text":"Write"}'
+```
+
+## Develop
+
+```sh
+export REX=/path/to/rex          # a 1.1.0-preview.2+ rex, if `rex` on PATH is older
+scripts/test.sh                  # every widget's tests, against a throwaway server
+scripts/screenshots.sh           # regenerate every widget's screenshots
+```
+
+Every widget ships with tests, docs for people (`README.md`), docs for agents
+(`AGENTS.md`), and screenshots. [skills/rex-widget-authoring](skills/rex-widget-authoring/SKILL.md)
+walks through making a new one, and [docs/lua-block-api.md](docs/lua-block-api.md)
+records the Lua block API, which Superlogical hasn't documented yet.
+
+```
+init.lua, plugins.lua     the Rex config that declares every widget
+widgets/NAME/             one widget: code, tests, screenshots, docs
+skills/                   agent skills, installed by scripts/install.sh
+tests/lib/                test helpers shared by all widgets
+scripts/                  install, test, screenshots
+docs/                     the Lua block API notes
+```

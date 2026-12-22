@@ -1,0 +1,20 @@
+-- Declares every widget in this repo as a Rex block plugin.
+--
+-- Loaded by this repo's init.lua (for development and tests) and, after
+-- scripts/install.sh, from ~/.config/rex/init.lua as require("agentwidgets.plugins").
+-- The prefix of the module name tells us where the repo sits under the config folder.
+local prefix = (... or ""):match("^(.*)plugins$") or ""
+
+if not rex.plugin then
+  -- Lua block types arrived in Rex 1.1.0-preview.2; older servers skip them.
+  rex.log("warn", "agent-widgets: this Rex has no rex.plugin; widgets need Rex 1.1.0-preview.2 or newer")
+  return
+end
+
+local widgets = {
+  { name = "com.agentwidgets.checklist", module = "widgets.checklist.checklist" },
+}
+
+for _, w in ipairs(widgets) do
+  rex.plugin{ name = w.name, module = prefix .. w.module }
+end
