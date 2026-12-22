@@ -21,8 +21,7 @@ use gpui::{
     img, percentage, point, prelude::*, px, relative, rgb, size,
 };
 
-// Rosé Pine, like the rest of the desktop, and the drawer's components:
-// both apps draw with the shared ui crate (packages/drawer/ui).
+// Rosé Pine, like the rest of the desktop, from the shared ui crate (packages/ui).
 use ui::theme::*;
 use ui::{Tip, Tooltip, badge, button, card, heading, icon, row, sub_row, switch};
 
@@ -374,22 +373,21 @@ fn sh_ok(script: &str) -> bool {
 }
 
 /// The panel's two modes. Drawer mode, the default: a strip against the
-/// right edge floating over every workspace, shown and hidden with $mod+s,
-/// as the agent drawer is with $mod+a (packages/drawer). Full screen mode:
+/// right edge floating over every workspace, shown and hidden with $mod+s.
+/// Full screen mode:
 /// it lives on its own workspace ($mod+0 unless changed), full screen.
 fn fullscreen_mode() -> bool {
     setting("fullscreen-mode")
 }
 
-/// The drawer's width, in percent of the workspace: the agent drawer's
-/// opening width (packages/drawer, OPEN_PERCENT).
+/// The drawer's width, in percent of the workspace.
 const DRAWER_PERCENT: f32 = 50.;
-// The drawer's look is the agent drawer's, from ui: glass (Base, a little
+// The drawer's look, from ui: glass (Base, a little
 // see-through, over picom's blur: home/desktop/wm/picom.nix), a hairline at
 // its left edge, and a slide in from the right each time it is shown.
 
-/// The drawer's strip, (x, y, width, height): where the agent drawer goes
-/// (ui::edge), DRAWER_PERCENT wide.
+/// The drawer's strip, (x, y, width, height): the right edge (ui::edge),
+/// DRAWER_PERCENT wide.
 fn drawer_rect() -> (i32, i32, i32, i32) {
     let area = ui::edge::drawer_area().unwrap_or(ui::edge::Rect { x: 0, y: 0, w: 1920, h: 1080 });
     let r = ui::edge::strip(area, DRAWER_PERCENT);
@@ -405,29 +403,9 @@ fn in_scratchpad() -> bool {
     )
 }
 
-/// Set while the panel has the agent drawer put away; it holds the agent
-/// drawer's `push`, to bring it back as it was. Runtime dir: a reboot
-/// forgets it.
-fn agent_flag() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("control-panel-agent-drawer")
-}
-
 /// Show the drawer: out of the scratchpad, on every workspace, in its strip,
-/// focused. The agent drawer sits on the same edge, so it is put away while
-/// the panel is out, and comes back when the panel goes.
+/// focused.
 fn show_drawer() {
-    let agent = Command::new("sh")
-        .args(["-c", "drawer ctl state 2>/dev/null | jq -r 'select(.visible) | .push'"])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
-    if !agent.is_empty() {
-        let _ = std::fs::write(agent_flag(), &agent);
-        let _ = Command::new("drawer").args(["ctl", "hide"]).stdout(Stdio::null()).status();
-    }
     let (x, y, w, h) = drawer_rect();
     let out = if in_scratchpad() { "scratchpad show, " } else { "" };
     i3(&format!(
@@ -435,18 +413,9 @@ fn show_drawer() {
     ));
 }
 
-/// Hide the drawer, and bring back the agent drawer if the panel put it away.
+/// Hide the drawer.
 fn hide_drawer() {
     i3(r#"[class="^control-panel$"] move scratchpad"#);
-    give_back_agent_drawer();
-}
-
-fn give_back_agent_drawer() {
-    let flag = agent_flag();
-    if let Ok(push) = std::fs::read_to_string(&flag) {
-        let _ = std::fs::remove_file(&flag);
-        let _ = Command::new("drawer").args(["ctl", "show", "--push", push.trim()]).stdout(Stdio::null()).status();
-    }
 }
 
 /// Start the panel through i3, so it is i3's child and not this process's.
@@ -478,16 +447,6 @@ fn toggle() {
         show_drawer()
     } else {
         hide_drawer()
-    }
-}
-
-/// `control-panel --make-way`, run by $mod+a before the agent drawer: hide
-/// the drawer without bringing the agent drawer back, since it is about to
-/// come back by itself.
-fn make_way() {
-    if !fullscreen_mode() && panel_window_exists() && !in_scratchpad() {
-        let _ = std::fs::remove_file(agent_flag());
-        i3(r#"[class="^control-panel$"] move scratchpad"#);
     }
 }
 
@@ -1004,7 +963,6 @@ fn set_mode(fullscreen: bool) {
         move_to_workspace();
         set_fullscreen(true);
         open();
-        give_back_agent_drawer();
     } else {
         show_drawer();
     }
@@ -1498,7 +1456,7 @@ impl Panel {
         let shift = k.modifiers.shift;
         let g_pending = self.last_g.take().is_some_and(|t| t.elapsed() < Duration::from_millis(800));
         match k.key.as_str() {
-            // Off the UI thread: hiding asks i3 and may bring the agent drawer back.
+            // Off the UI thread: hiding asks i3.
             "escape" if !fullscreen_mode() && !setting("no-esc-close") => {
                 cx.background_executor().spawn(async { hide_drawer() }).detach()
             }
@@ -2605,7 +2563,7 @@ impl Render for Panel {
         if !drawer {
             return root.into_any_element();
         }
-        // As the agent drawer: the window covers the strip from the start,
+        // The window covers the strip from the start,
         // transparent, and the panel slides across it from the right edge.
         div()
             .size_full()
@@ -2673,7 +2631,6 @@ fn main() {
         Some("--bar") => return print_bar(),
         Some("--open") => return open(),
         Some("--toggle") => return toggle(),
-        Some("--make-way") => return make_way(),
         Some("ctl") => std::process::exit(ctl(&std::env::args().skip(2).collect::<Vec<_>>())),
         Some("mcp") => return mcp(),
         Some("--vicinae-scripts") => {
@@ -2697,7 +2654,7 @@ fn main() {
         Some("--login") if setting("no-login") => return,
         Some("--login") => {}
         Some("--help" | "-h") => {
-            println!("control-panel [--json | --bar | --open | --toggle | --make-way | --login | ctl COMMAND | mcp | --vicinae-scripts DIR EXE]");
+            println!("control-panel [--json | --bar | --open | --toggle | --login | ctl COMMAND | mcp | --vicinae-scripts DIR EXE]");
             return;
         }
         Some(other) => {
