@@ -9,7 +9,7 @@
     };
     Service = {
       Type = "oneshot";
-      ExecStart = "${pkgs.rsync}/bin/rsync -a --delete --exclude .obsidian/ --exclude .trash/ -e '${pkgs.openssh}/bin/ssh -o BatchMode=yes -o ConnectTimeout=10' %h/Vaults/Alex/ root@studio:/var/lib/brief/vault/";
+      ExecStart = "${pkgs.rsync}/bin/rsync -a --delete --exclude .obsidian/ --exclude .trash/ -e '${pkgs.openssh}/bin/ssh -o BatchMode=yes -o ConnectTimeout=10' %h/Vaults/Alex/ root@vm:/var/lib/brief/vault/";
       Nice = 10;
     };
   };
