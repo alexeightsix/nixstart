@@ -61,6 +61,121 @@ let
     '';
   };
 
+  # Rex (home/dev/rex.nix): the laptop's server and the ssh hosts saved on it,
+  # and the Windows client (rex-wine) that shows them.
+  rex = lib.getExe config.programs.rex.package;
+  rexWine = lib.getExe config.programs.rex-wine.finalPackage;
+  rexLabel = config.programs.rex-wine.settings."client.label";
+
+  # Runs on any Rex machine (here, or on a host through `ssh … bash -s`, with
+  # that machine's own rex and jq): one JSON line per terminal, with the state
+  # its program reports over OSC 7501 (Claude Code does): blocked when it
+  # waits for you, working, or idle. --autostart=false so a check never starts
+  # a server.
+  rexScan = pkgs.writeText "rex-scan.sh" ''
+    r() { rex api call --autostart=false --timeout 3s "$@"; }
+    for s in $(r session.list | jq -r '.sessions[].session_id'); do
+      for b in $(r -s "$s" session.list_blocks | jq -r '.blocks[] | select(.creator_name == "com.superlogical.terminal") | .block_id'); do
+        r -s "$s" com.superlogical.terminal.program_status "{\"block_id\":\"$b\"}" \
+          | jq -c --arg s "$s" --arg b "$b" '[.records[].state] as $r | {session: $s, block: $b,
+              state: (if any($r[]; . == "blocked") then "blocked" elif any($r[]; . == "working") then "working" else "idle" end)}'
+      done
+    done
+  '';
+
+  # Brings one terminal up in the Windows client connected to this machine's
+  # server: the client shows its session, then the server focuses the block.
+  # Arguments: the client's label, the session, the block.
+  rexSelect = pkgs.writeText "rex-select.sh" ''
+    c=$(rex api call client.list | jq -r --arg l "$1" '.clients[] | select(.info.name == "rex-win32" and .info.label == $l) | .client_id' | head -n1)
+    if [ -n "$c" ]; then
+      rex api call client.perform "$(jq -nc --arg c "$c" --arg s "$2" '{client_id: $c, action: "session.select", args: {session_id: $s}}')" >/dev/null
+    fi
+    rex api call -s "$2" session.focus_block "$(jq -nc --arg b "$3" '{block_id: $b}')" >/dev/null
+  '';
+
+  # Every terminal on the laptop's server and on each ssh host saved on it,
+  # each line tagged with its host ("" here) and ssh target. {"down": true}
+  # when the laptop's server isn't running; {"offline": label} for a host ssh
+  # can't reach.
+  rexScanAll = pkgs.writeShellApplication {
+    name = "rex-scan-all";
+    runtimeInputs = [
+      config.programs.rex.package
+      pkgs.jq
+      pkgs.openssh
+    ];
+    text = ''
+      if ! rex api call --autostart=false --timeout 2s server.version >/dev/null 2>&1; then
+        echo '{"down": true}'
+        exit 0
+      fi
+      bash ${rexScan} | jq -c '. + {host: "", ssh: ""}' || true
+      rex hosts list --json \
+        | jq -r '.hosts[].host | .label as $l | .endpoints[] | select(startswith("ssh://")) | "\($l) \(ltrimstr("ssh://"))"' \
+        | while read -r label target; do
+            ssh -T -o BatchMode=yes -o ConnectTimeout=3 "$target" bash -s < ${rexScan} \
+              | jq -c --arg h "$label" --arg t "$target" '. + {host: $h, ssh: $t}' \
+              || jq -nc --arg h "$label" '{offline: $h}'
+          done
+    '';
+  };
+
+  # The bar's Rex block: its icon, then the agents waiting on you (red) and
+  # working (gold), across every machine. Dimmed when the laptop's server is
+  # down, amber with the host's name when an ssh host can't be reached.
+  rexStatus = pkgs.writeShellApplication {
+    name = "rex-status";
+    runtimeInputs = [ pkgs.jq ];
+    text = ''
+      ${lib.getExe rexScanAll} | jq -sc '
+        def tint($c): "<span foreground=\"\($c)\">\(.)</span>";
+        if any(.[]; .down) then {state: "Idle", text: "󰆍"}
+        else
+          (map(select(.state == "blocked")) | length) as $w
+          | (map(select(.state == "working")) | length) as $k
+          | [.[] | .offline // empty] as $off
+          | { state: (if $off == [] then "Info" else "Warning" end),
+              text: ([ "󰆍",
+                       (if $w > 0 then ("󰝥" | tint("#eb6f92")) + " \($w) waiting" else empty end),
+                       (if $k > 0 then ("󰝥" | tint("#f6c177")) + " \($k) working" else empty end),
+                       ($off[] | "\(.) offline") ] | join("  ")) }
+        end'
+    '';
+  };
+
+  # Clicking it: the first agent waiting on you comes up in the Windows client,
+  # on whichever machine it runs, then i3 focuses the client's window. With
+  # nothing waiting it just focuses the window, and starts rex-wine if it isn't
+  # running.
+  rexFocus = pkgs.writeShellApplication {
+    name = "rex-focus";
+    runtimeInputs = [
+      config.programs.rex.package
+      pkgs.jq
+      pkgs.openssh
+      pkgs.i3
+      pkgs.procps
+      pkgs.util-linux
+    ];
+    text = ''
+      if ! pgrep -f 'rex-wine-app' >/dev/null; then
+        setsid -f ${rexWine} >/dev/null 2>&1
+        exit 0
+      fi
+      t=$(${lib.getExe rexScanAll} | jq -sc 'first(.[] | select(.state == "blocked")) // empty')
+      if [ -n "$t" ]; then
+        s=$(jq -r .session <<<"$t"); b=$(jq -r .block <<<"$t"); target=$(jq -r .ssh <<<"$t")
+        if [ -z "$target" ]; then
+          bash ${rexSelect} ${lib.escapeShellArg rexLabel} "$s" "$b"
+        else
+          ssh -T -o BatchMode=yes -o ConnectTimeout=3 "$target" bash -s -- ${lib.escapeShellArg rexLabel} "$s" "$b" < ${rexSelect}
+        fi
+      fi
+      i3-msg -q '[class="rexapp.exe"] focus'
+    '';
+  };
+
   # The control panel as home.nix installs it (with its settings), not the
   # bare package.
   controlPanel = "${config.home.profileDirectory}/bin/control-panel";
@@ -68,6 +183,23 @@ let
   # Every block pads itself with exactly one space each side and nothing
   # else, so the gaps stay even.
   blocks = [
+    # Rex, at the left end: the one part of the bar about your work rather
+    # than the machine. See rexStatus and rexFocus.
+    {
+      block = "custom";
+      command = lib.getExe rexStatus;
+      json = true;
+      interval = 3;
+      format = " $text.pango-str() ";
+      theme_overrides.idle_fg = muted;
+      click = [
+        {
+          button = "left";
+          cmd = lib.getExe rexFocus;
+          update = true;
+        }
+      ];
+    }
     # What is playing and at what volume, from the control panel's own state
     # (`control-panel --bar`, packages/control-panel). Amber while muted.
     # Clicking it opens the panel, as does the cog after it.
