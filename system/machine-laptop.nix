@@ -1,5 +1,5 @@
 # Dell XPS 13 9350 — Core Ultra 7 258V, Arc 140V, 32GB LPDDR5X, Killer BE201.
-{ ... }:
+{ pkgs, ... }:
 {
   imports = [
     ./hardware/hw-laptop.nix
@@ -8,6 +8,12 @@
   ];
 
   networking.hostName = "laptop";
+
+  # Game dev and 3D, on this machine only.
+  environment.systemPackages = with pkgs; [
+    godot
+    blender
+  ];
 
   nixstart.system = {
     # First-boot password only, and world-readable in the store — run

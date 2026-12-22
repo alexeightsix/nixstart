@@ -42,9 +42,13 @@
     device = "/dev/disk/by-uuid/9e0a2469-3e12-4cda-871b-1bb91a782ead"; fsType = "btrfs";
     options = [ "nofail" "x-systemd.device-timeout=10s" ];
   };
-  # The brief bot: a timer that runs /root/brief in a Herdr terminal, as root.
+  # The brief bot: a timer that runs /root/brief as root, with root's Claude login.
   services.brief = {
     enable = true;
+    user = "root";
+    group = "root";
+    createUser = false;
+    home = "/root";
     repoDir = "/root/brief";
     secretsDir = "/root/brief/secrets";
     signal.enable = true;

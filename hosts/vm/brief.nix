@@ -5,16 +5,7 @@ let
   cfg = config.services.brief;
   inherit (lib) mkOption mkEnableOption mkIf mkMerge types;
 
-  runtimePath = lib.makeBinPath ([ cfg.uvPackage cfg.pythonPackage cfg.llmPackage pkgs.git pkgs.util-linux pkgs.coreutils pkgs.bash ]
-    ++ lib.optional (cfg.hcPackage != null) cfg.hcPackage);
   claudeDir = builtins.dirOf cfg.claudePath;
-  # hc: either a package (bin/hc) or found in the system PATH.
-  hcBin = if cfg.hcPackage != null then "${cfg.hcPackage}/bin/hc" else cfg.hcPath;
-
-  # Who runs the oneshot: the herdr server's user when starting a herdr terminal, else the brief user.
-  runUser = if cfg.runInHerdr then cfg.herdrUser else cfg.user;
-  runGroup = if cfg.runInHerdr then "root" else cfg.group;
-  runHome = if cfg.runInHerdr then config.users.users.${cfg.herdrUser}.home else cfg.home;
 
   runScript = pkgs.writeShellScript "brief-run" ''
     set -eu
@@ -27,19 +18,7 @@ let
       fi
       git pull --ff-only || echo "brief: git pull failed, running the existing checkout" >&2
     ''}
-    ${if cfg.runInHerdr then ''
-      # The terminal is started by the herdr server, NOT by this unit, so it does not inherit
-      # this unit's environment or credentials: pass what it needs through `env`.
-      exec ${hcBin} run --bg --name "brief-$(date +%Y%m%d-%H%M)" \
-        --label app=brief --label role=run --cwd ${cfg.repoDir} \
-        env PATH=${runtimePath}:${claudeDir}:/run/current-system/sw/bin \
-            UV_PYTHON_DOWNLOADS=never UV_PYTHON=${cfg.pythonPackage}/bin/python3 \
-            BRIEF_SECRETS_DIR=${cfg.secretsDir} BRIEF_ENV=${cfg.env} \
-            HOME=${runHome} XDG_RUNTIME_DIR=/run/user/${toString cfg.herdrUid} \
-        uv run --script brief.py
-    '' else ''
-      exec uv run --script brief.py
-    ''}
+    exec uv run --script brief.py
   '';
 in
 {
@@ -49,7 +28,7 @@ in
     user = mkOption {
       type = types.str;
       default = "brief";
-      description = "User the run executes as when runInHerdr = false (ignored when runInHerdr = true: see herdrUser).";
+      description = "User the run executes as.";
     };
     group = mkOption { type = types.str; default = "brief"; };
     createUser = mkOption {
@@ -91,23 +70,6 @@ in
       description = "Directory with one file per secret: signal_number (the user's own number; linked device), llm_key, healthchecks_url, calendar_ics_urls. Created 0700, owned by the run user; BRIEF_SECRETS_DIR points here.";
     };
 
-    runInHerdr = mkOption {
-      type = types.bool;
-      default = true;
-      description = "Start the run as a labelled herdr terminal via `hc run --bg` (the service then runs as herdrUser). false = run brief.py directly under systemd as `user`.";
-    };
-    herdrUser = mkOption {
-      type = types.str;
-      default = "root";
-      description = "User running the herdr server. With runInHerdr = true the oneshot runs as this user with XDG_RUNTIME_DIR=/run/user/<herdrUid> so `hc` finds the server socket.";
-    };
-    herdrUid = mkOption {
-      type = types.int;
-      default = 0;
-      description = "Numeric uid of herdrUser (for XDG_RUNTIME_DIR); 0 for root.";
-    };
-    hcPackage = mkOption { type = types.nullOr types.package; default = null; description = "Package providing bin/hc (not in nixpkgs). null = use hcPath."; };
-    hcPath = mkOption { type = types.str; default = "/run/current-system/sw/bin/hc"; };
     uvPackage = mkOption { type = types.package; default = pkgs.uv; };
     pythonPackage = mkOption { type = types.package; default = pkgs.python3; };
     llmPackage = mkOption { type = types.package; default = pkgs.llm; };
@@ -133,29 +95,25 @@ in
 
     {
       systemd.tmpfiles.rules = [
-        "d ${cfg.home} 0750 ${cfg.user} ${cfg.group} -"
-        "d ${cfg.secretsDir} 0700 ${runUser} ${runGroup} -"
-      ];
+        "d ${cfg.secretsDir} 0700 ${cfg.user} ${cfg.group} -"
+      ] ++ lib.optional cfg.createUser "d ${cfg.home} 0750 ${cfg.user} ${cfg.group} -"; # not an existing user's home (/root)
 
       systemd.services.brief = {
         description = "Brief: gather sources and send the Signal briefing";
         after = [ "network-online.target" ] ++ lib.optional cfg.signal.enable "docker-signal-cli.service";
         wants = [ "network-online.target" ] ++ lib.optional cfg.signal.enable "docker-signal-cli.service";
-        path = [ cfg.uvPackage cfg.pythonPackage cfg.llmPackage pkgs.git pkgs.util-linux ]
-          ++ lib.optional (cfg.hcPackage != null) cfg.hcPackage;
+        path = [ cfg.uvPackage cfg.pythonPackage cfg.llmPackage pkgs.git pkgs.util-linux ];
         environment = {
           UV_PYTHON_DOWNLOADS = "never";
           UV_PYTHON = "${cfg.pythonPackage}/bin/python3";
           BRIEF_SECRETS_DIR = cfg.secretsDir;
           BRIEF_ENV = cfg.env;
-          HOME = runHome;
-        } // lib.optionalAttrs cfg.runInHerdr {
-          XDG_RUNTIME_DIR = "/run/user/${toString cfg.herdrUid}";
+          HOME = cfg.home;
         };
         serviceConfig = {
           Type = "oneshot";
-          User = runUser;
-          Group = runGroup;
+          User = cfg.user;
+          Group = cfg.group;
           WorkingDirectory = cfg.repoDir;
           ExecStart = runScript;
           TimeoutStartSec = "10min";
@@ -192,7 +150,7 @@ in
 
   # --- sops-nix wiring (when studio imports sops-nix) -------------------------------------
   #   sops.secrets = lib.genAttrs [ "signal_number" "llm_key" "healthchecks_url" "calendar_ics_urls" ]
-  #     (n: { sopsFile = ./secrets.yaml; key = "brief/${n}"; owner = "root" /* the run user: root with runInHerdr */; path = "/var/lib/brief/secrets/${n}"; });
-  #   (or per secret: sops.secrets."brief/signal_number" = { owner = "root" /* the run user: root with runInHerdr */; path = "/var/lib/brief/secrets/signal_number"; };)
+  #     (n: { sopsFile = ./secrets.yaml; key = "brief/${n}"; owner = "root" /* the run user */; path = "/var/lib/brief/secrets/${n}"; });
+  #   (or per secret: sops.secrets."brief/signal_number" = { owner = "root" /* the run user */; path = "/var/lib/brief/secrets/signal_number"; };)
   #   services.brief.secretsDir = "/var/lib/brief/secrets";
 }

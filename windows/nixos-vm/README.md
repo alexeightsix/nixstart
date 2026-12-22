@@ -20,7 +20,7 @@ The older `configuration.nix` and `install.sh` at the top of this folder are an 
 | SSH from anywhere | Tailscale, machine name `vm` (was `studio-vm`), 100.70.108.68. Tailscale SSH works as `root` and `vm` |
 | User | `vm` (`studio` for part of December 21, 2026): wheel + docker, passwordless sudo, console auto-login, zsh |
 | Backup drive | Physical disk 0, **WD Blue SA510 1 TB**, passed through to the VM (offline in Windows). btrfs partition labeled `Backup`, UUID `9e0a2469-3e12-4cda-871b-1bb91a782ead`, mounted read-write at `/mnt/backup` with `nofail`. Holds **only** `hosts/legacy/` (the old backup, for example `hosts/legacy/home/alex/dev`; read-only ACL for uid 1000, now `vm`) and `hosts/<host>/` for the hourly pushes (`hosts/laptop/dev/`). The old OS root that was also on this drive was deleted on December 21, 2026 |
-| Software | SSH, Tailscale, Docker, a Rex server (as `vm`), a Herdr server (as `root`), Rust, make, Bun, Node, rsync, a plain Neovim, the laptop's zsh setup and command-line tools (`hosts/vm/zsh.nix`), and the `brief` bot with what it needs (`claude`, git, signal-cli in Docker) |
+| Software | SSH, Tailscale, Docker, a Rex server (as `vm`), Rust, make, Bun, Node, rsync, a plain Neovim, the laptop's zsh setup and command-line tools (`hosts/vm/zsh.nix`), and the `brief` bot with what it needs (`claude`, git, signal-cli in Docker) |
 
 The other 1 TB drive (WD_BLACK) is the Windows boot drive. The Samsung 850 EVO 250 GB showed no partitions and is untouched.
 

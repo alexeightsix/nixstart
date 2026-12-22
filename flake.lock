@@ -90,6 +90,27 @@
         "type": "github"
       }
     },
+    "flake-parts_2": {
+      "inputs": {
+        "nixpkgs-lib": [
+          "rex-wine",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796169493,
+        "narHash": "sha256-Ljl9I/IJyDOIfWQtXod8f81JnDgc4HoveQrobekrtX4=",
+        "owner": "hercules-ci",
+        "repo": "flake-parts",
+        "rev": "63bf28d1422cb81de4e64a29cb4c7b92ca5d97fc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hercules-ci",
+        "repo": "flake-parts",
+        "type": "github"
+      }
+    },
     "ghostty": {
       "inputs": {
         "flake-compat": "flake-compat_2",
@@ -149,11 +170,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797873111,
-        "narHash": "sha256-AVnHgIApIg/352N8kZM9MnpScvCEnDw2P2TY9CghhLY=",
+        "lastModified": 1797972089,
+        "narHash": "sha256-aMZgEcb8Llt3A4CPG8TF1lmUWAgl0CtccaaA9AbSUVc=",
         "owner": "anomalyco",
         "repo": "hex",
-        "rev": "ff5f2a599e1ad3213dc7fa412884f79fd43e11c3",
+        "rev": "bd40ace4a84a0e40561aa6fb11cae445ee59d2ad",
         "type": "github"
       },
       "original": {
@@ -211,11 +232,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797815796,
-        "narHash": "sha256-DVhh6FBWhNCP/NzgtHKktI8FXm163JDjpX1DCwShFcg=",
+        "lastModified": 1797947730,
+        "narHash": "sha256-k43TF/UcOVGea9bDjoanhevvhwjc2xe+JACCdN8cMys=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "1292bd7ad19090ec8257dbbc5ad5eda19e065f0a",
+        "rev": "2bceff1495c3d01fd16f646361c7916b4c1a577c",
         "type": "github"
       },
       "original": {
@@ -312,6 +333,22 @@
       },
       "original": {
         "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_5": {
+      "locked": {
+        "lastModified": 1797333387,
+        "narHash": "sha256-9v7b6pvlx1WyNgmmyRbquy/NZUev21epOQBK3x6jFUM=",
+        "owner": "nixos",
+        "repo": "nixpkgs",
+        "rev": "0e38b80e89954d74990f056730ca713b6d95cdd6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos",
         "ref": "nixos-unstable",
         "repo": "nixpkgs",
         "type": "github"
@@ -468,6 +505,25 @@
         "url": "https://pkgs.superlogical.com/rex/nix/stable.tar.gz"
       }
     },
+    "rex-wine": {
+      "inputs": {
+        "flake-parts": "flake-parts_2",
+        "nixpkgs": "nixpkgs_5"
+      },
+      "locked": {
+        "lastModified": 1797827377,
+        "narHash": "sha256-R7fqsOlzna/MpotFk1qhJF0uW+tkzV2Kr70qS8nVbJo=",
+        "owner": "b0o",
+        "repo": "rex-wine-flake",
+        "rev": "5327a261b46ca5543f16ae87afe99acf48149623",
+        "type": "github"
+      },
+      "original": {
+        "owner": "b0o",
+        "repo": "rex-wine-flake",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "coding-agents": "coding-agents",
@@ -478,6 +534,7 @@
         "nixpkgs": "nixpkgs_4",
         "nixpkgs-vm": "nixpkgs-vm",
         "rex": "rex",
+        "rex-wine": "rex-wine",
         "rose-pine-gtk-theme": "rose-pine-gtk-theme",
         "sops-nix": "sops-nix",
         "witr": "witr"

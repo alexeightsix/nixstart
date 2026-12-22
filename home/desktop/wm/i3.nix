@@ -40,22 +40,6 @@ let
     text = builtins.readFile ./scripts/i3-workspace-pair.sh;
   };
 
-  # $mod+Return opens Herdr and starts a new space in it. Herdr is a single
-  # window over herdr-core's terminals, so a press with it already open
-  # reuses that window rather than starting another. Ghostty stays for the
-  # `-e` launchers, which need a window of their own. space.new selects the
-  # space it makes, so focusing the window is all that is left.
-  herdrOpen = pkgs.writeShellApplication {
-    name = "i3-herdr-open";
-    runtimeInputs = [
-      pkgs.coreutils # seq, sleep
-      pkgs.i3
-      pkgs.jq
-      pkgs.herdr-app
-    ];
-    text = builtins.readFile ./scripts/i3-herdr-open.sh;
-  };
-
   # Which screen Ctrl+; captures.
   #
   # Without -n, `flameshot screen` on two screens puts up a monitor chooser
@@ -158,17 +142,16 @@ in
     # windows there (class "zoom"). From system/desktop/apps.nix.
     exec --no-startup-id zoom
 
-    # Chrome on $mod+3, and Herdr on $mod+4 (also $mod+a) — the assigns below
-    # put them there. Workspace 1 starts empty.
+    # Chrome on $mod+3 — the assign below puts it there. Workspace 1 starts
+    # empty.
     exec --no-startup-id ${lib.getExe pkgs.google-chrome}
-    exec --no-startup-id ${pkgs.herdr-app}/bin/herdr-app
 
     bindsym XF86AudioRaiseVolume exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ +10%
     bindsym XF86AudioLowerVolume exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ -10%
     bindsym XF86AudioMute exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-sink-mute @DEFAULT_SINK@ toggle
     bindsym XF86AudioMicMute exec --no-startup-id ${pkgs.pulseaudio}/bin/pactl set-source-mute @DEFAULT_SOURCE@ toggle
 
-    bindsym $mod+Return exec --no-startup-id ${lib.getExe herdrOpen}
+    bindsym $mod+Return exec ${lib.getExe config.programs.ghostty.package}
     bindsym $mod+q kill
     bindsym $mod+Tab focus right
 
@@ -251,9 +234,6 @@ in
     bindsym $mod+e layout toggle split
     bindsym $mod+Shift+space floating toggle
     bindsym $mod+space focus mode_toggle
-    # Herdr's workspace, the same as $mod+4. (The agent drawer that had this
-    # key is its own repository now, ~/projects/drawer, and not installed.)
-    bindsym $mod+a ${wsSwitch 4}
     # The control panel (packages/control-panel): in drawer mode, the
     # default, opens if closed and closes if open; in full screen mode, goes
     # to its workspace.
@@ -268,8 +248,6 @@ in
     # `number 6` is "6" on the primary screen, as with workspace 10 below.
     assign [class="(?i)obsidian"] number 6
     assign [class="^Google-chrome$"] 3
-    # Herdr: one window over herdr-core's terminals, started at login.
-    assign [class="^herdr-app$"] number 4
     # No assign for the control panel: in full screen mode it moves itself to the workspace set
     # in its own settings (packages/control-panel).
 

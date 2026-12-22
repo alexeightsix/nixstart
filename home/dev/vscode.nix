@@ -9,9 +9,9 @@
 #   rust-analyzer and the rest come from PATH (home/dev/neovim.nix, rustup),
 #   as they do for Neovim. templ has no nixpkgs extension: install it from
 #   the marketplace if it's wanted.
-# - The font is Ghostty's and herdr's: JetBrainsMono Nerd Font at 10pt
-#   (13.33px), ligatures off. The theme is Rosé Pine, as in Neovim, Ghostty
-#   and herdr.
+# - The font is Ghostty's: JetBrainsMono Nerd Font at 10pt
+#   (13.33px), ligatures off. The theme is Rosé Pine, as in Neovim and
+#   Ghostty.
 #
 # settings.json and keybindings.json are seeded once and then left alone, as flameshot.ini is
 # (lib/home.nix): VS Code's own settings UI writes to it. Extensions installed

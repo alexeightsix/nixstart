@@ -21,7 +21,7 @@ inputs: final: prev: {
   # whenever Expo moves.
   android-sdk = final.callPackage ./packages/android-sdk { };
 
-  herdr-app = final.callPackage ./packages/herdr-app { };
+  rex-rune = final.callPackage ./packages/rex-rune { };
 
   claude-desktop = final.callPackage ./packages/claude-desktop { };
   # Hex from upstream's prebuilt binary; the flake input gives its module and

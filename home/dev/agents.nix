@@ -43,11 +43,6 @@ in
       pkgs.antigravity-ide
       pkgs.antigravity-cli # replaces gemini-cli, which Google retired
 
-      # herdr, the agent multiplexer: the TUI from nixpkgs, and the desktop
-      # app (with its herdr-core server) from packages/herdr-app.
-      pkgs.herdr
-      pkgs.herdr-app
-
       # Lets Claude Code see the screen and use the mouse and keyboard. It is
       # an MCP server, added to Claude Code once by hand:
       # ("computer-use" is reserved for Claude Code's macOS-only built-in):
@@ -64,33 +59,6 @@ in
     # GTK and Qt apps join the accessibility bus only with this on, so the
     # desktop MCP server can read their buttons and fields by name.
     dconf.settings."org/gnome/desktop/interface".toolkit-accessibility = true;
-
-    # rose-pine is one of herdr's built-in themes, so naming it is enough.
-    # The file becomes a read-only store symlink: herdr can no longer write
-    # it (e.g. `herdr config reset-keys`), so change settings here instead.
-    #
-    # Keys follow the tmux/Ghostty set in home/desktop/apps/ghostty.nix. herdr's
-    # prefix is already ctrl+b, and c, x, z, h/j/k/l are its defaults, so
-    # only the differences are listed; herdr's own keys stay alongside.
-    # n is a new workspace here as in tmux.conf, which moves next tab to `.`.
-    xdg.configFile."herdr/config.toml".text = ''
-      [theme]
-      name = "rose-pine"
-
-      [keys]
-      split_vertical = ["prefix+v", "prefix+percent"]
-      split_horizontal = ["prefix+minus", "prefix+double_quote"]
-      rename_tab = ["prefix+shift+t", "prefix+r"]
-      new_workspace = ["prefix+shift+n", "prefix+n"]
-      next_tab = "prefix+period"
-      resize_mode = ["prefix+ctrl+left", "prefix+ctrl+right", "prefix+ctrl+up", "prefix+ctrl+down"]
-      focus_pane_left = ["prefix+h", "ctrl+h"]
-      focus_pane_down = ["prefix+j", "ctrl+j"]
-      focus_pane_up = ["prefix+k", "ctrl+k"]
-      focus_pane_right = ["prefix+l", "ctrl+l"]
-      move_tab_previous = "ctrl+shift+left"
-      move_tab_next = "ctrl+shift+right"
-    '';
 
     # The skills live in this repository, home/dev/skills, one folder each.
     # Every folder there is linked, live (into the checkout, not the store, so

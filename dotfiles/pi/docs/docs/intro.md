@@ -43,7 +43,7 @@ For substantial independent investigation or review, Pi can use [provider-generi
 | `link.sh` | Symlinks all of the above into `~/.pi/agent` |
 | `docs/` | This site |
 
-Every tracked resource in `~/.pi/agent` is a symlink back into this directory. Runtime state — sessions, credentials, the model catalogue, installed npm packages, and explicitly external integrations such as herdr — stays in `~/.pi/agent` and is deliberately **not** tracked. Third-party skills have one canonical installation under `~/.agents/skills`; duplicate Pi-specific links are not installed.
+Every tracked resource in `~/.pi/agent` is a symlink back into this directory. Runtime state — sessions, credentials, the model catalogue, and installed npm packages — stays in `~/.pi/agent` and is deliberately **not** tracked. Third-party skills have one canonical installation under `~/.agents/skills`; duplicate Pi-specific links are not installed.
 
 ## What is not tracked, and why
 

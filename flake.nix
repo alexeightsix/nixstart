@@ -62,6 +62,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # rex-wine: the Rex Windows client under Wine (b0o/rex-wine-flake), with its
+    # home-manager module used in home/dev/rex.nix. No nixpkgs follows, so its
+    # patched Wine comes from its Cachix cache (system/nix/settings.nix).
+    rex-wine.url = "github:b0o/rex-wine-flake";
+
     # Hex, local voice dictation, with its home-manager module used in
     # home/desktop/apps/hex.nix. Follows nixpkgs: on its own pinned glibc it
     # finds no Vulkan adapter and its window never opens (upstream docs/nix.md).

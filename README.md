@@ -30,7 +30,7 @@ sudo nixos-rebuild switch --flake .#laptop
 `vm` is a headless NixOS guest in Hyper-V, on `studio`'s hardware while
 that runs Windows. The Rust apps are built on it, and the laptop's hourly backup
 of `~/dev` (`packages/backup-dev`) lands there in `/mnt/backup/hosts/laptop/dev/`.
-It has SSH, Tailscale, Docker, a Rex server (as `vm`), a Herdr server (as `root`), Rust,
+It has SSH, Tailscale, Docker, a Rex server (as `vm`), Rust,
 make, Bun, Node, rsync and a plain Neovim (`hosts/vm/tools.nix`), the laptop's zsh setup
 (`hosts/vm/zsh.nix`), and it runs the
 `brief` bot (`hosts/vm/brief.nix`) with the Claude Code, git and uv that needs.

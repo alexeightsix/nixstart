@@ -11,9 +11,8 @@ does not appear in it. Check this every time you add a package:
   build, check that `share/applications/*.desktop` exists in the output
   (`ls $(nix build --no-link --print-out-paths …)/share/applications`).
   If it is missing, add one with `xdg.desktopEntries`.
-- **Package built in `packages/`**: install an entry with `makeDesktopItem` and
-  `copyDesktopItems`, plus an icon under `share/icons/hicolor`, the way
-  `packages/herdr-app` does.
+- **Package built in `packages/`**: build an entry with `makeDesktopItem` and copy
+  its `share/applications` into `$out`, the way `packages/control-panel` does.
 - **TUI program or script**: add an `xdg.desktopEntries.<name>` whose `exec`
   opens it in ghostty
   (`${lib.getExe config.programs.ghostty.package} -e …`), the way
@@ -55,9 +54,6 @@ time, not just a switch of the current lockfile:
 5. Check the result. `agent-apply` restarts vicinae itself
    (`scripts/apply/apply.sh`): vicinae caches each entry's `Exec`, which is
    a store path, so until it restarts it keeps running the old build.
-
-herdr is available for long-running or detached terminal work (see
-`herdr --help`).
 
 To apply:
 
