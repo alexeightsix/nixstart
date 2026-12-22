@@ -1,14 +1,17 @@
 # Turns the LG TV (webOS) on and off over the network. PC graphics cards can't
 # do it over HDMI.
-#   tv.ps1 on | off | toggle | status | pair
+#   tv.ps1 on | off | toggle | hdmi2 | status | pair
+# Turning it on also switches it to HDMI 2, the PC. "toggle" exits with 2 when it
+# turned the TV off, so the hotkey knows which way it went.
 # "on" is Wake-on-LAN, so it needs only the MAC address. The rest needs a one-time
 # "pair", accepted on the TV; the key it returns is kept in ~\.config\lgtv\key,
 # which must not go into git.
-param([ValidateSet('on', 'off', 'toggle', 'status', 'pair')][string]$Action = 'toggle')
+param([ValidateSet('on', 'off', 'toggle', 'hdmi2', 'status', 'pair')][string]$Action = 'toggle')
 $ErrorActionPreference = 'Stop'
 
 $Mac = 'D4-8D-26-92-2E-D8'
 $LastKnownIp = '192.168.8.131'
+$PcInput = 'HDMI_2'
 $KeyFile = Join-Path $env:USERPROFILE '.config\lgtv\key'
 
 Add-Type -ReferencedAssemblies System -TypeDefinition @'
@@ -78,8 +81,8 @@ function Connect-Tv([switch]$Pair) {
     }
 }
 
-function Invoke-Tv($Tv, [string]$Uri) {
-    $Tv.Send((@{ type = 'request'; id = $Uri; uri = "ssap://$Uri" } | ConvertTo-Json -Compress))
+function Invoke-Tv($Tv, [string]$Uri, $Payload = @{}) {
+    $Tv.Send((@{ type = 'request'; id = $Uri; uri = "ssap://$Uri"; payload = $Payload } | ConvertTo-Json -Compress))
     do { $r = $Tv.Receive(6000) | ConvertFrom-Json } until ($r.id -eq $Uri)
     if ($r.type -eq 'error') { throw "The TV refused ${Uri}: $($r.error)" }
     $r.payload
@@ -115,10 +118,28 @@ function Stop-Tv {
     try { [void](Invoke-Tv $tv 'system/turnOff') } finally { $tv.Dispose() }
 }
 
+# Just after waking, the TV may refuse or go back to its last input, so repeat
+# until it says it is there.
+function Set-PcInput {
+    $app = 'com.webos.app.' + $PcInput.Replace('_', '').ToLower()
+    $until = (Get-Date).AddSeconds(20)
+    do {
+        $tv = $null
+        try {
+            $tv = Connect-Tv
+            if ((Invoke-Tv $tv 'com.webos.applicationManager/getForegroundAppInfo').appId -eq $app) { return }
+            [void](Invoke-Tv $tv 'tv/switchInput' @{ inputId = $PcInput })
+        } catch { $problem = $_ } finally { if ($tv) { $tv.Dispose() } }
+        Start-Sleep -Milliseconds 800
+    } until ((Get-Date) -gt $until)
+    throw "The TV did not switch to ${PcInput}: $problem"
+}
+
 switch ($Action) {
     'pair'   { (Connect-Tv -Pair).Dispose(); 'Paired' }
     'status' { Get-TvState }
-    'on'     { Start-Tv }
+    'on'     { Start-Tv; if (Test-Path $KeyFile) { Set-PcInput } }
+    'hdmi2'  { Set-PcInput }
     'off'    { if ((Get-TvState) -eq 'Active') { Stop-Tv } }
-    'toggle' { if ((Get-TvState) -eq 'Active') { Stop-Tv } else { Start-Tv } }
+    'toggle' { if ((Get-TvState) -eq 'Active') { Stop-Tv; exit 2 } else { Start-Tv; if (Test-Path $KeyFile) { Set-PcInput } } }
 }
