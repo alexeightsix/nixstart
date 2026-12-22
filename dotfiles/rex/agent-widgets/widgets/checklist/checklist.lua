@@ -33,6 +33,7 @@ local S = tui and {
   all_done = tui.style{ fg = "green", bold = true },
   selected = tui.style{ reverse = true },
   filter = tui.style{ fg = "magenta", bold = true },
+  tab = tui.style{ dim = true },
 } or {}
 
 -- Colors for well-known status names; any other status gets one from PALETTE
@@ -70,7 +71,7 @@ end
 
 function M.draw(state, frame)
   local done, total = M.counts(state)
-  local header, rest = frame:cut_top(2)
+  local header, rest = frame:cut_top(3)
   local body, footer = rest:cut_bottom(1)
   local vis = M.visible(state)
 
@@ -81,13 +82,30 @@ function M.draw(state, frame)
   else
     header:print_right(1, S.dim(summary))
   end
-  if state.filter then
-    header:print(1, 1, S.title(state.title), "  ", S.filter("[" .. state.filter .. " " .. #vis .. "]"))
-  else
-    header:print(1, 1, S.title(state.title))
-  end
+  header:print(1, 1, S.title(state.title))
   local on, off = bar(header.width, done, total)
   header:print(1, 2, S.bar(on), S.bar_bg(off))
+
+  -- Filter bar: every status with its count; the active one in [brackets].
+  -- f cycles through them.
+  local counts = M.status_counts(state)
+  local tabs = { { name = "all", n = total, active = state.filter == nil } }
+  for _, st in ipairs(state.statuses) do
+    tabs[#tabs + 1] = { name = st, n = counts[st] or 0, active = state.filter == st }
+  end
+  local parts = {}
+  for k, tab in ipairs(tabs) do
+    if k > 1 then parts[#parts + 1] = " " end
+    local label = tab.name .. " " .. tab.n
+    if tab.active then
+      parts[#parts + 1] = S.filter("[" .. label .. "]")
+    elseif tab.name == "all" then
+      parts[#parts + 1] = S.tab(" " .. label .. " ")
+    else
+      parts[#parts + 1] = status_style(state, tab.name)(" " .. label .. " ")
+    end
+  end
+  header:print(1, 3, (table.unpack or unpack)(parts))
 
   -- Body: the visible items, or a hint when there are none.
   if total == 0 then

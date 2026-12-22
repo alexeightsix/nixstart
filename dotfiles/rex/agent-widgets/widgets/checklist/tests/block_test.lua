@@ -81,6 +81,7 @@ t.test("screen shows title, progress, items and key hints", function()
   t.contains(screen, "[✓] done    Draft README")
   t.contains(screen, "space done")
   t.contains(screen, "f filter")
+  t.contains(screen, "[all 3]  todo 2   doing 0   blocked 0   done 1")
 end)
 
 t.test("methods add, check and edit items and the screen follows", function()

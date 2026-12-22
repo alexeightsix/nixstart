@@ -45,8 +45,9 @@ Every item shows its status in a coloured column. Checking an item sets it to
 `done` counts as done if it is in the set, and otherwise the last one does, so
 the progress bar and the `completed` event still work.
 
-Press <kbd>f</kbd> to show only one status. The header shows the filter and how
-many items match, such as `[blocked 2]`. Keys act on what is shown, and an item
+A filter bar under the progress bar lists `all` and every status with its count,
+such as `[all 6]  todo 2   doing 1   blocked 2   done 1`; the active one is in
+brackets. Press <kbd>f</kbd> to step through them and show only one status. Keys act on what is shown, and an item
 you add while filtered gets the filtered status.
 
 ![Filtered to the blocked items](screenshots/filtered.png)
