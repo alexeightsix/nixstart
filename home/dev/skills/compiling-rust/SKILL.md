@@ -120,9 +120,6 @@ control panel uses it by path, without that feature; its Nix source is rooted
 at `packages/` and the build `cd`s into `control-panel/`. UI an app needs
 goes in ui, not into the app.
 
-The agent drawer that shared it is its own repository now
-(`~/projects/drawer`, with its own copy of ui) and is not built here.
-
 ## Applying
 
 When the change is done and builds on the VM, apply it here with

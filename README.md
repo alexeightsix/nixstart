@@ -156,9 +156,6 @@ Instructions for coding agents (Claude Code) working on this config:
   with Nix setting up the environment, and clean up after themselves; only
   the final apply runs on the laptop.
 
-The drawer, the side-panel Claude Code chat that was `packages/drawer`, is
-its own repository now (`~/projects/drawer`) and is not on the desktop.
-
 The repo's skills live in `home/dev/skills/`. `.claude/skills/` links to
 them, so Claude finds them in the checkout. The skill is also linked into
 `~/.claude/skills` for every session (`home/dev/agents.nix`).

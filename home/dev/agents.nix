@@ -64,8 +64,7 @@ in
     # Every folder there is linked, live (into the checkout, not the store, so
     # an edit needs no rebuild), where agents look for skills: ~/.claude/skills
     # for Claude Code and ~/.agents/skills for Codex and the rest. ~/skills is
-    # the whole folder, for you. A new folder is linked at the next apply;
-    # home/dev/skills-off holds the ones that are kept but not linked.
+    # the whole folder, for you. A new folder is linked at the next apply.
     home.file =
       let
         link = config.lib.file.mkOutOfStoreSymlink;

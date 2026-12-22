@@ -47,10 +47,6 @@ let
   patch = json.generate "claude-plugins.json" {
     extraKnownMarketplaces = marketplaces;
     enabledPlugins = lib.genAttrs plugins (_: true);
-    # Ours, like the keys above: jq's `*` replaces arrays, so `hooks.Stop` is
-    # whole here. Empty since the drawer (and its `drawer hook stop`) left
-    # this repository; set rather than dropped, so the old entry goes too.
-    hooks.Stop = [ ];
   };
 
   emptySettings = json.generate "claude-settings.json" { };
