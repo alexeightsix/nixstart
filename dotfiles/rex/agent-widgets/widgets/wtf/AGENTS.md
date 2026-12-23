@@ -30,9 +30,10 @@ Give it at least 100 columns so the list and the ticket show side by side.
 | `fathom` | boolean | `true` | `false` skips meetings. |
 | `models` | object | `{fetch:"haiku", brief:"sonnet"}` | Models for fetching and for the brief. |
 | `refresh_minutes` | number | `10` | Ticket list refresh; `0` is off. |
-| `max_budget_usd` | number | `2` | Cap per headless run. |
+| `max_budget_usd` | number | `2` | Dollar cap per source (Linear, Fathom, brief), shared by retries: a ticket gather costs at most 3× this. |
 | `autostart` | boolean | `true` | `false`: no fetching unless asked. |
 | `gatherer` | string | `bin/wtf-gather` | Replacement gatherer (tests). |
+| `start_timeout` | number | `20` | Seconds before a job with no readable status fails. |
 
 ## Methods
 

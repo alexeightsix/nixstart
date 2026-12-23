@@ -45,9 +45,10 @@ From a project's `widgets.json`, which opens widgets for a folder:
 | `models.fetch` | `haiku` | The model that fetches from Linear and Fathom. |
 | `models.brief` | `sonnet` | The model that writes the brief. |
 | `refresh_minutes` | `10` | How often the ticket list refreshes. `0` turns it off. |
-| `max_budget_usd` | `2` | The spending cap for each headless Claude run. |
+| `max_budget_usd` | `2` | The spending cap, in dollars, for each source of a gather (Linear, Fathom, the brief), shared by its retries. See [Cost](#cost). |
 | `autostart` | `true` | `false` stops the widget from fetching on its own; it then only uses the cache and what you ask for. |
 | `gatherer` | `bin/wtf-gather` | Another gatherer program (tests use a fake one). |
+| `start_timeout` | `20` | Seconds before a job that never wrote a readable status counts as failed. |
 
 ## Keys
 
@@ -105,15 +106,41 @@ the background and reads what it writes:
   off, and `--permission-mode dontAsk` refuses anything not on the list. The
   data is read from the tool results in the run's output, so the model never
   retypes it. A cheap model (`models.fetch`) does the fetching.
-- **GitHub** comes from the `gh` CLI, with reads only: `gh pr view`,
-  `gh pr list`, `gh search prs`, `gh search commits` and `gh api` GETs. PRs are
-  found through Linear's GitHub integration, the ticket's branch name, and the
-  ticket ID in PR titles, bodies and commit messages.
+- **Defense in depth:** each Linear run also passes `--disallowedTools` for
+  every Linear tool that writes, by name (Create…, Update…, Delete…,
+  PostComment, MergePullRequest, BulkUpdateIssue, SetReminder,
+  SubmitPullRequestReview and the rest, as of December 2026) and by verb
+  pattern (`mcp__claude_ai_Linear__Create*` and so on) for tools Linear adds
+  later. Deny rules beat allow rules, so even a user-level allow rule such as
+  `mcp__claude_ai_Linear` in `~/.claude/settings.json` can't widen what the
+  run may do. Fathom's tools are all read-only. `scripts/test.sh` checks every
+  run's flags (`tests/gather_test.lua`).
+- **GitHub** comes from the `gh` CLI, with reads only: `gh auth status`,
+  `gh pr view`, `gh pr list`, `gh search prs`, `gh search commits` and
+  `gh api` GETs. PRs are found through Linear's GitHub integration, the
+  ticket's branch name, and the ticket ID in PR titles, bodies and commit
+  messages. If gh isn't signed in, the GitHub tab and the overview say so.
 - **The brief** is one more run (`models.brief`) with no tools at all, given
   the gathered JSON.
 
 A ticket takes about a minute to gather. Listing 300 tickets takes about ten
-seconds.
+to twenty seconds.
+
+### Cost
+
+`max_budget_usd` (default $2) caps each **source**, not each attempt: when a
+run has to be tried again (the connector was still connecting, or the run made
+no tool calls; up to four tries), each try gets only what the earlier tries
+left. So the worst case is:
+
+| Job | Headless runs | Worst case |
+| --- | --- | --- |
+| Gather one ticket | Linear, Fathom, the brief | 3 × `max_budget_usd` = $6 |
+| Refresh the list | Linear | 1 × `max_budget_usd` = $2 |
+| Overview | none (gh only) | $0 |
+
+Real runs cost far less: about $0.02–0.20 for the list and well under $1 for a
+ticket, most of it the brief. `fathom: false` saves a third of the worst case.
 
 ### The cache
 
@@ -125,7 +152,12 @@ ROOT/.agents/wtf/
   overview.json        recent activity, with fetched_at
   connectors.json      Linear and Fathom connector status, with when checked
   status/JOB.json      each job's progress (list, overview, ticket-ID)
-  logs/JOB.log         claude's and gh's errors (no tokens)
+  .connectors.lock     held while connectors.json is updated
+  logs/JOB.log         claude's and gh's errors and retries (no tokens)
+  logs/JOB.SERVER.stream.jsonl
+                       the last headless run's raw output for that job and
+                       server (Linear or Fathom), for debugging; holds fetched data
+  logs/spawn.log       anything the gatherer printed when it started
   ABC-123/
     ticket.json        the issue and its activity, with fetched_at
     github.json        PRs and commits, with fetched_at
@@ -157,7 +189,10 @@ isn't, the Meetings tab says so and the other tabs still work. Without `gh`
 
 ## With agents
 
-Agents use `select`, `context` and `refresh`; see [AGENTS.md](AGENTS.md).
+Agents use `select`, `context` and `refresh`; see [AGENTS.md](AGENTS.md). The
+block announces `selected {ticket}`, `gathered {ticket, ok, message}` and
+`listed {count, ok, message}` (`ok = false` with the reason when a refresh
+fails).
 `context` returns the brief and links from the cache without fetching, which
 makes WTF a cheap way for an agent to get up to speed on a ticket.
 

@@ -627,6 +627,7 @@ function M.render_overview(ov, tickets, width, now, extra)
   end
   L:blank()
   L:seg("Recent pull requests", "heading")
+  if ov and ov.github_error then L:text(ov.github_error, "bad") end
   local prs = (ov and ov.prs) or {}
   if #prs == 0 then
     L:seg(ov and #(ov.repos or {}) == 0 and "No repos yet: set github.repos, or select a ticket with a linked PR." or "None.", "dim")

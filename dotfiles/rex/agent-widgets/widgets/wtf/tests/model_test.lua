@@ -191,6 +191,7 @@ t.test("overview lists recent tickets, PRs and commits, and problems", function(
   t.contains(s, "Rate limiter middleware")
   t.contains(s, "77ab210 Bump pg driver")
   t.contains(text(m.render_overview(nil, {}, 70, NOW)), "No tickets yet")
+  t.contains(text(m.render_overview({ github_error = "gh isn't signed in to GitHub" }, {}, 70, NOW)), "gh isn't signed in")
 end)
 
 t.test("rendered lines never exceed the width", function()

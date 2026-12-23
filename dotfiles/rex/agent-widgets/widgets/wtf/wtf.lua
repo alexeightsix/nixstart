@@ -3,9 +3,9 @@
 -- Flavor:  com.agentwidgets.wtf.wtf
 -- Options: { root, cache, linear = { team, max_pages }, github = { repos },
 --            fathom, models = { fetch, brief }, refresh_minutes, max_budget_usd,
---            gatherer, autostart }
+--            gatherer, autostart, start_timeout }
 -- Methods: get, select, context, refresh, set_filter, show
--- Events:  selected { ticket }, gathered { ticket, ok, message }, listed { count }
+-- Events:  selected { ticket }, gathered { ticket, ok, message }, listed { count, ok, message }
 --
 -- Layout: one block. The ticket list sits on the right; the left side shows the
 -- selected ticket in tabs (Brief, Ticket, GitHub, Meetings) plus an Overview
@@ -178,6 +178,11 @@ local function read_status(self, job)
 end
 
 -- Start a background gather. Returns true, or nil and why not.
+--
+-- rex.exec yields, so other callbacks (keys, methods, the poll timer) can run
+-- while this one waits for the spawn. The job is reserved in self.cache.jobs
+-- before anything yields, so a second start of the same job is refused
+-- instead of spawning twice.
 local function start_job(self, kind, id)
   local job = job_name(kind, id)
   if self.cache.jobs[job] then return nil, job .. " is already running" end
@@ -188,6 +193,14 @@ local function start_job(self, kind, id)
     self.cache.jobs[job] = { started = os.time(), adopted = true }
     return true
   end
+  local j = { started = os.time(), starting = true }
+  self.cache.jobs[job] = j
+  -- The last run's status file says done or error; remove it, so the poll
+  -- only ever sees this run's.
+  os.remove(self.cache.dir .. "/status/" .. job .. ".json")
+  self.cache.status[job] = { state = "running", step = "start", message = "starting", steps = {} }
+  if kind == "ticket" and self.cache.details[id] then self.cache.details[id].running = true end
+  touch(self)
   -- rex.exec ends the command's whole process group when it returns, so a
   -- plain `cmd &` dies with it. setsid -f forks the gatherer into its own
   -- session, and the outer shell waits until the child has written a ready
@@ -203,24 +216,26 @@ while [ ! -s "$ready" ] && [ $i -lt 150 ]; do sleep 0.02; i=$((i + 1)); done
 rm -f "$ready"]], "sh", self.cache.gatherer, kind, self.cache.dir }
   if id then argv[#argv + 1] = id end
   local r = exec(argv)
+  j.starting = nil
   if r.code ~= 0 then
+    if self.cache.jobs[job] == j then self.cache.jobs[job] = nil end
     self.cache.message = "couldn't start " .. self.cache.gatherer .. ": " .. tostring(r.stderr or "")
+    self.cache.status[job] = { state = "error", message = self.cache.message, steps = {} }
+    touch(self)
     return nil, self.cache.message
   end
-  self.cache.jobs[job] = { started = os.time() }
-  self.cache.status[job] = { state = "running", step = "start", message = "starting", steps = {} }
-  if kind == "ticket" and self.cache.details[id] then self.cache.details[id].running = true end
-  touch(self)
   return true
 end
 
+-- A job ended: reload what it wrote and announce it. Returns the follow-up
+-- job to start, if any (the caller starts it, outside any loop over jobs).
 local function finished(self, job, st)
   self.cache.jobs[job] = nil
   local ok = st.state == "done"
   if job == "list" then
     load_list(self)
     self:emit("listed", { count = #(self.cache.tickets or {}), ok = ok, message = tostring(st.message or "") })
-    if ok then start_job(self, "overview") end
+    if ok then return "overview" end
   elseif job == "overview" then
     load_list(self)
   else
@@ -229,20 +244,42 @@ local function finished(self, job, st)
     scan_cached(self)
     self:emit("gathered", { ticket = id, ok = ok, message = tostring(st.message or "") })
   end
+  return nil
 end
 
 -- Read every running job's status; reload data that changed.
+--
+-- finished() runs commands (rex.exec yields), and other callbacks may start
+-- or end jobs meanwhile, so this walks a copy of the job names, skips a job
+-- that is no longer the one it saw, and starts follow-up jobs after the walk.
+-- Only one poll runs at a time.
 local function poll(self)
-  local changed = false
-  for job, j in pairs(self.cache.jobs) do
-    local raw, st = read_status(self, job)
-    if raw and raw ~= j.raw then
-      j.raw = raw
-      changed = true
-      if st then
+  if self.cache.polling then return false end
+  self.cache.polling = true
+  local changed, follow = false, {}
+  local names = {}
+  for job in pairs(self.cache.jobs) do names[#names + 1] = job end
+  table.sort(names)
+  local timeout = tonumber(self.options.start_timeout) or START_TIMEOUT
+  for _, job in ipairs(names) do
+    local j = self.cache.jobs[job]
+    if j and not j.starting then
+      local raw, st = read_status(self, job)
+      if st then j.valid, j.pid = true, st.pid or j.pid end
+      local elapsed = os.time() - j.started
+      local function fail(message)
+        local s = st or {}
+        s.state, s.message = "error", message
+        self.cache.status[job] = s
+        follow[#follow + 1] = finished(self, job, s)
+        changed = true
+      end
+      if raw and st and raw ~= j.raw then
+        j.raw = raw
+        changed = true
         self.cache.status[job] = st
         if st.state == "done" or st.state == "error" then
-          finished(self, job, st)
+          follow[#follow + 1] = finished(self, job, st)
         elseif job:match("^ticket%-") then
           -- Show each source as soon as its file lands.
           local id = job:match("^ticket%-(.+)$")
@@ -250,18 +287,20 @@ local function poll(self)
           d.running = true
           self.cache.details[id] = d
         end
+      elseif st and st.state == "running" and not pid_alive(st.pid) and elapsed > 2 then
+        fail("the gatherer stopped without finishing; see " .. self.cache.dir .. "/logs/" .. job .. ".log")
+      elseif raw and not st and ((j.pid and not pid_alive(j.pid) and elapsed > 2) or (not j.pid and elapsed > timeout)) then
+        -- A status file that doesn't parse (empty, cut short, not JSON), and
+        -- either the gatherer that wrote it is gone or none was ever seen.
+        fail("the gatherer's status file can't be read: " .. self.cache.dir .. "/status/" .. job .. ".json")
+      elseif not raw and not j.valid and elapsed > timeout then
+        fail("the gatherer never started (" .. self.cache.gatherer .. ")")
       end
-    elseif st and st.state == "running" and not pid_alive(st.pid) and os.time() - j.started > 2 then
-      st.state, st.message = "error", "the gatherer stopped without finishing; see " .. self.cache.dir .. "/logs/" .. job .. ".log"
-      self.cache.status[job] = st
-      finished(self, job, st)
-      changed = true
-    elseif not raw and os.time() - j.started > START_TIMEOUT then
-      local s = { state = "error", message = "the gatherer never started (" .. self.cache.gatherer .. ")" }
-      self.cache.status[job] = s
-      finished(self, job, s)
-      changed = true
     end
+  end
+  self.cache.polling = false
+  for _, kind in ipairs(follow) do
+    if kind then start_job(self, kind) end
   end
   return changed
 end
@@ -640,7 +679,7 @@ function M.declare()
     options = {
       root = "string?", cache = "string?", linear = "object?", github = "object?", fathom = "boolean?",
       models = "object?", refresh_minutes = "number?", max_budget_usd = "number?",
-      gatherer = "string?", autostart = "boolean?",
+      gatherer = "string?", autostart = "boolean?", start_timeout = "number?",
     },
 
     create = function(self)

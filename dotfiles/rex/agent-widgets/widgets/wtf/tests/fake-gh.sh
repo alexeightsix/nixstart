@@ -3,6 +3,10 @@
 # $FAKE_DIR/gh.argv (one line per call) and prints canned JSON.
 d=${FAKE_DIR:?}
 echo "$*" >>"$d/gh.argv"
+if [ "$1 $2" = "auth status" ]; then
+  [ "${FAKE_GH_AUTH:-ok}" = ok ] && exit 0
+  echo "You are not logged into any GitHub hosts." >&2; exit 1
+fi
 case "$1 $2" in
   "pr view")
     echo '{"number":12,"title":"Fix seven","url":"https://github.com/acme/shop/pull/12","state":"OPEN","author":{"login":"samr"},"body":"Fixes ACME-7","headRefName":"sam/acme-7","baseRefName":"main","reviewDecision":"APPROVED","statusCheckRollup":[{"name":"build","conclusion":"SUCCESS","detailsUrl":"u"}],"commits":[{"oid":"abcdef1234","messageHeadline":"Fix","committedDate":"2026-12-01T00:00:00Z","authors":[{"login":"samr"}]}],"files":[{"path":"a.go","additions":1,"deletions":2}],"reviews":[],"comments":[],"additions":1,"deletions":2,"labels":[]}' ;;

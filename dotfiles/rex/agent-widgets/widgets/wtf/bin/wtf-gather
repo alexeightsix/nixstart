@@ -31,6 +31,7 @@
 #
 # WTF_CLAUDE and WTF_GH override the claude and gh commands (tests use fakes).
 set -u
+. "$(dirname "$0")/wtf-lib.sh"
 
 CLAUDE=${WTF_CLAUDE:-claude}
 GH=${WTF_GH:-gh}
@@ -53,20 +54,23 @@ MAX_PAGES=$(cfg '.linear.max_pages'); MAX_PAGES=${MAX_PAGES:-6}
 FATHOM=$(cfg 'if .fathom == false then "false" else "true" end')
 BUDGET=$(cfg '.max_budget_usd'); BUDGET=${BUDGET:-2}
 
-now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/wtf.XXXXXX") || die "mktemp failed"
 trap 'rm -rf "$tmpdir"' EXIT
-
-# write FILE: stdin to FILE, atomically.
-write() { cat >"$1.tmp.$$" && mv -f "$1.tmp.$$" "$1"; }
 
 case $cmd in
   list) job=list ;;
   overview) job=overview ;;
   ticket)
     [ $# -ge 3 ] || die "ticket needs an ID"
-    id=$(printf '%s' "$3" | tr '[:lower:]' '[:upper:]')
-    printf '%s' "$id" | grep -Eq '^[A-Z][A-Z0-9]*-[0-9]+$' || die "\"$3\" isn't a ticket ID like ABC-123"
+    # The . stops $(...) from dropping trailing newlines, so they get checked too.
+    id=$(printf '%s.' "$3" | tr '[:lower:]' '[:upper:]'); id=${id%.}
+    # TEAM-NUMBER: letters and digits starting with a letter, one dash, digits.
+    # Checked with case on the whole string, so a newline can't slip through.
+    team=${id%-*} num=${id##*-}
+    case $id in *[!A-Z0-9-]*|"") die "\"$3\" isn't a ticket ID like ABC-123" ;; esac
+    case $team in ""|*[!A-Z0-9]*|[!A-Z]*) die "\"$3\" isn't a ticket ID like ABC-123" ;; esac
+    case $num in ""|*[!0-9]*) die "\"$3\" isn't a ticket ID like ABC-123" ;; esac
+    [ "$team-$num" = "$id" ] || die "\"$3\" isn't a ticket ID like ABC-123"
     job="ticket-$id"
     tdir="$cache/$id"; mkdir -p "$tdir" ;;
   *) die "unknown command $cmd" ;;
@@ -101,6 +105,34 @@ FATHOM_READ="get_identity list_meetings search_meetings find_relevant_meetings g
 # Servers the run doesn't need at all: denying a whole server also keeps its
 # tool schemas out of the prompt, which is most of the cost.
 OTHER_SERVERS="mcp__claude_ai_Kite mcp__claude_ai_Gmail mcp__claude_ai_Google_Drive mcp__claude_ai_Google_Calendar mcp__claude_ai_Claude_Docs"
+# Defense in depth: the allow-list plus dontAsk already refuses every other
+# tool, but a user-level allow rule (say "mcp__claude_ai_Linear" in
+# ~/.claude/settings.json) would widen it. Deny rules win over allow rules,
+# so every Linear tool that writes is also denied by name (the list Linear's
+# server offered on 2026-12-23), and by verb pattern for tools added since.
+# Fathom's tools are all read-only.
+LINEAR_WRITE="AddTeamMember BulkAddTeamMember BulkUpdateIssue CreateAttachmentFromUpload CreateAutomation
+CreateDocument CreateDocumentTemplate CreateFile CreateInitiative CreateInitiativeLabel CreateInitiativeUpdate
+CreateInitiativeView CreateIssue CreateIssueLabel CreateIssueTemplate CreateIssueView CreateProject
+CreateProjectLabel CreateProjectMilestone CreateProjectSlackChannel CreateProjectTemplate CreateProjectUpdate
+CreateProjectView CreateTeam CreateTeamResource CreateUserSkill CreateWorkspaceResource DeleteAttachment
+DeleteAutomation DeleteComment DeleteDocument DeleteDocumentTemplate DeleteInitiative DeleteInitiativeLabel
+DeleteInitiativeUpdate DeleteInitiativeUpdateDraft DeleteInitiativeView DeleteIssue DeleteIssueLabel
+DeleteIssueView DeleteProject DeleteProjectLabel DeleteProjectMilestone DeleteProjectUpdate
+DeleteProjectUpdateDraft DeleteProjectView DeletePullRequestComment DeleteReviewCriterion DeleteTeamResource
+DeleteUserSkill DeleteWorkspaceResource EditAutomation EditComment EditPullRequestComment
+EnablePullRequestAutoMerge MergeInitiativeLabels MergeIssueLabels MergeProjectLabels MergePullRequest
+PinDocument PostComment PrepareFileUpload RemoveTeamMember RerunPullRequestReview ResolveComment
+RestoreDocument RestoreInitiative RestoreInitiativeLabel RestoreIssue RestoreIssueLabel RestoreProject
+RestoreProjectLabel RetireInitiativeLabel RetireIssueLabel RetireProjectLabel RetryPullRequestCheck
+RunAutomation SaveReviewCriterion SetReminder ShareDocument SubmitPullRequestReview UpdateAttachment
+UpdateAutomation UpdateCycle UpdateDocument UpdateDocumentTemplate UpdateInboxNotification UpdateInitiative
+UpdateInitiativeLabel UpdateInitiativeUpdate UpdateInitiativeView UpdateIssue UpdateIssueLabel
+UpdateIssueTemplate UpdateIssueView UpdateProject UpdateProjectLabel UpdateProjectMilestone
+UpdateProjectTemplate UpdateProjectUpdate UpdateProjectView UpdatePullRequest UpdatePullRequestReviewFinding
+UpdateRiskAssessment UpdateTeam UpdateTeamMemberRole UpdateTeamResource UpdateUserSkill UpdateWorkspaceResource
+UpsertInitiativeUpdateDraft UpsertProjectUpdateDraft"
+WRITE_VERBS="Add Bulk Create Delete Edit Enable Merge Pin Post Prepare Remove Rerun Resolve Restore Retire Retry Run Save Set Share Submit Update Upsert"
 
 # mcp_run OUT SERVER PROMPT [extra claude args]: a headless run that may use only
 # SERVER's read-only tools (SERVER is Linear or Fathom). OUT gets the stream.
@@ -109,28 +141,40 @@ mcp_run() {
   allow="" deny="$OTHER_SERVERS"
   if [ "$server" = Linear ]; then
     for t in $LINEAR_READ; do allow="$allow mcp__claude_ai_Linear__$t"; done
+    for t in $LINEAR_WRITE; do deny="$deny mcp__claude_ai_Linear__$t"; done
+    for v in $WRITE_VERBS; do deny="$deny mcp__claude_ai_Linear__$v*"; done
     deny="$deny mcp__claude_ai_Fathom"
   else
     for t in $FATHOM_READ; do allow="$allow mcp__claude_ai_Fathom__$t"; done
     deny="$deny mcp__claude_ai_Linear"
   fi
   # claude.ai connectors connect in the background, and a run that starts
-  # before its server is ready sees it as "pending" with no tools. Now and
-  # then a run also answers without calling any tool. Try again (up to four
-  # runs) in both cases; a server that is really disconnected stops at once.
-  tries=0
+  # before its server is ready sees it as "pending" (or, now and then, not
+  # at all: "missing", or "failed") with no tools. A run also sometimes
+  # answers without calling any tool. Try again (up to four runs) in those
+  # cases; "needs-auth" is a real disconnection and stops at once.
+  # BUDGET caps the source as a whole: each try gets what the earlier tries
+  # left, and when nothing is left there are no more tries.
+  tries=0 left=$BUDGET
   while :; do
+    set -f   # the deny patterns end in *; don't let the shell glob them
     # shellcheck disable=SC2086
     "$CLAUDE" -p "$prompt" --model "$FETCH_MODEL" --tools "" \
       --allowedTools $allow --disallowedTools $deny \
       --permission-mode dontAsk --setting-sources user --no-session-persistence \
-      --max-budget-usd "$BUDGET" --output-format stream-json --verbose "$@" \
+      --max-budget-usd "$left" --output-format stream-json --verbose "$@" \
       </dev/null >"$out" 2>>"$log"
+    set +f
     tries=$((tries + 1))
+    left=$(minus "$left" "$(run_cost "$out" "$left")")
     state=$(connector "$out" "$server")
     [ $tries -lt 4 ] || break
-    if [ "$state" = pending ]; then
-      echo "claude.ai $server was still connecting; trying again" >>"$log"
+    if awk -v l="$left" 'BEGIN { exit !(l < 0.01) }'; then
+      echo "the budget of \$$BUDGET for this source is spent; not trying again" >>"$log"
+      break
+    fi
+    if [ "$state" = pending ] || [ "$state" = missing ] || [ "$state" = failed ]; then
+      echo "claude.ai $server was $state (it may still be connecting); trying again" >>"$log"
       sleep 3
     elif [ "$state" = connected ] && ! jq -e 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use")' "$out" >/dev/null 2>&1; then
       echo "the run made no tool calls; trying again" >>"$log"
@@ -138,6 +182,9 @@ mcp_run() {
       break
     fi
   done
+  # Keep the last run's raw output for debugging (it holds the fetched data, so
+  # it stays in the cache folder with everything else).
+  cp "$out" "$cache/logs/$job.$server.stream.jsonl" 2>/dev/null || true
 }
 
 # connector STREAM NAME: the status of claude.ai connector NAME in the run's
@@ -154,10 +201,16 @@ connector() {
   fi
   echo "$s"
 }
+# save_connector NAME STATUS: update connectors.json. Several gathers can run
+# at once, so the read-modify-write holds a lock (flock, from util-linux,
+# when it is installed).
 save_connector() {
   f="$cache/connectors.json"
-  [ -s "$f" ] || echo '{}' >"$f"
-  jq --arg n "$1" --arg s "$2" --arg at "$(now)" '.[$n] = {status:$s, checked:$at}' "$f" | write "$f"
+  (
+    command -v flock >/dev/null 2>&1 && flock -w 10 9
+    [ -s "$f" ] || echo '{}' >"$f"
+    jq --arg n "$1" --arg s "$2" --arg at "$(now)" '.[$n] = {status:$s, checked:$at}' "$f" | write "$f"
+  ) 9>"$cache/.connectors.lock"
 }
 connect_help() {
   echo "claude.ai $1 isn't connected ($2). Connect it at claude.ai > Settings > Connectors, then check with: claude mcp list"
@@ -202,7 +255,6 @@ Do not summarize the results. When the calls return, reply with the single word 
     status error linear "$(connect_help Linear "$st")"
     exit 1
   fi
-  cp "$tmpdir/list.jsonl" "$cache/logs/list.stream.jsonl" 2>/dev/null
   tool_results "$tmpdir/list.jsonl" >"$tmpdir/results.json"
   n=$(jq '[.[] | select(.name=="ListIssues" and (.data|type)=="object") | .data.issues[]?] | length' "$tmpdir/results.json")
   if [ "${n:-0}" -eq 0 ]; then
@@ -254,12 +306,25 @@ If call 1 fails because a field is unknown, call it again without that field. Do
 }
 
 ghq() { "$GH" "$@" 2>>"$log"; }
+# gh_signed_in: is gh logged in? Checked once per run (gh auth status reads
+# local state and the API; it never changes anything).
+gh_signed_in() {
+  if [ -z "${GH_OK:-}" ]; then
+    if "$GH" auth status >/dev/null 2>&1; then GH_OK=yes; else GH_OK=no; fi
+  fi
+  [ "$GH_OK" = yes ]
+}
 
 ticket_github() {
   status running github "looking for pull requests"
   if ! command -v "$GH" >/dev/null 2>&1; then
     step github error "gh isn't installed; install the GitHub CLI and run gh auth login"
-    echo '{"prs":[],"error":"gh not installed"}' | write "$tdir/github.json"
+    jq -n --arg at "$(now)" '{fetched_at:$at, prs:[], error:"gh isn'"'"'t installed: install the GitHub CLI and run gh auth login"}' | write "$tdir/github.json"
+    return 0
+  fi
+  if ! gh_signed_in; then
+    step github error "gh isn't signed in; run gh auth login"
+    jq -n --arg at "$(now)" '{fetched_at:$at, prs:[], error:"gh isn'"'"'t signed in to GitHub: run gh auth login"}' | write "$tdir/github.json"
     return 0
   fi
   : >"$tmpdir/prs.txt"     # lines: owner/repo number
@@ -428,7 +493,10 @@ do_overview() {
   done
   sort -u "$tmpdir/repos.txt" | grep . >"$tmpdir/repos.u" || true
   echo '[]' >"$tmpdir/commits.json"; echo '[]' >"$tmpdir/prs.json"
-  if command -v "$GH" >/dev/null 2>&1; then
+  gh_error=""
+  if ! command -v "$GH" >/dev/null 2>&1; then gh_error="gh isn't installed: install the GitHub CLI and run gh auth login"
+  elif ! gh_signed_in; then gh_error="gh isn't signed in to GitHub: run gh auth login"; fi
+  if [ -z "$gh_error" ]; then
     while read -r repo; do
       ghq api "repos/$repo/commits?per_page=15" \
         | jq --arg r "$repo" '[.[]? | {repo:$r, sha: .sha[0:7], message: (.commit.message | split("\n")[0]), author: (.author.login // .commit.author.name), date: .commit.author.date, url: .html_url}]' \
@@ -441,9 +509,10 @@ do_overview() {
   linear='[]'
   [ -s "$cache/tickets.json" ] && linear=$(jq -c '[.tickets[:20][] | {identifier, title, status, assignee: .assignee.name, updatedAt, project: .project.name}]' "$cache/tickets.json")
   jq -n --arg at "$(now)" --argjson linear "$linear" --slurpfile c "$tmpdir/commits.json" --slurpfile p "$tmpdir/prs.json" \
-    --rawfile repos "$tmpdir/repos.u" \
+    --rawfile repos "$tmpdir/repos.u" --arg gh_error "$gh_error" \
     '{fetched_at:$at, repos: ($repos | split("\n") | map(select(. != ""))), linear:$linear,
-      commits: ($c[0] | sort_by(.date) | reverse | .[:25]), prs: ($p[0] | sort_by(.updatedAt) | reverse | .[:20])}' \
+      commits: ($c[0] | sort_by(.date) | reverse | .[:25]), prs: ($p[0] | sort_by(.updatedAt) | reverse | .[:20])}
+     + (if $gh_error != "" then {github_error: $gh_error} else {} end)' \
     | write "$cache/overview.json"
   step github done "$(jq '.commits | length' "$cache/overview.json") commits"
   status done overview "ready"

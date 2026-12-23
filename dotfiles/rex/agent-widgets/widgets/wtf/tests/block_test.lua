@@ -238,6 +238,82 @@ t.test("r refreshes the selected ticket from the keyboard", function()
   t.ok(wait_event(b, "gathered", "ACME-142"), "gathered")
 end)
 
+local function spawns(name)
+  local n = 0
+  local f = io.open(dir .. "/spawns.log")
+  if not f then return 0 end
+  for line in f:lines() do if line == name then n = n + 1 end end
+  f:close()
+  return n
+end
+
+local function wait_idle(b, secs)
+  for _ = 1, (secs or 10) * 10 do
+    if #call(b, "get").jobs == 0 then return true end
+    rex.sleep(0.1)
+  end
+  return false
+end
+
+t.test("a list refresh with a ticket running finishes both, then the overview", function()
+  -- finished() starts the overview job and runs commands while the poll walks
+  -- the jobs; that used to break the walk ("invalid key to 'next'").
+  local overviews = spawns("overview")
+  call(b, "refresh", { ticket = "ACME-151" })
+  call(b, "refresh", {})
+  -- Both end about the same time, in either order: collect until both came.
+  local got = {}
+  rex.wait("block_event", function(e)
+    if e.block_id ~= b.id then return false end
+    if e.name == "gathered" and e.payload.ticket == "ACME-151" then got.gathered = e.payload end
+    if e.name == "listed" then got.listed = e.payload end
+    return got.gathered ~= nil and got.listed ~= nil
+  end, 10)
+  t.ok(got.gathered and got.gathered.ok, "the ticket finished")
+  t.ok(got.listed and got.listed.ok, "the list finished")
+  t.ok(wait_idle(b, 10), "every job ended, the overview too")
+  t.eq(spawns("overview"), overviews + 1, "the overview ran once after the list")
+  call(b, "refresh", {})
+  t.ok(wait_event(b, "listed"), "a second list refresh works too")
+  t.ok(wait_idle(b, 10), "and ends")
+end)
+
+t.test("a refresh ignores the last run's finished status", function()
+  call(b, "select", { ticket = "ACME-133" })            -- takes 3 seconds
+  t.ok(wait_event(b, "gathered", "ACME-133", 10), "the first gather")
+  call(b, "refresh", { ticket = "ACME-133" })
+  rex.sleep(1.6)
+  local jobs = call(b, "get").jobs
+  t.eq(#jobs, 1, "still running: the old \"done\" status wasn't taken for this run")
+  t.eq(jobs[1] and jobs[1].job, "ticket-ACME-133")
+  t.ok(wait_event(b, "gathered", "ACME-133", 10), "the second gather")
+end)
+
+t.test("r pressed twice starts one gather", function()
+  call(b, "select", { ticket = "ACME-142" })
+  wait_idle(b)
+  local before = spawns("ticket-ACME-142")
+  key(b, "r", "r")
+  t.ok(wait_event(b, "gathered", "ACME-142"), "gathered")
+  rex.sleep(1.5)
+  t.eq(spawns("ticket-ACME-142"), before + 1, "one spawn for two presses")
+end)
+
+t.test("an unreadable status file ends the job with an error", function()
+  -- ACME-555: a valid "running" status, then a cut-short one, then it exits.
+  call(b, "select", { ticket = "ACME-555" })
+  local ev = wait_event(b, "gathered", "ACME-555", 8)
+  t.ok(ev and ev.payload.ok == false, "gathered with ok = false")
+  t.contains(ev and ev.payload.message or "", "status file can't be read")
+  -- ACME-556: only ever an empty status: ends after start_timeout.
+  local q = new_wtf{ cache = fresh_cache("timeout", true), gatherer = FAKE, autostart = false, start_timeout = 2 }
+  call(q, "select", { ticket = "ACME-556" })
+  ev = wait_event(q, "gathered", "ACME-556", 8)
+  t.ok(ev and ev.payload.ok == false, "the empty status ended it")
+  t.contains(ev and ev.payload.message or "", "status file can't be read")
+  screen_with(q, "the gatherer's status")
+end)
+
 t.test("bad arguments fail clearly", function()
   local ok, err = b:call("select", { ticket = "nope" })
   t.ok(not ok and tostring(err):find("isn't a ticket ID"), "bad ID: " .. tostring(err))

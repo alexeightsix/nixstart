@@ -114,7 +114,7 @@ t.test("every headless run is read-only", function()
   end
   -- gh is only asked to read.
   for line in read(dir .. "/fake/gh.argv"):gmatch("[^\n]+") do
-    local ok = line:match("^pr view ") or line:match("^pr list ") or line:match("^search ") or line:match("^api repos/")
+    local ok = line == "auth status" or line:match("^pr view ") or line:match("^pr list ") or line:match("^search ") or line:match("^api repos/")
     t.ok(ok and not line:match("%-X") and not line:match("%-%-method"), "gh call is a read: " .. line)
   end
 end)
@@ -163,6 +163,7 @@ t.test("a disconnected Linear says which connector and how to connect it", funct
   t.contains(st.message, "claude.ai Linear isn't connected (needs-auth)")
   t.contains(st.message, "Settings > Connectors")
   t.eq(json(dir .. "/cache/connectors.json").Linear.status, "needs-auth")
+  t.eq(#claude_runs(dir), 1, "needs-auth is not retried")
 end)
 
 t.test("a disconnected Fathom leaves the other sources working", function()
@@ -205,6 +206,83 @@ t.test("overview collects recent commits and PRs from the known repos", function
   t.eq(ov.commits[1].message, "Recent work")
   t.eq(ov.prs[1].author, "samr")
   t.eq(json(dir .. "/cache/status/overview.json").state, "done")
+end)
+
+t.test("retries share one source's budget instead of each getting all of it", function()
+  -- Every run costs $0.80 and makes no tool calls, so it would retry 4 times.
+  local dir = gather({ "list", "CACHE" }, { "FAKE_NOTOOLS=9", "FAKE_COST=0.8" }, { max_budget_usd = 2 })
+  local budgets = {}
+  for _, run in ipairs(claude_runs(dir)) do budgets[#budgets + 1] = after(run, "--max-budget-usd")[1] end
+  t.eq(budgets, { "2", "1.2000", "0.4000" }, "each try gets what is left; none once it is spent")
+  t.contains(read(dir .. "/cache/logs/list.log"), "budget of $2 for this source is spent")
+end)
+
+t.test("Linear runs also deny every write tool by name and by verb", function()
+  local dir = gather({ "ticket", "CACHE", "ACME-7" })
+  local runs = claude_runs(dir)
+  local linear, fathom = runs[1], runs[2]
+  local denied = after(linear, "--disallowedTools")
+  for _, name in ipairs({ "CreateIssue", "UpdateIssue", "DeleteComment", "PostComment", "MergePullRequest", "BulkUpdateIssue", "SetReminder", "SubmitPullRequestReview" }) do
+    t.ok(has(denied, "mcp__claude_ai_Linear__" .. name), name .. " is denied")
+  end
+  t.ok(has(denied, "mcp__claude_ai_Linear__Create*") and has(denied, "mcp__claude_ai_Linear__Update*"), "verb patterns are passed unglobbed")
+  t.ok(has(denied, "mcp__claude_ai_Fathom"), "the Linear run can't use Fathom")
+  for _, a in ipairs(after(linear, "--allowedTools")) do t.ok(not has(denied, a), "allowed and denied overlap: " .. a) end
+  t.ok(has(after(fathom, "--disallowedTools"), "mcp__claude_ai_Linear"), "the Fathom run can't use Linear")
+end)
+
+t.test("write keeps the old file when the new content is empty or invalid", function()
+  local d = TMP .. "/write"
+  sh("mkdir -p '" .. d .. "' && echo '{\"a\":1}' >'" .. d .. "/x.json' && echo 'old' >'" .. d .. "/x.md'")
+  local lib = W .. "/bin/wtf-lib.sh"
+  local function w(input, file)
+    local code = sh("cd '" .. d .. "' && log=log; . '" .. lib .. "'; " .. input .. " | write " .. file)
+    return code
+  end
+  t.ok(w("jq -n 'error(\"boom\")' 2>/dev/null", "x.json") ~= 0, "a failed jq is refused")
+  t.eq(read(d .. "/x.json"), "{\"a\":1}\n", "the old JSON is kept")
+  t.ok(w("printf '{\"cut'", "x.json") ~= 0, "half a JSON is refused")
+  t.eq(read(d .. "/x.json"), "{\"a\":1}\n")
+  t.ok(w("printf ''", "x.md") ~= 0, "empty markdown is refused")
+  t.eq(read(d .. "/x.md"), "old\n")
+  t.eq(w("echo '{\"b\":2}'", "x.json"), 0, "good JSON is written")
+  t.eq(read(d .. "/x.json"), "{\"b\":2}\n")
+  t.contains(read(d .. "/log"), "kept the old file")
+  local _, left = sh("cd '" .. d .. "' && ls")
+  t.ok(not left:find("tmp", 1, true), "no temp files are left: " .. left)
+end)
+
+t.test("gh that isn't signed in says so on the GitHub tab and the overview", function()
+  local dir = gather({ "ticket", "CACHE", "ACME-7" }, { "FAKE_GH_AUTH=fail" }, { github = { repos = { "acme/shop" } } })
+  local gh = json(dir .. "/cache/ACME-7/github.json")
+  t.contains(gh.error, "isn't signed in")
+  t.contains(gh.error, "gh auth login")
+  local calls = read(dir .. "/fake/gh.argv")
+  t.eq(calls, "auth status\n", "nothing else is asked of gh")
+  local odir = gather({ "overview", "CACHE" }, { "FAKE_GH_AUTH=fail" }, { github = { repos = { "acme/shop" } } })
+  t.contains(json(odir .. "/cache/overview.json").github_error, "isn't signed in")
+end)
+
+t.test("ticket IDs with newlines or extra parts are refused", function()
+  for _, bad in ipairs({ "ACME-1\nX", "ACME-1\n", "ACME-1-2", "1ACME-2", "-12", "ACME-", "AC ME-1" }) do
+    local _, r = gather({ "ticket", "CACHE", bad })
+    t.eq(r.code, 2, string.format("%q is refused", bad))
+  end
+  local _, r = gather({ "ticket", "CACHE", "a1-22" })
+  t.eq(r.code, 0, "a1-22 is fine: " .. tostring(r.stderr))
+end)
+
+t.test("connector status updates from parallel gathers both land", function()
+  local d = TMP .. "/locks"
+  sh("mkdir -p '" .. d .. "/cache'")
+  sh("cd '" .. d .. "' && cat >run.sh <<'X'\n. '" .. W .. "/bin/wtf-lib.sh'\ncache=cache\n" ..
+     "save_connector() { f=\"$cache/connectors.json\"; ( command -v flock >/dev/null 2>&1 && flock -w 10 9; [ -s \"$f\" ] || echo '{}' >\"$f\"; v=$(cat \"$f\"); sleep 0.2; echo \"$v\" | jq --arg n \"$1\" '.[$n] = 1' | write \"$f\" ) 9>\"$cache/.connectors.lock\"; }\nX")
+  -- The same function as the gatherer's, with a sleep inside the lock to force overlap.
+  local src = read(GATHER)
+  t.ok(src:find("flock -w 10 9", 1, true) and src:find('9>"$cache/.connectors.lock"', 1, true), "the gatherer locks connectors.json")
+  sh("cd '" .. d .. "' && (sh -c '. ./run.sh; save_connector Linear' & sh -c '. ./run.sh; save_connector Fathom' & wait)")
+  local c = json(d .. "/cache/connectors.json")
+  t.ok(c.Linear and c.Fathom, "both updates are there: " .. read(d .. "/cache/connectors.json"))
 end)
 
 sh("rm -rf '" .. TMP .. "'")
