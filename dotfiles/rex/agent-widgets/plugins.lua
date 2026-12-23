@@ -13,8 +13,14 @@ end
 
 local widgets = {
   { name = "com.agentwidgets.checklist", module = "widgets.checklist.checklist" },
+  { name = "com.agentwidgets.bookmarks", module = "widgets.bookmarks.bookmarks" },
 }
 
 for _, w in ipairs(widgets) do
   rex.plugin{ name = w.name, module = prefix .. w.module }
 end
+
+-- Bookmarks also need the config side: its key bindings and actions (only
+-- init.lua can bind keys and ask questions). The plugin tracks selections.
+-- Set agentwidgets_bookmark_keys before requiring this file to change the keys.
+require(prefix .. "widgets.bookmarks.keys")

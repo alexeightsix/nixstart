@@ -188,3 +188,88 @@ styled HTML, and `b:resize{ columns = 60, rows = 12 }`.
 asked for one, and `capture` is blank. Tests call `resize` first. The
 screen updates a moment after a change, so poll `format` until it shows the
 expected text.
+
+## Calling Rex from a plugin
+
+Checked with Rex 1.1.0-preview.2 on December 23, 2026, while building the
+bookmarks widget.
+
+- **What a plugin has:** `rex.call`, `rex.block`, `rex.exec`, `rex.on`,
+  `rex.json`, `rex.sleep`, `rex.log`, and the standard `io` and `os` (with
+  `io.popen` and `os.getenv`). `rex.fs` is `nil`.
+- **`rex.call` can't run inside `pcall`**, a metamethod, an iterator, or a
+  callback that a library function calls (such as `table.sort`'s comparator).
+  It fails with `rex.call: cannot call the API here: inside pcall, …`. The same
+  goes for `block:call` and `rex.exec`. You don't need `pcall` anyway:
+  `rex.call` and `block:call` **return `nil, message`** on failure rather than
+  raising. An error raised in a method's `run` fails that call, with the
+  message.
+- **`session.view` needs the plugin's connection to be attached** to the
+  session. Otherwise it fails with `stream is not attached to session …`
+  (409). `session.attach` attaches and returns `{ view = … }`, the same view.
+  `session.list` works without attaching.
+- **Blocks a plugin creates belong to the plugin's connection,** which owns
+  their size, so `resize` from anyone else (a test, a `rex` command) is
+  deferred. Call `session.disown_block{ session_id, block_ids }` after
+  creating them.
+- **`rex.exec` and new terminals use the Rex service's environment.** Under
+  systemd its `PATH` can be minimal. A terminal created with
+  `shell = "none"` then fails with `executable "sh" not found in PATH`. Leave
+  `shell` out so the user's login shell finds the command. `rex.exec` found
+  `sh`, `git`, `grep` and `find` in the same setup.
+- **`self:after(seconds, fn)` works** and changes to `self.state` in it redraw.
+  `self:every` exists. Key handlers get only `self`: no client or session.
+
+## Events, keys and actions outside block types
+
+Checked with Rex 1.1.0-preview.2 on December 23, 2026.
+
+- **`rex.on(name, function(ctx, ev))` works in a plugin**, for every session.
+  `ctx` has `session_id`, `block_id` and `origin`. `ev` has `type`,
+  `creator_name` and `name`, with the payload's fields merged in, such as
+  `ev.text`.
+- **`rex.on` in `init.lua` does nothing yet.** `rex config reload` warns:
+  "1 rex.on handler here does nothing. Handlers in init.lua run from a later
+  version of Rex".
+- **`rex.bind` in a plugin is accepted but never fires** (`client.key`
+  reports `handled: false`). Bind keys in `init.lua`.
+- **`rex.action{ name, title, description, args, run = function(ctx, args) }`**
+  in `init.lua` defines an action. `rex.action("name", fn)` is an error.
+  `ctx` has `session_id`, `block_id` (the focused block), `client_id` and
+  `origin`. `rex.bind("ctrl+shift+b", "name")` binds it, `rex do -s S -b B
+  name key=value` runs it, and `client.action` runs it from the API.
+- **`rex.ui.input{ title, placeholder, value, confirm }`** asks the user for a
+  line of text from inside an action (not from a function bound directly to a
+  key). It returns the text, or `nil` if the user cancels.
+
+## Terminals: selection, scrollback and resume records
+
+Checked with Rex 1.1.0-preview.2 on December 23, 2026.
+
+- **Selection.** When a mouse selection ends, the terminal sends the block
+  event `com.superlogical.terminal.selection_copied` with `text` and `bytes`.
+  A large selection comes with an `id` for `blob_read` instead. There is no
+  method that reads the current selection, and no event for a keyboard
+  (copy mode) selection. A program that turns on mouse reporting, such as
+  Claude Code, gets plain drags itself. Shift+drag still selects (in
+  `block.event`, send `mods = "shift"`).
+- **Mouse events** go through `block.event` with
+  `{ type = "mouse", payload = { action = "press" | "motion" | "release", button = "left", x, y, mods, buttons = { left = true } } }`,
+  with 0-based cells.
+- **Scrollback.** `format{}` returns every row, top of the scrollback first.
+  Its line index is the row a bookmark can scroll to. `modes{}` has
+  `screen = "alternate"` while a full-screen program runs. Then there is no
+  scrollback: Claude Code 2.1 runs this way.
+- **The client's scroll position isn't visible to the server.** To scroll a
+  client's view of a block, ask the client:
+  `client.perform{ client_id, action = "client.scroll.top", block_id, session_id }`,
+  then `client.scroll.lines` with `args = { count = N }`. The Rex app answers
+  `{ performed_by = … }`. A client that stopped answering times out (set
+  `timeout_ms`). `session.select` (`args = { session_id, window_id }`) shows a
+  session in a client.
+- **`program_resume_records{}`** lists the commands that programs in the
+  terminal reported for resuming them (OSC 7577), such as
+  `{ program = "claude", command = { "claude", "--resume", ID, … }, cwd, chosen = true, trusted = true }`.
+  `rex config check` lists the built-in trust rules: claude, codex, copilot,
+  crush, gemini, opencode, pi, vibe. `process{}` gives the foreground process
+  with its `name`, `path`, `argv0` and `cwd`.

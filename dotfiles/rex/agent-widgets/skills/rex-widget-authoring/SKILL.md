@@ -102,6 +102,11 @@ scripts/test.sh, screenshots.sh, install.sh
   fields and bad types, and its Lua errors. Look for `plugin=com.agentwidgets.NAME`.
   `rex server status` shows the plugin's last error, and a failing `draw` shows
   its traceback on the block's screen.
+- **In a plugin, never wrap `rex.call`, `block:call` or `rex.exec` in `pcall`.**
+  They can't run there, and they return `nil, message` on failure anyway.
+- **Attach before `session.view`** from a plugin: call `session.attach`, which
+  returns the view. Bind keys and define actions in `init.lua`, not in the
+  plugin, and listen with `rex.on` in the plugin, not in `init.lua`.
 - **`rex.tui` exists only inside plugins**, not in `rex do` scripts. Keep view
   code in `NAME.lua`.
 

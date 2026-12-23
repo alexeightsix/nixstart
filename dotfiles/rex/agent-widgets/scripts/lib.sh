@@ -26,6 +26,9 @@ start_server() {
   run_dir=${XDG_RUNTIME_DIR:-/tmp}
   SERVER_DIR=$(mktemp -d "${TMPDIR:-/tmp}/agentwidgets.XXXXXX")
   SOCK="$run_dir/agentwidgets-$$.sock"   # unix sockets need a short path
+  # Widgets that keep files in the home folder use these instead, so tests never touch the real ones.
+  export AGENTWIDGETS_BOOKMARKS="$SERVER_DIR/bookmarks.jsonl"
+  export AGENTWIDGETS_SELECTIONS="$SERVER_DIR/selections.json"
   "$REX" server run --listen "unix://$SOCK" --state-dir "$SERVER_DIR/state" \
     --config "$ROOT/init.lua" --restore=false >"$SERVER_DIR/server.log" 2>&1 &
   SERVER_PID=$!

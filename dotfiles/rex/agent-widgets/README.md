@@ -12,6 +12,7 @@ with `rex block call`.
 | Widget | What it does | Docs |
 | --- | --- | --- |
 | [Checklist](widgets/checklist/) | A list with checkboxes and a progress bar. Agents post their plan and check off steps as they go. | [People](widgets/checklist/README.md) · [Agents](widgets/checklist/AGENTS.md) |
+| [Bookmarks](widgets/bookmarks/) | Global bookmarks of places in terminals, such as something an agent said. Jumps back to the pane, or resumes the closed Claude Code, Codex or Gemini session beside the bookmarked message. | [People](widgets/bookmarks/README.md) · [Agents](widgets/bookmarks/AGENTS.md) |
 
 ## Requirements
 
@@ -38,6 +39,11 @@ This links the repo into your Rex config, adds one `require` line to
   a checklist when a task has steps.
 - **`rex-widget-authoring`** teaches agents to build new widgets the way this
   repo does.
+
+The bookmarks widget also binds two keys, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>
+(bookmark) and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> (open or close
+the list). [widgets/bookmarks/README.md](widgets/bookmarks/README.md#keys-and-how-to-change-them)
+says how to change or remove them.
 
 `scripts/install.sh --uninstall` removes all of it. Rex's own agent skill
 (`rex skill setup`) is separate, and worth installing too: it teaches agents

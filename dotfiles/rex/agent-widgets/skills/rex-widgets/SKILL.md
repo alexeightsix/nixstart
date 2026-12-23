@@ -23,6 +23,7 @@ plugins aren't installed. Tell the user once, and carry on without widgets.
 | Widget | Flavor | Use it for |
 | --- | --- | --- |
 | Checklist | `com.agentwidgets.checklist.checklist` | A project or task checklist: steps in a plan, a release or review checklist, things the user must do. Each item has a status, and the user can filter by it |
+| Bookmarks | `com.agentwidgets.bookmarks.bookmarks` | Saving a passage in a terminal (yours or, when asked, another pane) to come back to, and jumping back to it later, even after the pane closed |
 
 ### Checklist
 
@@ -47,6 +48,26 @@ optional `index`), `check`, `uncheck`, `toggle`, `set_status` (`status`),
 `set_title`, `set_items`, and `clear_done` (optional `all`). The events are
 `changed {done,total}` and `completed {total}`. The full guide is
 `widgets/checklist/AGENTS.md` in nixstart's `dotfiles/rex/agent-widgets`.
+
+### Bookmarks
+
+Bookmarks are global (one list in `~/.local/state/agentwidgets/bookmarks.jsonl`),
+so you don't need a pane open to add one:
+
+```sh
+~/.config/rex/agentwidgets/scripts/bookmark.sh -t "exact text from your screen" -n "why it matters" -g "tag1 tag2"
+~/.config/rex/agentwidgets/scripts/bookmark.sh list agent:claude   # JSON lines, newest first
+```
+
+Each bookmark records the pane, folder and coding agent session (Claude Code,
+Codex, Gemini), so `jump` focuses the pane, or resumes the session in a new
+tab if it was closed. With a pane open (`rex block new
+com.agentwidgets.bookmarks.bookmarks '{}' -b "$REX_BLOCK" --focus=false`), the
+methods are `add` (`block_id`, `text?`, `note?`, `tags?`), `list` (`query?`:
+words, `tag:x`, `agent:x`, `repo:x`), `get`, `jump`, `edit`, `remove`,
+`set_filter` and `show`, all by `id`. The events are `changed {count}` and
+`jumped {id,mode}`. `jump` changes what the user sees: only on request. The full
+guide is `widgets/bookmarks/AGENTS.md`.
 
 ## Rules for every widget
 
