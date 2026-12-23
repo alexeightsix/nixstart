@@ -79,8 +79,8 @@ Any other field is ignored, with a warning in the server log.
 | `self.id` | The block ID. |
 | `self.cache` | A table that isn't saved. |
 | `self:emit(name, payload)` | Sends a declared event. Not allowed in `draw`. |
-| `self:input{ title = "...", value = "..." }` | Shows a one-line prompt at the bottom of the block and **suspends** the callback until the user answers. Returns the text, or `nil` after <kbd>Esc</kbd>. Use it from keys, not from `draw`. |
-| `self:after(s, fn)`, `self:every(s, fn)` | Timers. Seen in the binary, untried here. |
+| `self:input{ title = "..." }` | Shows a one-line prompt at the bottom of the block and **suspends** the callback until the user answers. Returns the text, or `nil` after <kbd>Esc</kbd>. Use it from keys, not from `draw`. A `value` field (to prefill it) is ignored with a warning in the log (checked Dec 23, 2026). |
+| `self:after(s, fn)`, `self:every(s, fn)` | Timers. `every` runs fn every s seconds while the block exists, and changing `self.state` in fn redraws (checked by the WTF widget; `after` by the planner). Re-register them in `create`, which runs again on restore. |
 | `self:close()` | Closes the block. Seen in the binary, untried here. |
 
 ## Drawing: `frame`
@@ -188,3 +188,30 @@ styled HTML, and `b:resize{ columns = 60, rows = 12 }`.
 asked for one, and `capture` is blank. Tests call `resize` first. The
 screen updates a moment after a change, so poll `format` until it shows the
 expected text.
+
+## Running commands: `rex.exec`
+
+Checked with Rex 1.1.0-preview.2 on December 23, 2026, by the WTF widget.
+
+- `rex.exec{ "cmd", "arg", ... }` takes an argv table, waits for the command,
+  and returns `{ code, stdout, stderr }`. There is no shell unless you run
+  `sh -c`.
+- **It can't be called inside `pcall`** (or a metamethod or iterator): it
+  fails with `rex.exec: cannot wait here: inside pcall, ...`. Call it bare.
+- **`io.popen` doesn't exist** in plugins: `io.popen is not available in Rex:
+  use rex.exec{...}`. `io.open` for files works.
+- **The command's whole process group is killed when it returns**, so
+  `sh -c 'long-job &'` dies at once. To start something that outlives the
+  call, use `setsid -f` (or `systemd-run --user`), and wait until the child
+  has started before returning: with a bare `setsid -f`, `rex.exec` sometimes
+  kills the child before `setsid()` runs. `widgets/wtf/wtf.lua` (`start_job`)
+  waits for the child to write a ready file. Options such as
+  `rex.exec(argv, { detach = true })` aren't supported: nothing runs.
+- **Callbacks yield while `rex.exec` runs.** Other callbacks, including `draw`,
+  can run in the meantime, even in the middle of `create`. Set up everything
+  `draw` needs in `self.cache` before the first `rex.exec`.
+- The plugin's environment has the user's `PATH`.
+
+## Keys, more
+
+- `"/"` works as a key name. `"slash"` is unknown and ignored with a warning.
