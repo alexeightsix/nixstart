@@ -4,6 +4,10 @@
 let
   rexPkg = rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
 in {
+  # agentsview and claude-monitor, and agentsview's service. A module of its
+  # own so /etc/nixos can import it too.
+  imports = [ ./usage-tools.nix ];
+
   # The Hyper-V console logs in as vm: the way in when the network is down.
   services.getty.autologinUser = "vm";
 
