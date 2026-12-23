@@ -10,7 +10,8 @@
 # Skips .git, node_modules and similar folders, and widgets already open in
 # the session (a planner showing the same file, or another widget with the
 # same flavor and label). The session is --session, else $REX_BLOCK's, else
-# $REX_SESSION, else the first one the server lists. Panes open beside
+# $REX_SESSION, else the session labelled after the repo (created if
+# missing; never an unrelated session). Panes open beside
 # $REX_BLOCK without taking focus: the first to the right (35%), the rest
 # stacked below it. An entry's own "split" and "ratio" win. Without
 # REX_BLOCK they open beside the session's focused block. Exits 1 if a pane
@@ -28,7 +29,7 @@ while [ $# -gt 0 ]; do
     --quiet) quiet=1 ;;
     --file) [ $# -ge 2 ] || { echo "error: --file needs a path" >&2; exit 2; }; shift; file=$1 ;;
     --session) [ $# -ge 2 ] || { echo "error: --session needs a session" >&2; exit 2; }; shift; session=$1 ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) dir=$1 ;;
   esac
@@ -56,16 +57,22 @@ fi
 # again: `rex do` without -s runs in a new session of its own, and
 # `rex block new` without -s picks another one or refuses when there are
 # several. So: --session, else $REX_BLOCK's session, else $REX_SESSION, else
-# the first session the server lists, else a new one named "widgets".
+# the session labelled after the repo (its folder name), created if missing.
+# Never "the first session listed": that is whatever the user opened first
+# (another project, a PM session), and panes would land there.
 if [ -z "$session" ]; then
   if [ -n "${REX_BLOCK:-}" ]; then
     session=$REX_BLOCK
   elif [ -n "${REX_SESSION:-}" ]; then
     session=$REX_SESSION
   else
-    session=$("$REX" ls --json 2>/dev/null | jq -r '.sessions[0].session_id // empty' 2>/dev/null) || session=""
+    if [ -n "$file" ]; then base=$(dirname "$file"); else base=$dir; fi
+    base=$(git -C "$base" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$base")
+    name=$(basename "$base")
+    session=$("$REX" ls --json 2>/dev/null | jq -r --arg n "$name" \
+      '[.sessions[] | select(.label == $n)][0].session_id // empty' 2>/dev/null) || session=""
     if [ -z "$session" ]; then
-      session=$("$REX" new widgets --json 2>/dev/null | jq -r '.session_id // empty' 2>/dev/null) || session=""
+      session=$("$REX" new "$name" --json 2>/dev/null | jq -r '.session_id // empty' 2>/dev/null) || session=""
     fi
   fi
 fi
@@ -110,12 +117,15 @@ while IFS= read -r w; do
     # Nothing to split: open the first widget as the session's first tab.
     set -- do -s "$session" "$ROOT/scripts/widgets-new-window.lua" flavor="$flavor" options="$options" label="$label"
   fi
-  if id=$("$REX" "$@" 2>&1 | grep -v '^null$'); then
+  # Rex's own exit status decides: through a pipe, grep's status would turn
+  # an error message into a "block ID". `rex do` prints the ID, then null.
+  if out=$("$REX" "$@" 2>&1); then
+    id=$(printf '%s\n' "$out" | grep -v '^null$' | tail -1)
     anchor=$id
     n=$((n + 1))
     [ $quiet -eq 1 ] || echo "opened   $(printf '%s' "$w" | jq -r '.path // .label // .flavor') in $id"
   else
-    echo "failed   $flavor: $id" >&2
+    echo "failed   $flavor: $out" >&2
     failed=1
   fi
 done <<EOF

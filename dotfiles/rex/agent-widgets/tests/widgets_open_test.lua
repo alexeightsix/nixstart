@@ -80,6 +80,18 @@ t.test("both runs plan and open in the same session", function()
   t.eq(ps[1].session_id, ps[2].session_id)
 end)
 
+-- The server already had this test's own session (listed first) when the
+-- opener ran: it must not take that one, but the session named after the repo.
+t.test("without REX_BLOCK or REX_SESSION, it uses the repo's session, not the first listed", function()
+  local ps = planners()
+  local label
+  for _, s in ipairs((cli("ls", "--json") or {}).sessions or {}) do
+    if s.session_id == ps[1].session_id then label = s.label end
+  end
+  t.eq(label, "repo")
+  t.ok(ps[1].session_id ~= rex.session_id, "not the test's own session")
+end)
+
 t.test("REX_SESSION picks the session", function()
   local s = assert(cli("new", "widgets-open-target", "--json"))
   local sid = s.session_id

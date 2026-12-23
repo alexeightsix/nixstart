@@ -101,7 +101,9 @@ Run the opener as often as you like.
 
 It plans and opens in **one session**, so a second run finds what the first
 opened: `--session S`, else the session of `$REX_BLOCK` (your pane), else
-`$REX_SESSION`, else the first session the server lists. Panes open beside
+`$REX_SESSION`, else the session labelled after the repo's folder name,
+created if it doesn't exist (never whichever session happens to be listed
+first, which could be another project's). Panes open beside
 `$REX_BLOCK`. Without it they open beside the session's focused block, or as
 the session's first tab if it has no windows. The script exits 1 if any pane
 failed to open.
