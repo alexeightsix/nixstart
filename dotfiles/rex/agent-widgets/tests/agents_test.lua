@@ -597,6 +597,19 @@ t.test("the lock: a dead owner's lock is broken, a live one's isn't, a leaked on
   local a, b = RT.with_lock(q, env, function() return nil, "boom" end)
   t.eq({ a, b }, { nil, "boom" })
   t.ok(not RT.exists(lock .. "/owner"), "released after an error return")
+  -- A lock this process still holds (an error skipped the unlock) is kept
+  -- while fresh, and broken once older than LOCK_LEAK_STALE.
+  assert(RT.lock(q, env))
+  local held_ok = RT.lock(q, quick)
+  t.ok(not held_ok, "our own fresh, held lock isn't broken")
+  local _, tok = (RT.read(lock .. "/owner") or ""):match("^(%d+) (%S+)")
+  sh("echo '" .. RT.pid(env) .. " " .. tok .. " " .. (os.time() - RT.LOCK_LEAK_STALE - 5) .. "' > " .. lock .. "/owner")
+  t.ok(RT.lock(q, env), "an old leaked lock of ours is broken")
+  RT.unlock(q, env)
+  -- A lock folder with no owner file (its taker died after mkdir) goes stale by its age.
+  sh("mkdir -p " .. lock .. " && touch -d @" .. (os.time() - RT.LOCK_NO_OWNER_STALE - 5) .. " " .. lock)
+  t.ok(RT.lock(q, env), "an ownerless old lock is broken")
+  RT.unlock(q, env)
 end)
 -- Close anything left, and the temp folder.
 for _, w in pairs(windows()) do rex.call("session.close_window", { session_id = rex.session_id, window_id = w }) end

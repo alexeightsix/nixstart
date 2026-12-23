@@ -180,17 +180,41 @@ end
 
 local function lock_owner(dir)
   local s = read(dir .. "/owner") or ""
-  local pid, token = s:match("^(%d+) (%S+)")
-  return tonumber(pid), token
+  local pid, token, at = s:match("^(%d+) (%S+) ?(%d*)")
+  return tonumber(pid), token, tonumber(at)
 end
 
+-- Seconds since the lock was taken: the owner's time, else the folder's.
+local function lock_age(env, dir, at)
+  if not at then
+    at = tonumber(((exec(env, { "stat", "-c", "%Y", "--", dir }).stdout) or ""):match("%d+"))
+  end
+  return at and (os.time() - at) or nil
+end
+
+-- Openers hold the lock for a moment (plan, open one tab). Past these ages a
+-- lock that can't be checked otherwise is taken as leaked.
+RT.LOCK_NO_OWNER_STALE, RT.LOCK_LEAK_STALE = 30, 120
+
 local function try_break(env, dir)
-  local pid, token = lock_owner(dir)
+  local pid, token, at = lock_owner(dir)
   local mine = pid and pid == RT.pid(env)
   local dead = pid and not exists("/proc/" .. pid .. "/stat")
-  -- No owner file yet: the taker is between mkdir and writing it.
-  if not pid then return false end
-  if not dead and not (mine and held[dir] ~= token) then return false end
+  local age = lock_age(env, dir, at)
+  local stale
+  if not pid then
+    -- No owner file: the taker is between mkdir and writing it, or died
+    -- there. Only the folder's age tells, so such a lock can't block forever.
+    stale = age and age > RT.LOCK_NO_OWNER_STALE
+  elseif dead or (mine and held[dir] ~= token) then
+    stale = true
+  elseif mine then
+    -- This process's own lock, still in `held`: an error inside with_lock
+    -- skipped the unlock. A long-lived process (the orchestrator plugin)
+    -- would otherwise keep it, and block every opener, until it restarts.
+    stale = age and age > RT.LOCK_LEAK_STALE
+  end
+  if not stale then return false end
   local grave = dir .. ".broken." .. RT.new_id(env)
   if os.rename(dir, grave) then
     local pid2, token2 = lock_owner(grave)
