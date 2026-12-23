@@ -77,11 +77,11 @@ in
     # port. That is meant for service managers: Restart retries it.
     systemd.user.services.agentsview = {
       Unit = {
-        Description = "agentsview: coding-agent sessions and spend, on 127.0.0.1:8080";
+        Description = "agentsview: coding-agent sessions and spend, on 127.0.0.1:8090";
         After = [ "graphical-session.target" ];
       };
       Service = {
-        ExecStart = "${lib.getExe pkgs.agentsview} serve --host 127.0.0.1 --port 8080 --no-browser --no-update-check";
+        ExecStart = "${lib.getExe pkgs.agentsview} serve --host 127.0.0.1 --port 8090 --no-browser --no-update-check";
         Restart = "on-failure";
         RestartSec = 10;
         Nice = 10;
@@ -96,7 +96,7 @@ in
         name = "AgentsView";
         genericName = "Coding agent sessions";
         comment = "Browse, search and cost every coding agent's sessions";
-        exec = "${lib.getExe' pkgs.xdg-utils "xdg-open"} http://127.0.0.1:8080";
+        exec = "${lib.getExe' pkgs.xdg-utils "xdg-open"} http://127.0.0.1:8090";
         terminal = false;
         icon = "utilities-system-monitor";
         categories = [ "Development" ];
