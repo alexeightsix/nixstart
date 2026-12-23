@@ -25,6 +25,10 @@ need_rex() {
 start_server() {
   run_dir=${XDG_RUNTIME_DIR:-/tmp}
   SERVER_DIR=$(mktemp -d "${TMPDIR:-/tmp}/agentwidgets.XXXXXX")
+  # Widgets that keep state in the home folder (the orchestrator's approvals)
+  # use this throwaway one in tests, never the real ~/.local/state.
+  export XDG_STATE_HOME="$SERVER_DIR/state-home"
+  mkdir -p "$XDG_STATE_HOME"
   SOCK="$run_dir/agentwidgets-$$.sock"   # unix sockets need a short path
   "$REX" server run --listen "unix://$SOCK" --state-dir "$SERVER_DIR/state" \
     --config "$ROOT/init.lua" --restore=false >"$SERVER_DIR/server.log" 2>&1 &

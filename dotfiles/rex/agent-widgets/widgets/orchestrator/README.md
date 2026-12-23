@@ -118,6 +118,9 @@ The repo is not trusted just because it declares agents:
 The limit: agents run as you, with a shell, so one that sets out to can write
 anywhere you can, approvals included. Approval guards against what a repo
 ships and what its files say, not against an agent you've already started.
+A role with `permissionMode` `bypassPermissions` (or `dontAsk` with broad
+tools) makes that limit trivial: such an agent can do anything you can without
+asking. Approve those roles deliberately.
 
 ## Sessions keep their context
 

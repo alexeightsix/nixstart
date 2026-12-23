@@ -34,6 +34,9 @@ M.FILE_REQUIRED = { [M.PLANNER] = true }
 -- The orchestrator shows the agents of the widgets.json that declares it.
 M.FILE_DEFAULT = { [M.ORCHESTRATOR] = "widgets.json" }
 M.DIR_OPTION = {}
+-- Compose logs: an optional compose file, and the folder to find one in.
+M.FILE_OPTION["com.agentwidgets.composelogs.composelogs"] = "compose"
+M.DIR_OPTION["com.agentwidgets.composelogs.composelogs"] = "dir"
 -- Directories never searched for widgets.json.
 M.SKIP_DIRS = { ".git", "node_modules", ".direnv", ".venv", "venv", "target", "dist", "build", "result", ".cache", "vendor", "__pycache__" }
 

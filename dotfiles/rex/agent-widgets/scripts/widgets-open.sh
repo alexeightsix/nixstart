@@ -69,6 +69,11 @@ if [ -z "$session" ]; then
     if [ -n "$file" ]; then base=$(dirname "$file"); else base=$dir; fi
     base=$(git -C "$base" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$base")
     name=$(basename "$base")
+    # The name goes to `rex new NAME`, which has no `--` before its label: a
+    # repo folder named like "--env=..." would be read as a flag and could
+    # run code from the repo. Only plain names: a letter or digit first, then
+    # letters, digits, ".", "_" or "-", at most 64; otherwise "widgets".
+    printf '%s' "$name" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._-]{0,63}' || name=widgets
     session=$("$REX" ls --json 2>/dev/null | jq -r --arg n "$name" \
       '[.sessions[] | select(.label == $n)][0].session_id // empty' 2>/dev/null) || session=""
     if [ -z "$session" ]; then
