@@ -443,3 +443,10 @@ Checked with Rex 1.1.0-preview.2 on December 23, 2026.
   processes there; the blockwire test checks that none are left.
 - In a `gsub` replacement **function**, the returned string is used as is.
   Only a replacement **string** treats `%` specially.
+- **A plugin's PATH is the Rex server's, and it can be bare.** A Rex server run
+  as a systemd user service gives its plugins a PATH of coreutils, findutils,
+  grep, sed and systemd only, so `rex.exec({ "curl", ... })` fails there while
+  every test passes (the throwaway test server inherits your shell's PATH).
+  The blockwire widget finds curl by absolute path (PATH, then
+  `/run/current-system/sw/bin` and the usual profile dirs, checked with
+  `io.open`); see `find_program` in `widgets/blockwire/model.lua`.

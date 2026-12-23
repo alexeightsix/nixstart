@@ -60,6 +60,58 @@ t.test("editor_url accepts only loopback http URLs", function()
   end
 end)
 
+t.test("editor_url keeps the port of every loopback form", function()
+  for _, base in ipairs({ "http://127.0.0.1:7070", "http://localhost:7070", "http://[::1]:7070" }) do
+    t.eq(M.editor_url(base), base)
+    t.eq(M.editor_url(base .. "/"), base, base .. "/")
+    t.eq(M.editor_url(base .. "//"), base, base .. "//")
+    t.eq(M.addr(M.editor_url(base .. "/")), base:sub(8))
+    -- A path is still refused (the URL has scheme, host and port only).
+    for _, path in ipairs({ "/api", "/api/", "/api/project" }) do
+      local u, err = M.editor_url(base .. path)
+      t.eq(u, nil, base .. path)
+      t.contains(err, "editor must be")
+    end
+  end
+  t.eq(M.editor_url("http://127.0.0.1:1"), "http://127.0.0.1:1")
+  t.eq(M.editor_url("http://localhost:65535/"), "http://localhost:65535")
+end)
+
+t.test("editor_url still refuses other hosts, userinfo, flags and file://", function()
+  for _, bad in ipairs({ "http://example.com:7070/", "http://127.0.0.2:7070", "http://[::2]:7070",
+      "http://localhost.evil.com:7070", "http://127.0.0.1:7070@evil.com", "http://user:pw@localhost:7070/",
+      "http://[::1]@evil.com:7070", "-Ohttp://127.0.0.1:7070", " http://127.0.0.1:7070", "file://127.0.0.1:7070",
+      "file:///tmp/x", "HTTP://127.0.0.1:7070", "http://127.0.0.1:7070?x", "http://127.0.0.1:7070#x",
+      "http://127.0.0.1:port", "http://127.0.0.1:", "" }) do
+    local u, err = M.editor_url(bad)
+    t.eq(u, nil, bad)
+    t.contains(err, "editor must be")
+  end
+end)
+
+t.test("curl_argv hands curl the editor URL with its port, last", function()
+  for _, base in ipairs({ "http://127.0.0.1:7070", "http://localhost:7070", "http://[::1]:7070" }) do
+    local e = assert(M.editor_url(base .. "/"))
+    t.eq(table.concat(M.curl_argv("/bin/curl", e, "get"), " "), "/bin/curl -s -m 15 " .. base .. "/api/project")
+    t.eq(table.concat(M.curl_argv("/bin/curl", e, "head"), " "), "/bin/curl -s -m 5 -I " .. base .. "/api/project")
+    t.eq(table.concat(M.curl_argv("/bin/curl", e, "events"), " "),
+      "/bin/curl -s -N --no-buffer " .. base .. "/api/cc/events")
+  end
+end)
+
+t.test("find_program looks on PATH, then in the fallback dirs", function()
+  local have = { ["/run/current-system/sw/bin/curl"] = true, ["/opt/x/curl"] = true }
+  local function exists(f) return have[f] == true end
+  local extra = M.fallback_dirs("/home/u", "u")
+  -- The systemd service PATH has no curl: the NixOS system profile is used.
+  t.eq(M.find_program("curl", "/nix/store/a-coreutils/bin:/nix/store/b-grep/bin", extra, exists),
+    "/run/current-system/sw/bin/curl")
+  t.eq(M.find_program("curl", "relative/bin:/opt/x:/usr/bin", extra, exists), "/opt/x/curl")
+  t.eq(M.find_program("curl", nil, extra, exists), "/run/current-system/sw/bin/curl")
+  t.eq(M.find_program("curl", "/a:/b", {}, exists), nil)
+  t.contains(table.concat(extra, ":"), "/etc/profiles/per-user/u/bin:/home/u/.nix-profile/bin")
+end)
+
 
 t.test("addr gives host:port from an editor URL", function()
   t.eq(M.addr("http://127.0.0.1:7070"), "127.0.0.1:7070")

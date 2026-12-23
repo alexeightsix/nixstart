@@ -21,7 +21,10 @@ within a second.
   version 1.0.0).
 - **Needs:**
   - a Rex server 1.1.0-preview.2 or newer with this repo's plugins;
-  - `curl` on the Rex server's PATH;
+  - `curl`: on the Rex server's PATH, or in `/run/current-system/sw/bin`,
+    `/etc/profiles/per-user/$USER/bin`, `~/.nix-profile/bin`, `/usr/local/bin`
+    or `/usr/bin` (a Rex systemd user service's PATH has no curl). Without it
+    the pane says so instead of "editor down";
   - a blockwire editor on a loopback address.
   `rex block types | grep blockwire` shows whether the widget is available.
 - **Design and milestones:** `docs/design/blockwire-workspace.md`.
@@ -64,7 +67,7 @@ connection and one place.
 
 | Method | Args | Returns |
 | --- | --- | --- |
-| `get` | none | `{status, editor, version, project, streaming, place {route, block}, mode, routes, loads, polls, timing, confirm?, plugin}` |
+| `get` | none | `{status, editor, version, project, streaming, reason?, curl, place {route, block}, mode, routes, loads, polls, timing, confirm?, plugin}` |
 | `place` | `route?`, `block?` | With no args, the shared place. With args, it moves every pane there and returns `{route, block}` |
 | `select` | `block` | Moves to a block: its route is found for you. Returns `{route, block}` |
 | `refresh` | none | Refetches now. Returns `{status}` |

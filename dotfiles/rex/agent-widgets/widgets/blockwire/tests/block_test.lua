@@ -146,6 +146,19 @@ t.test("editor down: a clear message, and the global keys are inert", function()
   t.eq(call(b, "get").confirm, nil)
 end)
 
+t.test("editor down on a narrow pane: the URL keeps its port, and curl is found by path", function()
+  for _, base in ipairs({ DOWN, "http://localhost:" .. P_DOWN, "http://[::1]:" .. P_DOWN }) do
+    local b, w = open(WORKSPACE, { editor = base .. "/" }, 44, 12)
+    screen_with(b, base) -- on its own line, never cut to "http://127.0.0."
+    local g = until_true(function() local g = call(b, "get"); return g.status == "down" and g end, 5, "down")
+    t.eq(g.editor, base)
+    t.eq(g.reason, nil)
+    t.eq(g.curl:sub(1, 1), "/") -- an absolute path: the service PATH may lack curl
+    t.eq(g.curl:match("[^/]+$"), "curl")
+    close(w)
+  end
+end)
+
 t.test("s shows the full start command (argv, quoted) and waits; esc cancels", function()
   local project = "/tmp/a dir; rm -rf ~/project.json"
   local b = open(WORKSPACE, { editor = DOWN, project = project })

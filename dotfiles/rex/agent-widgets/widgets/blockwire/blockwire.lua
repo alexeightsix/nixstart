@@ -71,10 +71,33 @@ local function emit_all(h, name, payload, flavor)
   end
 end
 
-local function curl(args, timeout)
-  local argv = { "curl", "-s", "-m", tostring(timeout or 5) }
-  for _, a in ipairs(args) do argv[#argv + 1] = a end
-  return rex.exec(argv)
+-- curl by absolute path: the Rex service's PATH may not have it (a systemd
+-- user service gets coreutils, grep, sed and systemd only), and a bare "curl"
+-- then fails every request, so the editor always looked down. Looked up again
+-- until found, so installing curl later needs no plugin restart.
+local CURL_MISSING = "curl isn't on the Rex server's PATH or in the usual places"
+local curl_path
+
+local function readable(file)
+  local f = io.open(file, "rb")
+  if not f then return false end
+  f:close()
+  return true
+end
+
+local function find_curl()
+  if not curl_path then
+    curl_path = M.find_program("curl", os.getenv("PATH"),
+      M.fallback_dirs(os.getenv("HOME"), os.getenv("USER")), readable)
+  end
+  return curl_path
+end
+
+local function curl(h, kind)
+  local bin = find_curl()
+  if not bin then h.reason = CURL_MISSING; return nil end
+  h.reason = nil
+  return rex.exec(M.curl_argv(bin, h.editor, kind))
 end
 
 -- Derived views, cached per project version (draw has a 250 ms budget).
@@ -95,7 +118,7 @@ local function tree_of(h)
 end
 
 local function fetch(h)
-  local r = curl({ h.editor .. "/api/project" }, 15)
+  local r = curl(h, "get")
   if not (r and r.ok) then return false, "GET /api/project failed" end
   local t0 = os.clock()
   local ok, p = pcall(rex.json.decode, r.stdout)
@@ -114,7 +137,7 @@ end
 -- HEAD /api/project; refetch when the version changed (or a refetch is wanted).
 local function poll(h)
   h.polls = h.polls + 1
-  local r = curl({ "-I", h.editor .. "/api/project" }, 5)
+  local r = curl(h, "head")
   local v = r and r.ok and (r.stdout or ""):match("[Xx]%-[Pp]roject%-[Vv]ersion: *(%x+)")
   if not v then
     if h.status ~= "down" then h.status = "down"; touch(h) end
@@ -154,8 +177,10 @@ local function ensure_stream(h)
     return
   end
   if now() < h.stream_retry_at or h.status == "down" then return end
+  local bin = find_curl()
+  if not bin then return end
   local st = { parser = M.sse_parser(), connected = false, events = 0 }
-  local handle = rex.exec.start({ "curl", "-s", "-N", "--no-buffer", h.editor .. "/api/cc/events" }, {
+  local handle = rex.exec.start(M.curl_argv(bin, h.editor, "events"), {
     timeout = FOREVER,
     stderr = false,
     stdout = function(chunk)
@@ -317,7 +342,19 @@ local function down_screen(self, frame, h)
     frame:print(2, 2, S.dim("connecting to " .. h.editor .. "…"))
     return
   end
-  frame:print(2, 2, S.err("blockwire editor not reachable at " .. h.editor))
+  if h.reason then
+    frame:print(2, 2, S.err(trunc(h.reason, frame.width - 3)))
+    frame:print(2, 3, S.dim(trunc("so " .. h.editor .. " can't be reached", frame.width - 3)))
+  else
+    -- On a narrow pane, the URL goes on its own line rather than losing its port.
+    local msg = "blockwire editor not reachable at " .. h.editor
+    if #msg <= frame.width - 3 then
+      frame:print(2, 2, S.err(msg))
+    else
+      frame:print(2, 2, S.err("editor not reachable at"))
+      frame:print(2, 3, S.err(h.editor))
+    end
+  end
   if self.cache.flavor ~= "workspace" then
     frame:print(2, 4, S.dim("start it from the bw:canvas pane"))
     return
@@ -513,7 +550,7 @@ end
 local function canvas_get(self)
   local h = self.cache.hub
   return { status = h.invalid and "invalid" or h.status, editor = h.editor, version = h.version,
-           project = h.name, streaming = streaming(h),
+           project = h.name, streaming = streaming(h), reason = h.reason, curl = curl_path,
            place = { route = h.place.route, block = h.place.block }, mode = self.state.mode or "routes",
            routes = #(h.routes or {}), loads = h.loads, polls = h.polls, timing = h.timing,
            confirm = self.cache.confirm and M.quote_argv(self.cache.confirm.argv) or nil,
