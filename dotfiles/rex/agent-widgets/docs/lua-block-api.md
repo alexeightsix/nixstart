@@ -80,8 +80,48 @@ Any other field is ignored, with a warning in the server log.
 | `self.cache` | A table that isn't saved. |
 | `self:emit(name, payload)` | Sends a declared event. Not allowed in `draw`. |
 | `self:input{ title = "...", value = "..." }` | Shows a one-line prompt at the bottom of the block and **suspends** the callback until the user answers. Returns the text, or `nil` after <kbd>Esc</kbd>. Use it from keys, not from `draw`. |
-| `self:after(s, fn)`, `self:every(s, fn)` | Timers. Seen in the binary, untried here. |
+| `self:after(s, fn)`, `self:every(s, fn)` | Timers: run `fn` once after `s` seconds, or every `s` seconds. **Checked** (the planner polls its file with `self:every(1, ...)` from `create`): changing `self.state` in `fn` redraws the block, and `self:emit` works there. Timers aren't saved, so start them in `create`, which runs again on every restore. |
 | `self:close()` | Closes the block. Seen in the binary, untried here. |
+| `self.session_id` | `nil` in 1.1.0-preview.2. A plugin can't tell which session its block is in, but see `rex.session.new_window` below. |
+
+## What a plugin can call
+
+Checked with Rex 1.1.0-preview.2 on December 23, 2026:
+
+| Call | Works? | Notes |
+| --- | --- | --- |
+| `io.open`, `f:read`, `f:write`, `os.rename`, `os.remove` | yes | Plain files, with the server user's rights. |
+| `os.time`, `os.date`, `os.getenv` | yes | `os.getenv("HOME")` and `SHELL` are the server's environment. |
+| `io.popen` | **no** | "io.popen is not available in Rex: use rex.exec{...}". |
+| `rex.exec{ "argv", ... }` | yes | Returns `{ ok, code, stdout, stderr }`. The table must be a plain list: `{ cwd = ... }` fails with "argv must be a list of strings, not a table with names". |
+| `rex.session.new_window{ focus, layout = rex.layout.block{ flavor, options } }` | yes | Opens a tab **in the block's own session** (checked with two sessions). Returns `{ window_id, block_ids, revision }`. A shell tab running a command: flavor `com.superlogical.terminal.shell` with options `{ command = { argv... }, cwd = "/dir" }`. |
+| `rex.call("session.new_window", {...})` | yes | The same, as a raw API call. |
+| `rex.time.now()` | yes | Seconds as a float. |
+
+**Calls that wait can't run inside `pcall`.** `rex.exec`, `rex.call`,
+`rex.session.new_window` and `self:input` all fail with "cannot wait here:
+inside pcall, a metamethod, an iterator, or a function a library function
+calls" when anything up the stack is a `pcall`. So don't wrap a key handler
+in `pcall` if it prompts or opens a window. Have those functions return
+`nil, err`, and `pcall` only the plain-Lua part.
+
+From `rex do` scripts, `rex.exec`, `rex.call("session.list_blocks", { session_id })`
+(blocks with `block_id`, `flavor`, `label`, `window_id`; no options) and
+`rex.call("block_creator.list", ...)` work too. `rex.args` parses
+`key=value` arguments, and numbers arrive as numbers.
+
+**`rex do` without `-s` runs in a new session of its own**, and `rex block new`
+without `-s` picks a session itself, or fails with "block target default is
+ambiguous: multiple sessions are available" when there are several. A script
+that plans in one step and opens in another must pass the same `-s` to both.
+Seen with 1.1.0-preview.2 on December 23, 2026.
+
+Inside a long-running `rex do` script, `rex.call("session.list_blocks", ...)`
+didn't show blocks that *another process* had just created in that session,
+while `rex block ls -s` from the CLI did. A fresh `rex do` run sees them. Blocks
+the script creates itself show up at once. `rex.block(id)` reaches only blocks
+in the script's own session. Seen once, in tests/widgets_open_test.lua, with
+1.1.0-preview.2 on December 23, 2026. Not checked further.
 
 ## Drawing: `frame`
 

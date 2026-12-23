@@ -1,6 +1,6 @@
 ---
 name: rex-widgets
-description: Show the user live widgets in Rex panes, such as a checklist of the steps you are working through, and update them as you go. Use when you run inside Rex (REX_BLOCK is set) and a task has several steps the user would like to watch, or the user asks for a checklist, todo list, or plan in a pane. Covers creating a widget with `rex block new`, changing it with `rex block call`, and reading what the user changed.
+description: Show the user live widgets in Rex panes, such as a checklist of the steps you are working through, and update them as you go. Use when you run inside Rex (REX_BLOCK is set) and a task has several steps the user would like to watch, or the user asks for a checklist, todo list, or plan in a pane, and whenever the repo has PROJECT.md plan files declared in widgets.json (read them first and keep them updated). Covers creating a widget with `rex block new`, changing it with `rex block call`, and reading what the user changed.
 ---
 
 # Rex widgets
@@ -24,6 +24,7 @@ plugins aren't installed. Tell the user once, and carry on without widgets.
 | --- | --- | --- |
 | Checklist | `com.agentwidgets.checklist.checklist` | A project or task checklist: steps in a plan, a release or review checklist, things the user must do. Each item has a status, and the user can filter by it |
 | Bookmarks | `com.agentwidgets.bookmarks.bookmarks` | Saving a passage in a terminal (yours or, when asked, another pane) to come back to, and jumping back to it later, even after the pane closed |
+| Project planner | `com.agentwidgets.planner.planner` | A repo's `PROJECT.md` plan file, live: tasks by heading with statuses, and the agent sessions that worked on it. The file is the source of truth |
 
 ### Checklist
 
@@ -68,6 +69,34 @@ words, `tag:x`, `agent:x`, `repo:x`), `get`, `jump`, `edit`, `remove`,
 `set_filter` and `show`, all by `id`. The events are `changed {count}` and
 `jumped {id,mode}`. `jump` changes what the user sees: only on request. The full
 guide is `widgets/bookmarks/AGENTS.md`.
+
+### Project planner
+
+**When a repo has plan files, always work from them.** The session brief lists
+the plan files that the repo's `widgets.json` files declare. Read each one
+before you start, and keep it updated as you work: mark the task you start
+`- [~]`, mark it `- [x]` when done and `- [!]` when blocked, and add new tasks
+as `- [ ]` lines under the right heading. Edit only those markers and lines.
+The planner pane beside you shows the file live. The hook has already opened
+it, so don't open another.
+
+```sh
+scripts/widgets-open.sh              # open the panes widgets.json declares (skips open ones)
+rex block call -b "$plan" get        # {path, title, sections, counts, items:[{id,index,text,status,section,line}]}
+rex block call -b "$plan" set_status '{"text":"Write the parser","status":"doing"}'
+rex block call -b "$plan" check '{"text":"write the parser"}'
+rex block call -b "$plan" add '{"text":"Handle CRLF","section":"Build"}'
+rex block call -b "$plan" get_log    # who worked on the plan before you, newest first
+```
+
+Editing the file directly works just as well: the pane polls it every second.
+The methods are `get`, `add`, `check`, `uncheck`, `toggle`, `set_status`,
+`edit`, `remove`, `set_filter`, `reload`, `get_log` and `resume`. The events
+are `changed {done,total,source}`, `completed {total}` and
+`resumed {session_id,agent}`. A bare `PROJECT.md` with no `widgets.json` isn't
+opened automatically; `scripts/widgets-open.sh --file PROJECT.md` opens it. The
+full guide is `widgets/planner/AGENTS.md`, and `widgets/planner/README.md`
+documents `widgets.json` and the session log.
 
 ## Rules for every widget
 
