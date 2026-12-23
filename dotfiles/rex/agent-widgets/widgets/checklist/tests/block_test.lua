@@ -36,6 +36,9 @@ local function key(b, ...)
   local parts = {}
   for i, k in ipairs({ ... }) do parts[i] = { key = k } end
   b:input{ parts = parts }
+  -- input returns once the keys are queued, before the block has handled
+  -- them, and a method call right after can overtake them on a busy server.
+  rex.sleep(0.2)
 end
 
 local function call(b, method, args)
