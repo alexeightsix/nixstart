@@ -26,8 +26,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1 ;;
     --quiet) quiet=1 ;;
-    --file) shift; file=$1 ;;
-    --session) shift; session=$1 ;;
+    --file) [ $# -ge 2 ] || { echo "error: --file needs a path" >&2; exit 2; }; shift; file=$1 ;;
+    --session) [ $# -ge 2 ] || { echo "error: --session needs a session" >&2; exit 2; }; shift; session=$1 ;;
     -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) dir=$1 ;;

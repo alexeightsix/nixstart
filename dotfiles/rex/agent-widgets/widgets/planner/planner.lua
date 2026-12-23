@@ -28,7 +28,7 @@
 --      require line to ~/.config/rex/init.lua, and runs `rex config reload`,
 --      which starts the plugin without restarting the server or touching other
 --      blocks), wait for the flavor to appear in `rex block types`, then run
---      scripts/planner-open.sh.
+--      scripts/widgets-open.sh --file PATH.
 --   2. Otherwise, if the checklist flavor (com.agentwidgets.checklist.checklist)
 --      is listed: open a checklist seeded from the file, one per PROJECT.md:
 --      title = the file's "# " heading, items = its task lines with status
@@ -372,6 +372,14 @@ local function changed(self, was_complete, source)
   end
 end
 
+-- refresh() and announce an outside edit it picked up. Every caller outside
+-- create must use this: a refresh that swallows the change leaves the 1s
+-- poll nothing to report, and the changed/completed events are lost.
+local function sync(self, force)
+  local was = is_complete(self.state)
+  if refresh(self, force) then changed(self, was, "file") end
+end
+
 local function flash(self, msg)
   self.state.message = msg
   self.cache.flash = (self.cache.flash or 0) + 1
@@ -579,7 +587,7 @@ function M.declare()
   rex.block_type{
     name = FLAVOR,
     title = "Project planner",
-    description = "Shows a PROJECT.md plan file live, grouped by its headings, with each task's status (todo, doing, blocked, done), and the agent sessions that worked on it. Use it whenever a repo has a PROJECT.md: open one per file with scripts/planner-open.sh, and keep the file updated as you work; checking items in the pane writes the file.",
+    description = "Shows a PROJECT.md plan file live, grouped by its headings, with each task's status (todo, doing, blocked, done), and the agent sessions that worked on it. Use it whenever a repo has a PROJECT.md: open one per file with scripts/widgets-open.sh --file PATH (or scripts/widgets-open.sh for the plans widgets.json declares), and keep the file updated as you work; checking items in the pane writes the file.",
     options = { path = "string", title = "string?" },
 
     create = function(self)
@@ -619,7 +627,7 @@ function M.declare()
       end,
       tab = function(self) self.state.focus = self.state.focus == "log" and "plan" or "log" end,
       f = function(self) if self.state.focus ~= "log" then M.cycle_filter(self.state) end end,
-      r = key(function(self) refresh(self, true); flash(self, "Reloaded " .. self.state.path) end),
+      r = key(function(self) sync(self, true); flash(self, "Reloaded " .. self.state.path) end),
       space = key(on_plan(function(self, a) op_status(self, a, function(it) return it.done and "todo" or "done" end) end)),
       x = key(on_plan(function(self, a) op_status(self, a, function(it) return it.done and "todo" or "done" end) end)),
       -- Resuming calls rex.exec and opens a window, which Rex refuses inside
@@ -680,7 +688,7 @@ function M.declare()
     methods = {
       get = method("Return the plan: path, title, sections, counts (done, total, per status), and every item with its id, index, text, status, done, section and line. Reads the file first.",
         {}, function(self)
-          refresh(self)
+          sync(self)
           return M.snapshot(self.state)
         end),
       add = method("Add a task (text, optional status and section) or several (items: strings or {text, status, section}). A missing section is created at the end of the file. With no section, it goes after the last task. Writes PROJECT.md. Returns the new items.",
@@ -734,12 +742,12 @@ function M.declare()
         end),
       reload = method("Read PROJECT.md and the session log again now (the pane also polls them every second).",
         {}, function(self)
-          refresh(self, true)
+          sync(self, true)
           return M.snapshot(self.state)
         end),
       get_log = method("Return the agent sessions that have worked on this plan, newest first: time, ts, agent (claude, codex, gemini), session_id, session_name, parent, cwd, event (started, resumed, read). limit caps the count (default 20).",
         { limit = "integer?" }, function(self, a)
-          refresh(self)
+          sync(self)
           local out = {}
           for k, e in ipairs(self.state.log or {}) do
             if k > (tonumber(a.limit) or 20) then break end
@@ -749,7 +757,7 @@ function M.declare()
         end),
       resume = method("Open a new Rex tab that resumes a logged session (session_id or its prefix, or index in get_log; default the newest) in its working directory. Fails if the session no longer exists on disk. focus defaults to false.",
         { session_id = "string?", index = "integer?", focus = "boolean?" }, function(self, a)
-          refresh(self)
+          sync(self)
           local e, err = find_log_entry(self.state, a)
           if not e then error(err, 0) end
           local r, rerr = resume(self, e, a.focus == true)
