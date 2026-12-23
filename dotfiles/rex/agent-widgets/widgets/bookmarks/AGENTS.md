@@ -67,6 +67,7 @@ your own terminal.
 | `remove` | `id` | The deleted bookmark |
 | `set_filter` | `query?` | `{ query, count }`: changes what the user sees |
 | `show` | `id?` | Opens one bookmark in the pane; without `id`, back to the list |
+| `open_agentsview` | `id` | `{ url, session_id, ordinal? }`. Opens a Claude Code bookmark's session in agentsview in the user's browser, at the bookmarked message (`ordinal`; absent when agentsview doesn't have it, and the page opens at the top). Fails with `agentsview isn't running at URL`, `agentsview links are made for Claude Code bookmarks only`, or `refusing the session id …` |
 
 **Naming a bookmark (`id`), one rule:** `#N` is the Nth bookmark of the last
 `list` result, from these methods or `scripts/bookmark.sh list` (they share
@@ -100,6 +101,15 @@ rex block call -b "$bm" jump '{"id":"2bd8f7af2"}'
 - `error`: a tab couldn't be opened. `reason` has Rex's message.
 
 `jump` changes what the user is looking at. Call it only when the user asks.
+
+### Bookmarks or agentsview
+
+Bookmarks saves places and jumps back to them. To read a whole session or
+search across sessions, the user has agentsview, a local web UI
+(`$AGENTWIDGETS_AGENTSVIEW_URL`, default `http://127.0.0.1:8090`, loopback
+only). `open_agentsview` opens a bookmark there, in the user's browser, so
+call it only when the user asks. `get`'s `transcript_context` stays the
+quick offline look at a few messages.
 
 ### A bookmark's fields
 

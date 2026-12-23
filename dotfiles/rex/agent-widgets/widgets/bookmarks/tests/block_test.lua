@@ -70,7 +70,7 @@ t.test("block type is registered with its methods and events", function()
     if c.name == CREATOR then found = c end
   end
   t.ok(found, "creator " .. CREATOR .. " is listed")
-  for _, name in ipairs({ "add", "list", "get", "jump", "remove", "edit", "set_filter", "show" }) do
+  for _, name in ipairs({ "add", "list", "get", "jump", "remove", "edit", "set_filter", "show", "open_agentsview" }) do
     t.ok(found.api.methods[name], "method " .. name)
   end
   t.ok(found.api.events.changed and found.api.events.jumped, "events changed and jumped")
@@ -223,6 +223,9 @@ t.test("jump to a closed pane resumes the agent beside its transcript context", 
   screen = screen_with(b, "resumed in a new tab")
   t.contains(screen, "from the transcript")
   key(b, "escape")
+  -- Keys arrive on their own; wait for the list, so the escape can't land
+  -- after the next test's jump.
+  screen_with(b, "space view")
 end)
 
 t.test("jump to a bookmark whose session is gone shows the saved text", function()
@@ -369,6 +372,31 @@ t.test("show opens a bookmark and goes back to the list", function()
   screen_with(b, "Bookmark  #" .. gone.id)
   t.eq(call(b, "show"), { view = "list" })
   screen_with(b, "enter jump")
+end)
+
+-- scripts/test.sh points AGENTWIDGETS_AGENTSVIEW_URL at a closed port, so no
+-- agentsview answers and nothing is opened.
+t.test("without agentsview, o says it isn't running and has no hint", function()
+  local url = os.getenv("AGENTWIDGETS_AGENTSVIEW_URL")
+  t.eq(url, "http://127.0.0.1:9", "run through scripts/test.sh")
+  t.raises(function() call(b, "open_agentsview", { id = gone.id }) end, "agentsview isn't running at " .. url)
+  t.eq(call(b, "show", { id = gone.id }).view, "detail")
+  local screen = screen_with(b, "Bookmark  #" .. gone.id)
+  t.not_contains(screen, "agentsview", "no o hint while agentsview is down")
+  key(b, "o")
+  screen_with(b, "agentsview isn't running at " .. url)
+  call(b, "show")
+end)
+
+t.test("open_agentsview refuses a bookmark that isn't from Claude Code", function()
+  S.append{ id = "c0dex0000", created_at = os.time(), text = "codex said", agent = "codex",
+    agent_session = "019a2f7e-5b1c-7d3e-9f40-6a8b2c1d0e57", tags = {} }
+  t.raises(function() call(b, "open_agentsview", { id = "c0dex0000" }) end, "Claude Code bookmarks only")
+  S.append{ id = "badc1a0de", created_at = os.time(), text = "bad id", agent = "claude",
+    agent_session = "../../api/v1/config", tags = {} }
+  t.raises(function() call(b, "open_agentsview", { id = "badc1a0de" }) end, "refusing the session id")
+  call(b, "remove", { id = "c0dex0000" })
+  call(b, "remove", { id = "badc1a0de" })
 end)
 
 for _, w in ipairs(windows) do rex.session.close_window{ window_id = w } end

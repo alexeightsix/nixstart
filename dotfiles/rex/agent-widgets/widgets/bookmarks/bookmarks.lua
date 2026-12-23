@@ -5,7 +5,7 @@
 -- Options: { query = "string?", view = "string?", id = "string?" }
 --          view "context" with id opens straight into one bookmark's context
 --          (the jump uses it beside a resumed agent session).
--- Methods: add, list, get, jump, remove, edit, set_filter, show
+-- Methods: add, list, get, jump, remove, edit, set_filter, show, open_agentsview
 -- Events:  changed { count }, jumped { id, mode }
 --
 -- Bookmarks are global: they live in ~/.local/state/agentwidgets/bookmarks.jsonl
@@ -18,6 +18,7 @@ local S = require(here .. ".store")
 local T = require(here .. ".transcripts")
 local C = require(here .. ".capture")
 local J = require(here .. ".jump")
+local A = require(here .. ".agentsview")
 
 math.randomseed(os.time())
 
@@ -205,6 +206,7 @@ local function draw_list(self, frame, now)
     { key = "t", label = "tags" },
     { key = "y", label = "copy" },
     { key = "d", label = "del" },
+    self.cache.av_up and { key = "o", label = "agentsview" } or nil,
   }
 end
 
@@ -219,6 +221,7 @@ local function draw_detail(self, frame, now)
     { key = "e", label = "note" },
     { key = "t", label = "tags" },
     { key = "y", label = "copy" },
+    self.cache.av_up and { key = "o", label = "agentsview" } or nil,
   }
   if not bm then
     body:print(2, 2, ST.dim("This bookmark was deleted."))
@@ -297,6 +300,33 @@ local function do_jump(self, bm)
   return r
 end
 
+-- Whether agentsview answers, for the "o" hint. Checked from a timer and from
+-- the key, never from draw; a change redraws the block.
+local function check_agentsview(self)
+  local base = A.base_url()
+  local up = base and A.alive(base) or false
+  if up ~= self.cache.av_up then
+    self.cache.av_up = up
+    self.state.rev = (self.state.rev or 0) + 1
+  end
+  return up
+end
+
+-- Open a bookmark in agentsview: its session, at the bookmarked message.
+-- Returns { url, session_id, ordinal? }, or nil and an error.
+local function open_agentsview(self, bm)
+  local base, err = A.base_url()
+  if not base then return nil, err end
+  local _, serr = A.session_id(bm)
+  if serr then return nil, serr end
+  if not check_agentsview(self) then return nil, "agentsview isn't running at " .. base end
+  local link, lerr = A.link(bm, { base = base })
+  if not link then return nil, lerr end
+  local ok, oerr = A.open(link.url)
+  if not ok then return nil, oerr end
+  return { url = link.url, session_id = link.session_id, ordinal = link.ordinal }
+end
+
 local function find_or_error(self, ref)
   reload(self)
   -- "#N" is the Nth bookmark of the last list result; anything else is an id.
@@ -367,7 +397,7 @@ function M.declare()
   rex.block_type{
     name = "com.agentwidgets.bookmarks.bookmarks",
     title = "Bookmarks",
-    description = "Bookmarks of places in terminals, such as something a coding agent (Claude Code, Codex, Gemini) said, shared by every session. Use it to save a passage the user or you will want to come back to, and to jump back to it later: the pane if it is still open, or a resumed agent session if it was closed.",
+    description = "Bookmarks of places in terminals, such as something a coding agent (Claude Code, Codex, Gemini) said, shared by every session. Use it to save a passage the user or you will want to come back to, and to jump back to it later: the pane if it is still open, or a resumed agent session if it was closed. To read a whole Claude Code session or search across sessions, open the bookmark in agentsview (open_agentsview).",
     options = { query = "string?", view = "string?", id = "string?" },
 
     create = function(self)
@@ -387,6 +417,10 @@ function M.declare()
       end
       local function tick() reload(self) end
       if self.every then self:every(1, tick) end
+      -- The "o" hint shows only while agentsview answers.
+      local function av() check_agentsview(self) end
+      if self.after then self:after(0.2, av) end
+      if self.every then self:every(15, av) end
     end,
 
     draw = function(self, frame)
@@ -442,6 +476,14 @@ function M.declare()
           self.state.view = "list"
           say(self, err and ("Not deleted: " .. err) or ("Deleted #" .. bm.id .. "."))
         end
+      end,
+      o = function(self)
+        local bm = current(self)
+        if not bm then return end
+        local r, err = open_agentsview(self, bm)
+        if not r then say(self, err)
+        elseif r.ordinal then say(self, "Opened in agentsview at message " .. r.ordinal .. ".")
+        else say(self, "Opened the session in agentsview. It doesn't have this message, so it opens at the top.") end
       end,
       y = function(self)
         local bm = current(self)
@@ -528,6 +570,16 @@ function M.declare()
           self.state.cursor = 1
           self.state.view = "list"
           return { query = self.state.query, count = #visible(self) }
+        end,
+      },
+      open_agentsview = {
+        description = "Open a Claude Code bookmark (id, or #N from the last list) in agentsview, the local web UI for reading and searching agent sessions: its session, scrolled to the bookmarked message. Fails when agentsview isn't running. Returns { url, session_id, ordinal? }.",
+        args = { id = "string" },
+        run = function(self, a)
+          local bm = find_or_error(self, a.id)
+          local r, err = open_agentsview(self, bm)
+          if not r then error(err, 0) end
+          return r
         end,
       },
       show = {

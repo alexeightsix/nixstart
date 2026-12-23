@@ -33,6 +33,10 @@ start_server() {
   # Widgets that keep files in the home folder use these instead, so tests never touch the real ones.
   export AGENTWIDGETS_BOOKMARKS="$SERVER_DIR/bookmarks.jsonl"
   export AGENTWIDGETS_SELECTIONS="$SERVER_DIR/selections.json"
+  # Port 9 (discard) has nothing listening: tests never reach a real agentsview
+  # or open a browser.
+  export AGENTWIDGETS_AGENTSVIEW_URL="http://127.0.0.1:9"
+  unset AGENTWIDGETS_AGENTSVIEW_TOKEN
   "$REX" server run --listen "unix://$SOCK" --state-dir "$SERVER_DIR/state" \
     --config "$ROOT/init.lua" --restore=false >"$SERVER_DIR/server.log" 2>&1 &
   SERVER_PID=$!

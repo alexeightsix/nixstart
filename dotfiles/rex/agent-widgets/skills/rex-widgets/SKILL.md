@@ -87,9 +87,9 @@ tab if it was closed. With a pane open (`rex block new
 com.agentwidgets.bookmarks.bookmarks '{}' -b "$REX_BLOCK" --focus=false`), the
 methods are `add` (`block_id`, `text?`, `note?`, `tags?`), `list` (`query?`:
 words, `tag:x`, `agent:x`, `repo:x`), `get`, `jump`, `edit`, `remove`,
-`set_filter` and `show`. Name a bookmark by id, or by `#N`, the Nth of the
+`set_filter`, `show` and `open_agentsview` (opens a Claude Code bookmark in agentsview, the local web UI for reading and searching sessions). Name a bookmark by id, or by `#N`, the Nth of the
 last `list` result; a bare number is an id prefix. The events are `changed {count}` and
-`jumped {id,mode}`. `jump` changes what the user sees: only on request. The full
+`jumped {id,mode}`. `jump` and `open_agentsview` change what the user sees: only on request. The full
 guide is `widgets/bookmarks/AGENTS.md`.
 
 ### Project planner
