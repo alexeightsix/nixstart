@@ -100,7 +100,8 @@ scripts/test.sh, screenshots.sh, install.sh
   fails in real use while every test passes. Use the shared finder:
   `local F = require(here:gsub("widgets%.NAME$", "") .. "scripts.lib.find_program")`,
   then `F.exec(argv, opts)` / `F.start(argv, opts)` instead of `rex.exec` /
-  `rex.exec.start`, `F.resolve(argv) or argv` for a terminal's `command`, and
+  `rex.exec.start`, `F.login_command(argv)` for a terminal's `command` (it
+  runs through the user's login shell, so their PATH order wins), and
   `opts.env = F.child_env()` for a shell script so its own commands are found.
   Say a missing program (`F.message(name)`) in the pane and in `get`. Run
   `AGENTWIDGETS_BARE_PATH=1 scripts/test.sh NAME` too, which gives the test

@@ -16,7 +16,13 @@
 --   F.message(name)                -> "NAME isn't on the Rex server's PATH or in …"
 --   F.child_path()                 -> a PATH for children: the server's PATH, then
 --                                     the fallback dirs (for shell scripts)
---   F.child_env(extra?)            -> { PATH = F.child_path(), ...extra }, for opts.env
+--   F.child_env(extra?)            -> { ...extra, PATH = F.child_path() } for opts.env; an
+--                                     extra.PATH goes in front of the computed PATH
+--   F.login_command(argv)          -> a terminal `command` that runs argv through the
+--                                     user's login shell ($SHELL -lc '…'), so the user's
+--                                     PATH order wins; without an absolute $SHELL, the
+--                                     finder's sh with PATH = F.child_path()
+--   F.shell_line(argv)             -> argv as one shell line, each word single-quoted
 --   F.forget(name?)                -- drop a cached path (every path when nil)
 --
 -- Rules: the absolute entries of PATH first (relative ones are skipped), then
@@ -24,8 +30,9 @@
 -- server user may execute (`test -f F -a -x F`, run through rex.exec with an
 -- absolute `test`); a readable file without the x bit is skipped. Found paths
 -- are cached; a miss isn't, so installing a program later needs no restart.
--- When a resolved program fails to start, its cache entry is dropped and it is
--- looked up once more.
+-- When a cached path fails to start, its cache entry is dropped and it is
+-- looked up again; it is run a second time only when that finds a different
+-- path.
 --
 -- F.find, F.exec and F.start call rex.exec, which can't wait inside pcall: call
 -- them outside any pcall. F.find_program and F.fallback_dirs are pure.
@@ -139,17 +146,20 @@ function Finder:resolve(argv)
   return out
 end
 
--- Run fn(resolved_argv, opts) (rex.exec or rex.exec.start). When it can't
--- start the program, forget the cached path and try once more.
+-- Run fn(resolved_argv, opts) (rex.exec or rex.exec.start). When a path that
+-- came from the cache can't start, forget it and look again; run once more
+-- only when that finds a different path (a profile switch moved it).
 function Finder:run(fn, argv, opts)
+  local name = argv[1]
+  local cached = type(name) == "string" and self.cache[name] ~= nil
   local a, err = self:resolve(argv)
   if not a then return nil, err end
   local r, rerr = fn(a, opts)
-  if r == nil and not argv[1]:find("/", 1, true) then
-    self:forget(argv[1])
+  if r == nil and cached then
+    self:forget(name)
     local b = self:resolve(argv)
-    if not b then return nil, F.message(argv[1]) end
-    r, rerr = fn(b, opts)
+    if not b then return nil, F.message(name) end
+    if b[1] ~= a[1] then r, rerr = fn(b, opts) end
   end
   return r, rerr
 end
@@ -177,11 +187,45 @@ function Finder:child_path()
   return table.concat(out, ":")
 end
 
+-- extra.PATH, when given, goes in front of the computed PATH.
 function Finder:child_env(extra)
   local env = {}
   for k, v in pairs(extra or {}) do env[k] = v end
-  env.PATH = self:child_path()
+  local path = self:child_path()
+  if type(env.PATH) == "string" and env.PATH ~= "" and path ~= "" then
+    env.PATH = env.PATH .. ":" .. path
+  elseif type(env.PATH) ~= "string" or env.PATH == "" then
+    env.PATH = path
+  end
   return env
+end
+
+-- One word for a POSIX shell: always single-quoted, a ' inside as '\''.
+function F.quote_word(s)
+  return "'" .. (tostring(s):gsub("'", "'\\''")) .. "'"
+end
+
+-- argv as one shell line that runs exactly that argv.
+function F.shell_line(argv)
+  local out = {}
+  for i, s in ipairs(argv) do out[i] = F.quote_word(s) end
+  return table.concat(out, " ")
+end
+
+-- A terminal `command` that runs argv through the user's login shell:
+-- { $SHELL, "-lc", "'argv1' 'argv2' …" }, so the user's own PATH order wins
+-- (~/.local/bin/claude over a stale /usr/local/bin/claude) and a
+-- `#!/usr/bin/env node` program finds node. When $SHELL is unset or not
+-- absolute: the finder's sh, with PATH = child_path() set in the line.
+-- opts (tests only): shell (false: as if unset), sh.
+function Finder:login_command(argv, opts)
+  opts = opts or {}
+  local shell = opts.shell
+  if shell == nil then shell = os.getenv("SHELL") end
+  local line = F.shell_line(argv)
+  if type(shell) == "string" and shell:sub(1, 1) == "/" then return { shell, "-lc", line } end
+  local sh = opts.sh or self:find("sh") or "sh"
+  return { sh, "-c", "PATH=" .. F.quote_word(self:child_path()) .. "; export PATH; " .. line }
 end
 
 -- The plugin-wide finder, made on first use.
@@ -191,7 +235,7 @@ function F.default()
   return default
 end
 
-for _, m in ipairs({ "find", "forget", "resolve", "exec", "start", "missing", "child_path", "child_env" }) do
+for _, m in ipairs({ "find", "forget", "resolve", "exec", "start", "missing", "child_path", "child_env", "login_command" }) do
   F[m] = function(...) local d = F.default(); return d[m](d, ...) end
 end
 

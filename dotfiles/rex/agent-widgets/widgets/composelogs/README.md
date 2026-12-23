@@ -62,6 +62,16 @@ settings to add. Then it waits until you say what to follow: a `file`, a
 
 ![No compose file: the pane shows what it looked for and an example entry](screenshots/needs-settings.png)
 
+### When docker is missing
+
+The pane runs `docker` by absolute path: on the Rex server's PATH, then in
+the usual bin folders (`/run/current-system/sw/bin`, `~/.nix-profile/bin`,
+`/usr/local/bin`, `/usr/bin`, `~/.local/bin`), since a Rex server run as a
+systemd service has almost nothing on its PATH. Without it, the header says
+"docker unavailable", the row under it says docker can't be found, and `get`
+gives the message as `docker_error` (and docker's path, when found, as
+`docker`).
+
 ## widgets.json
 
 `widgets.json` is the per-folder list of widgets to open, documented in

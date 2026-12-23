@@ -346,10 +346,9 @@ local function open_tab(self, label, argv, cwd)
   local w, err = rex.session.new_window{
     session_id = env.session_id, window_label = label, focus = true,
     layout = rex.layout.block{ flavor = "com.superlogical.terminal.shell", label = label,
-      -- The program by absolute path when it can be found: the terminal runs
-      -- it through $SHELL -c with the Rex service's environment, whose PATH
-      -- can be bare.
-      options = { command = F.resolve(argv) or argv, cwd = cwd } },
+      -- Through the user's login shell ($SHELL -lc), as agent tabs are, not
+      -- the Rex service's PATH, which can be bare.
+      options = { command = F.login_command(argv), cwd = cwd } },
   }
   if type(w) ~= "table" then return nil, "couldn't open a tab: " .. tostring(err) end
   return w

@@ -86,9 +86,11 @@ by field with `tag:NAME` (or `#NAME`), `agent:claude`, `agent:codex`,
    in the bookmark's session (or in a new session with its name, if that is
    gone too). It runs the agent's resume command in the original folder:
    `claude --resume ID`, `codex resume ID` or `gemini --resume ID`, with the
-   same flags Rex recorded. Beside it, a bookmarks pane shows the bookmarked
-   message and the messages around it. If no transcript was ever found for
-   the session, it resumes the agent without that pane.
+   same flags Rex recorded. The command runs through your login shell
+   (`$SHELL -lc`), so your own PATH picks the agent, as when you type it.
+   Beside it, a bookmarks pane shows the bookmarked message and the messages
+   around it. If no transcript was ever found for the session, it resumes the
+   agent without that pane.
 3. **Neither.** The pane shows the saved text and says the session is gone.
 
 ![A Claude Code bookmark in its transcript](screenshots/transcript.png)
@@ -124,6 +126,20 @@ Settings, in the Rex server's environment:
 | `AGENTWIDGETS_AGENTSVIEW_TOKEN` | none | A bearer token, if your agentsview requires one. curl reads it from its environment, so it never shows in a process list (needs curl 8.3 or newer). |
 
 Opening uses `curl` and `xdg-open`.
+
+## When a program is missing
+
+The widget runs `sh` (to look up transcripts), `git` (to record a bookmark's
+repo), `curl` (agentsview) and `setsid` and `xdg-open` (opening agentsview in
+a browser). It finds each one by absolute path: on the Rex server's PATH,
+then in the usual bin folders (`/run/current-system/sw/bin`,
+`~/.nix-profile/bin`, `/usr/local/bin`, `/usr/bin`, `~/.local/bin`), since a
+Rex server run as a systemd service has almost nothing on its PATH. A missing
+one is said in the pane's bottom row, with what stops working: without `sh`,
+transcript lookup is off, but the context of a bookmark whose transcript is
+already known still shows (it reads the file). `list` returns every missing
+one in `problems`, and where each of `curl`, `setsid` and `xdg-open` was
+found in `programs`.
 
 ## Where bookmarks are kept
 

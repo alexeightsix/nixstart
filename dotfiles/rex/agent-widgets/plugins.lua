@@ -14,11 +14,11 @@ local prefix = (... or ""):match("^(.*)plugins$") or ""
 local widgets = {
   { name = "com.agentwidgets.checklist", module = "widgets.checklist.checklist", version = "1.0.0" },
   { name = "com.agentwidgets.planner", module = "widgets.planner.planner", version = "1.0.1" },
-  { name = "com.agentwidgets.orchestrator", module = "widgets.orchestrator.orchestrator", version = "1.1.0" },
+  { name = "com.agentwidgets.orchestrator", module = "widgets.orchestrator.orchestrator", version = "1.1.1" },
   { name = "com.agentwidgets.composelogs", module = "widgets.composelogs.composelogs", version = "1.1.0" },
-  { name = "com.agentwidgets.bookmarks", module = "widgets.bookmarks.bookmarks", version = "1.2.0" },
+  { name = "com.agentwidgets.bookmarks", module = "widgets.bookmarks.bookmarks", version = "1.2.1" },
   { name = "com.agentwidgets.wtf", module = "widgets.wtf.wtf", version = "1.1.0" },
-  { name = "com.agentwidgets.blockwire", module = "widgets.blockwire.blockwire", version = "1.0.1" },
+  { name = "com.agentwidgets.blockwire", module = "widgets.blockwire.blockwire", version = "1.0.2" },
 }
 
 if not (rex and rex.plugin) then

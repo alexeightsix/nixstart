@@ -174,7 +174,8 @@ it again. The ticket list refreshes every `refresh_minutes`.
 WTF needs `claude`, `jq`, `sh` and `setsid` (util-linux) to gather anything, and
 `gh` for the GitHub tab. It checks for them when it opens: a missing one is
 named in the list pane and on the Overview tab, with how to install it, and
-`get` reports it under `problems`. It looks for them by absolute path, on the
+`get` reports it under `problems` (and where each one was found under
+`programs`). It looks for them by absolute path, on the
 Rex server's PATH and then in the usual bin folders (`/run/current-system/sw/bin`,
 `~/.nix-profile/bin`, `/usr/bin`, `~/.local/bin` and so on), because a Rex
 server run as a systemd service has almost nothing on its PATH; the gatherer

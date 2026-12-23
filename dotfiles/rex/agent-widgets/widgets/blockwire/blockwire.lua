@@ -473,12 +473,12 @@ end
 local function canvas_enter(self)
   local h = self.cache.hub
   if self.cache.confirm then
-    -- Run the confirmed start command in a new tab: the argv as is (quoted for
-    -- $SHELL -c), with the program by absolute path when it can be found, since
-    -- the Rex service's PATH can be bare.
+    -- Run the confirmed start command in a new tab, through the user's login
+    -- shell ($SHELL -lc, each argv word single-quoted), not the Rex service's
+    -- PATH, which can be bare: the user's PATH finds blockwire and node.
     local c = self.cache.confirm
     self.cache.confirm = nil
-    local layout = rex.layout.block{ flavor = SHELL, options = { command = F.resolve(c.argv) or c.argv, cwd = c.cwd }, label = "bw:server" }
+    local layout = rex.layout.block{ flavor = SHELL, options = { command = F.login_command(c.argv), cwd = c.cwd }, label = "bw:server" }
     local w, err = rex.session.new_window{ focus = false, layout = layout }
     if w then
       self.cache.started = M.quote_argv(c.argv)

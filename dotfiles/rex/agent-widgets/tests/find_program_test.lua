@@ -160,5 +160,84 @@ t.test("a terminal running $SHELL -lc gets a PATH with sh and git", function()
   t.contains(content, "LOGIN-PATH-OK")
 end)
 
+t.test("a run is repeated only when a cached path fails and re-resolving finds a different one", function()
+  local have = { ["/a/tool"] = true }
+  local f = F.new{ path = "/a:/b", extra = {}, executable = function(p) return have[p] == true end }
+  local tried = {}
+  local function failing(argv) tried[#tried + 1] = argv[1]; return nil, argv[1] .. ": exec format error" end
+  -- Not from the cache: a failure is final, with fn's own error.
+  local r, err = f:run(failing, { "tool" })
+  t.eq({ r, tried }, { nil, { "/a/tool" } })
+  t.contains(err, "exec format error")
+  -- From the cache, and the same path again: not run twice.
+  tried = {}
+  r, err = f:run(failing, { "tool" })
+  t.eq(tried, { "/a/tool" })
+  t.contains(err, "exec format error")
+  -- An absolute name is never cached, so never retried.
+  tried = {}
+  f:run(failing, { "/a/tool" })
+  t.eq(tried, { "/a/tool" })
+end)
+
+t.test("child_env puts a given PATH in front of the computed one", function()
+  local f = F.new{ path = "/a", extra = { "/z" } }
+  t.eq(f:child_env({ PATH = "/mine/bin", K = "v" }), { K = "v", PATH = "/mine/bin:/a:/z" })
+  t.eq(f:child_env({ PATH = "" }), { PATH = "/a:/z" })
+  t.eq(f:child_env(), { PATH = "/a:/z" })
+end)
+
+-- Words with spaces, both quotes, ;, $, a backtick and a newline.
+local NASTY = { "a b", "it's", 'say "hi"', "x; echo INJECTED", "$HOME", "`id`", "two\nlines", "" }
+
+t.test("shell_line single-quotes every word", function()
+  t.eq(F.quote_word("plain"), "'plain'")
+  t.eq(F.quote_word("it's"), [['it'\''s']])
+  t.eq(F.shell_line({ "claude", "--resume", "x; y" }), [['claude' '--resume' 'x; y']])
+end)
+
+t.test("login_command: $SHELL -lc when SHELL is absolute, else the finder's sh with the child PATH", function()
+  local f = F.new{ path = "/a", extra = { "/z" }, executable = function(p) return p == "/z/sh" end }
+  t.eq(f:login_command({ "claude", "a b" }, { shell = "/bin/zsh" }), { "/bin/zsh", "-lc", "'claude' 'a b'" })
+  local want = { "/z/sh", "-c", "PATH='/a:/z'; export PATH; 'claude' 'a b'" }
+  t.eq(f:login_command({ "claude", "a b" }, { shell = false }), want)
+  t.eq(f:login_command({ "claude", "a b" }, { shell = "zsh" }), want, "a relative SHELL isn't used")
+end)
+
+t.test("login_command runs exactly the argv: spaces, quotes and ; stay inside their words", function()
+  local sh = F.find("sh")
+  local argv = { "printf", "[%s]\\n" }
+  for _, w in ipairs(NASTY) do argv[#argv + 1] = w end
+  local want = ""
+  for _, w in ipairs(NASTY) do want = want .. "[" .. w .. "]\n" end
+  -- Through sh -c (the fallback) and through a login shell.
+  local r = rex.exec(F.login_command(argv, { shell = false }))
+  t.eq(r.stdout, want)
+  local shell = os.getenv("SHELL")
+  if shell and shell:sub(1, 1) == "/" then
+    r = rex.exec(F.login_command(argv))
+    t.eq(r.stdout, want)
+  end
+  r = rex.exec({ sh, "-c", F.shell_line(argv) })
+  t.eq(r.stdout, want)
+  t.not_contains(r.stdout, "\nINJECTED")
+end)
+
+t.test("a terminal given login_command runs the program found on the login shell's PATH", function()
+  local w = assert(rex.session.new_window{ focus = false, layout = rex.layout.block{
+    flavor = "com.superlogical.terminal.shell",
+    options = { command = F.login_command({ "sh", "-c", 'echo "LOGIN-RUN [$1]"; exec sleep 60', "sh", "x; y 'z'" }) } } })
+  local b = assert(rex.block(w.block_ids[1]))
+  b:resize{ columns = 60, rows = 6 }
+  local deadline, content = os.time() + 10, ""
+  repeat
+    content = b:format{}.content
+    if content:find("LOGIN-RUN", 1, true) then break end
+    rex.sleep(0.1)
+  until os.time() > deadline
+  rex.session.close_window{ window_id = w.window_id }
+  t.contains(content, "LOGIN-RUN [x; y 'z']")
+end)
+
 rex.exec{ "rm", "-rf", dir }
 return t.finish()

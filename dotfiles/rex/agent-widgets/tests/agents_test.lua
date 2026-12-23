@@ -331,6 +331,33 @@ local function fake_live(sid, name, status)
   write(claude_dir .. "/sessions/1.json", rex.json.encode({ sessionId = sid, name = name, status = status or "idle", cwd = repo }))
 end
 
+t.test("CLIs are looked up through the login shell; only one it can't find is a problem", function()
+  -- A stand-in login shell that puts a folder with a fake CLI on PATH, the
+  -- way a user's ~/.zprofile might: the Rex server's PATH never has it.
+  local bin = tmp .. "/login-bin"
+  sh("mkdir -p " .. bin .. " && printf '#!/bin/sh\\n' > " .. bin .. "/aw-login-only && chmod 755 " .. bin .. "/aw-login-only")
+  local real_sh = sh("command -v sh")
+  write(tmp .. "/fake-login-sh", "#!" .. real_sh .. "\n[ \"$1\" = -lc ] || exit 64\nPATH=" .. bin .. ":$PATH; export PATH\neval \"$2\"\n")
+  sh("chmod 755 " .. tmp .. "/fake-login-sh")
+  local fake = tmp .. "/fake-login-sh"
+  t.eq(RT.login_find(env, "aw-login-only", fake), bin .. "/aw-login-only")
+  t.eq(RT.login_find(env, "aw-no-such-cli", fake), nil)
+  t.eq({ RT.login_find(env, "aw-login-only", false) }, { nil, "no shell" })
+  t.eq({ RT.login_find(env, "aw-login-only", "zsh") }, { nil, "no shell" }, "a relative SHELL")
+  -- check_clis with the real $SHELL: sh is found, a made-up CLI is a problem.
+  local shell = os.getenv("SHELL")
+  if shell and shell:sub(1, 1) == "/" then
+    local q = { problems = {}, decl = { agents = { { role = "a", cli = "sh" }, { role = "b", cli = "aw-no-such-cli" } } } }
+    RT.check_clis(q, env)
+    t.eq(q.clis.sh, RT.login_find(env, "sh", shell))
+    t.eq(q.clis.sh:sub(1, 1), "/")
+    t.eq(q.clis["aw-no-such-cli"], false)
+    t.eq(#q.problems, 1)
+    t.contains(q.problems[1], "aw-no-such-cli isn't found by your login shell")
+    t.contains(q.problems[1], "tabs for b can't start it")
+  end
+end)
+
 local p = RT.project(repo .. "/widgets.json", env)
 
 t.test("first use makes .agents/ with a repo id and keeps it out of git", function()

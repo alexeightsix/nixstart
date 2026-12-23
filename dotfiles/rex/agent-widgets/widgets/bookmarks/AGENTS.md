@@ -14,7 +14,8 @@ list when the user asks "where did we…" or wants to get back to a bookmark.
 
 - **Flavor:** `com.agentwidgets.bookmarks.bookmarks`
 - **Needs:** Rex 1.1.0-preview.2 or newer, with this repo's plugins loaded.
-  It runs `sh` (transcript lookups), `git` (a bookmark's repo), `curl`
+  It runs `sh` (transcript lookups; without it the context of a known
+  transcript still shows), `git` (a bookmark's repo), `curl`
   (agentsview) and `setsid` and `xdg-open` (opening agentsview in a browser),
   each found by absolute path (`scripts/lib/find_program.lua`): on the Rex
   server's PATH or in the usual bin folders, since a Rex systemd service's
@@ -100,7 +101,8 @@ rex block call -b "$bm" jump '{"id":"2bd8f7af2"}'
   `scrolled` says whether the view moved to the line. It can't, and `reason`
   says why, when the program draws on the alternate screen (Claude Code does).
 - `resumed`: the pane was closed. A new tab runs the resume `command` in the
-  bookmark's folder (its pane is `block_id`), beside a bookmarks pane showing the message
+  bookmark's folder through the user's login shell (`$SHELL -lc`, so their
+  PATH picks the agent; its pane is `block_id`), beside a bookmarks pane showing the message
   (`context_block_id`). When no transcript was ever found for the session, it
   resumes without that pane, and `context_block_id` is absent.
 - `gone`: neither (or the transcript that was found is gone). `reason` says what is missing. The pane shows the saved text.

@@ -47,12 +47,15 @@ Always pass `-b "$orch"`.
 `exited` (the tab is open, the agent isn't), `stopped` (no tab) or `none`
 (never started).
 
-`clis` maps each agent CLI the roles use (`claude`, `codex`, `gemini`) to the
-absolute path it was found at, on the Rex server's PATH or in the usual bin
-folders (`scripts/lib/find_program.lua`); `false` when it can't be found, and
-`problems` then says so. A Rex systemd service's PATH has none of them, so the
-plugin never runs one by bare name itself: tabs run the agent through your
-login shell (`$SHELL -lc`), which sets up your own PATH.
+`clis` maps each agent CLI the roles use (`claude`, `codex`, `gemini`) to
+where the user's login shell finds it (`$SHELL -lc 'command -v NAME'`),
+since tabs run the agent through that login shell with the user's own PATH;
+`false` when the login shell can't find it, and `problems` then says so (with
+the path the finder knows, if any). A CLI the Rex server's PATH lacks is not
+a problem: a Rex systemd service's PATH has none of them. Without an
+absolute `$SHELL`, the finder (`scripts/lib/find_program.lua`: the server's
+PATH, then the usual bin folders) decides. The other tabs the pane opens
+(`o`, the reports in `less +F`) also run through the login shell.
 
 There is deliberately no method to approve prompts. If `start` says they
 aren't approved, tell the person to press <kbd>A</kbd> in the pane.

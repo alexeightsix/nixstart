@@ -116,19 +116,60 @@ local function exclude_state(env, dir)
   end
 end
 
--- Where each agent CLI the project declares (claude, codex, gemini) was
--- found, in p.clis (false: not found). A missing one is a problem: say so
--- rather than open tabs that fail. Tabs still run the CLI by name through
--- the user's login shell (its PATH is the user's, unlike the Rex service's).
-function RT.check_clis(p)
+-- What the user's login shell finds for `name`, the way an agent tab runs it:
+-- the last line `$SHELL -lc 'command -v NAME'` prints (a path), or nil when
+-- it finds nothing. nil, "no shell" when $SHELL is unset or not absolute.
+-- Hits are kept; a miss is asked again after LOGIN_MISS_TTL seconds (the
+-- orchestrator refreshes every 2 seconds, and a login shell is slow).
+local LOGIN_MISS_TTL = 30
+local login_seen = {}
+function RT.login_find(env, name, shell)
+  if shell == nil then shell = os.getenv("SHELL") end
+  if type(shell) ~= "string" or shell:sub(1, 1) ~= "/" then return nil, "no shell" end
+  local key = shell .. "\0" .. name
+  local seen = login_seen[key]
+  if seen and (seen.hit or os.time() - seen.at < LOGIN_MISS_TTL) then return seen.hit end
+  local r = env.rex.exec({ shell, "-lc", "command -v " .. F.quote_word(name) }, { timeout = 20 })
+  local hit
+  if type(r) == "table" and r.code == 0 then
+    for line in (r.stdout or ""):gmatch("[^\n]+") do
+      line = line:gsub("^%s+", ""):gsub("%s+$", "")
+      if line ~= "" then hit = line end
+    end
+  end
+  login_seen[key] = { hit = hit, at = os.time() }
+  return hit
+end
+
+-- Where each agent CLI the project declares (claude, codex, gemini) is found,
+-- in p.clis (false: not found). Tabs run the CLI by name through the user's
+-- login shell, so that is where it is looked up: one the Rex service's PATH
+-- lacks is fine when the login shell finds it. A CLI the login shell can't
+-- find is a problem: say so rather than open tabs that fail.
+-- Without an absolute $SHELL, the finder (server PATH, then the usual dirs)
+-- decides.
+function RT.check_clis(p, env)
   p.clis = {}
+  local shell = os.getenv("SHELL")
   for _, a in ipairs(p.decl.agents) do
     local cli = a.cli or "claude"
     if p.clis[cli] == nil then
-      p.clis[cli] = F.find(cli) or false
-      if not p.clis[cli] then
-        p.problems[#p.problems + 1] = F.message(cli) .. ": tabs for " .. a.role
-          .. " run it through your login shell, which may not find it either"
+      local hit, why = RT.login_find(env, cli, shell)
+      if why == "no shell" then
+        p.clis[cli] = F.find(cli) or false
+        if not p.clis[cli] then
+          p.problems[#p.problems + 1] = F.message(cli) .. ", and $SHELL isn't set to a login shell: tabs for "
+            .. a.role .. " can't start it"
+        end
+      else
+        p.clis[cli] = hit or false
+        if not hit then
+          -- Tabs would fail even when the finder knows a path: say where it is.
+          local elsewhere = F.find(cli)
+          p.problems[#p.problems + 1] = cli .. " isn't found by your login shell (" .. shell .. " -lc 'command -v "
+            .. cli .. "')" .. (elsewhere and (", though it is at " .. elsewhere) or "")
+            .. ": tabs for " .. a.role .. " can't start it"
+        end
       end
     end
   end
@@ -153,7 +194,7 @@ function RT.project(json_path, env)
   for _, m in ipairs(p.decl.problems) do p.problems[#p.problems + 1] = m end
   p.records = {}
   if #p.decl.agents == 0 then return p end
-  RT.check_clis(p)
+  RT.check_clis(p, env)
   -- .agents/ is local state. If git tracks any of it, a clone could ship
   -- forged records or reports, so nothing starts until it's untracked.
   local tracked = (exec(env, { "git", "-C", dir, "ls-files", "--", A.STATE_DIR }).stdout or ""):gsub("%s+$", "")

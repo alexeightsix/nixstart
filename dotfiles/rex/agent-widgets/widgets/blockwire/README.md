@@ -67,8 +67,18 @@ nothing. In the workspace pane:
 | <kbd>enter</kbd> / <kbd>esc</kbd> | Run it in a new `bw:server` tab / cancel |
 | <kbd>r</kbd> | Check again now |
 
+The `bw:server` tab runs the command through your login shell
+(`$SHELL -lc`, each argument quoted), so your own PATH finds `blockwire` and
+the `node` it needs, as when you type the command yourself.
+
 ![Editor down](screenshots/editor-down.png)
 ![Start the editor?](screenshots/start-confirm.png)
+
+The widget reads the editor with `curl`, which it finds by absolute path: on
+the Rex server's PATH, then in the usual bin folders, since a Rex server run
+as a systemd service has almost nothing on its PATH. Without curl, the pane
+says so in red instead of "editor down", and `get` gives the message as
+`reason` (and curl's path, when found, as `curl`).
 
 ## How it stays live
 

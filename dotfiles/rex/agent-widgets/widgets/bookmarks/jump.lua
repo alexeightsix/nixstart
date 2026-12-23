@@ -111,10 +111,11 @@ function J.jump(bm, o)
       if not s then return { mode = "error", reason = "could not create a session: " .. tostring(err) } end
       session_id = s.session_id
     end
-    -- The terminal runs the command through $SHELL -c with the Rex service's
-    -- environment, whose PATH can be bare: name the program by absolute path
-    -- when it can be found (else leave it to the shell).
-    local run = F.resolve(cmd) or cmd
+    -- Through the user's login shell ($SHELL -lc), not the Rex service's PATH,
+    -- which can be bare: the user's own PATH order picks the agent (a
+    -- ~/.local/bin/claude over a stale /usr/local/bin/claude) and lets a
+    -- `#!/usr/bin/env node` program find node.
+    local run = F.login_command(cmd)
     local terminal = { block = { flavor = "com.superlogical.terminal.shell", label = bm.block_label or bm.agent,
       options = { command = run, cwd = bm.cwd } } }
     local layout = terminal

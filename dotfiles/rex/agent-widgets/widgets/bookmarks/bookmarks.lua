@@ -313,7 +313,7 @@ local function check_programs(self)
   if self.cache.av_up and not A.find("xdg-open") then
     p[#p + 1] = F.message("xdg-open") .. ": o can't open agentsview in a browser"
   end
-  if not F.find("sh") then p[#p + 1] = F.message("sh") .. ": transcript context and lookups are off" end
+  if not F.find("sh") then p[#p + 1] = F.message("sh") .. ": transcript lookup is off (context still reads transcript files)" end
   if not F.find("git") then p[#p + 1] = F.message("git") .. ": new bookmarks don't record their repo" end
   if table.concat(p, "\n") ~= table.concat(self.cache.problems or {}, "\n") then
     self.cache.problems = p

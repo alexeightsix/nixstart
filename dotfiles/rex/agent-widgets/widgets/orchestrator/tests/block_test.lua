@@ -100,16 +100,19 @@ end)
 
 -- AGENTWIDGETS_BARE_PATH=1 gives the server the bare PATH of a Rex systemd
 -- service, without claude, git or sh: the plugin must find them anyway.
-t.test("claude is found by absolute path, and no program is reported missing", function()
+-- clis.claude is what the user's login shell finds (tabs run it there), so
+-- the expectation uses the same lookup, not this test shell's PATH.
+t.test("claude is looked up through the login shell, and no program is reported missing", function()
   local g = call(b, "get")
-  if rex.exec({ "sh", "-c", "command -v claude" }).ok then
-    t.eq(type(g.clis.claude), "string", "claude found")
-    t.eq(g.clis.claude:sub(1, 1), "/", "by absolute path")
-    t.eq(g.clis.claude:match("[^/]+$"), "claude")
-    t.not_contains(table.concat(g.problems, "\n"), "isn't on the Rex server's PATH")
+  local RT = require("scripts.lib.agents_rt")
+  local want, why = RT.login_find({ rex = rex }, "claude")
+  if why == "no shell" then want = require("scripts.lib.find_program").find("claude") end
+  if want then
+    t.eq(g.clis.claude, want, "claude as the login shell finds it")
+    t.not_contains(table.concat(g.problems, "\n"), "claude isn't")
   else
     t.eq(g.clis.claude, false)
-    t.contains(table.concat(g.problems, "\n"), "claude isn't on the Rex server's PATH or in the usual places")
+    t.contains(table.concat(g.problems, "\n"), "claude isn't")
   end
   -- git ran (ls-files on .agents/), and the repo id was made.
   t.ok(g.repo_id and #g.repo_id == 36)

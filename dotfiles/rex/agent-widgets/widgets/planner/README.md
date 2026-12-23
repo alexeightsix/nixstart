@@ -244,8 +244,11 @@ session's working directory:
 | Codex | `codex resume ID` | the logged transcript, or `~/.codex/sessions/**/*ID*.jsonl` |
 | Gemini | `gemini --resume ID` | the logged transcript, or a chat file under `~/.gemini/tmp` naming the ID |
 
-The command runs through your login shell, and the tab stays open in a shell
-once the agent exits. If the session file is gone, or its folder is, the pane
+The command runs through your login shell (`$SHELL -lc`), so your own PATH
+picks the agent, not the Rex server's (which, under systemd, has almost
+nothing on it), and the tab stays open in a shell once the agent exits.
+Bookmarks' resume, the orchestrator's tabs and Blockwire's `bw:server` tab
+launch the same way. If the session file is gone, or its folder is, the pane
 says so instead of opening a tab.
 
 ![The sessions part focused, after trying to resume a session that is gone](screenshots/resume-gone.png)

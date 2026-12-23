@@ -358,10 +358,16 @@ bookmarks widget.
   `executable "sh" not found in PATH`. Without `shell = "none"`, the
   terminal runs the command through `$SHELL -c` (not a login shell), so it
   gets a full PATH only if that shell sets one up (on NixOS, zsh reads
-  `/etc/zshenv`, which does; bash `-c` reads nothing). Name the program by
-  absolute path (`F.resolve(argv) or argv`, below), or run it through
-  `{ os.getenv("SHELL"), "-lc", line }` as the orchestrator and planner do:
-  a login shell sets up the user's PATH.
+  `/etc/zshenv`, which does; bash `-c` reads nothing). For a program the
+  user runs in a terminal (an agent, a dev server), use
+  `command = F.login_command(argv)` (below): it runs
+  `{ $SHELL, "-lc", "'argv1' 'argv2' …" }`, so the user's own PATH order
+  picks the program (a `~/.local/bin/claude` over a stale
+  `/usr/local/bin/claude`) and a `#!/usr/bin/env node` script finds `node`.
+  Planner and orchestrator agent tabs, bookmarks' resume, the orchestrator's
+  other tabs and Blockwire's serve tab all do this. `F.resolve(argv) or argv`
+  (an absolute path, run with the service's PATH) is only for helpers such
+  as `sh` itself.
 - **`self:after(seconds, fn)` works** and changes to `self.state` in it redraw.
   `self:every` exists. Key handlers get only `self`: no client or session.
 
@@ -485,10 +491,13 @@ local F = require(root .. "scripts.lib.find_program")
 F.find("curl")                -- "/run/current-system/sw/bin/curl", or nil
 F.exec({ "curl", "-s", url }) -- rex.exec with argv[1] resolved; nil, F.message("curl") when missing
 F.start(argv, opts)           -- the same for rex.exec.start
-F.resolve(argv)               -- a copy with argv[1] absolute, or nil, message (for terminal commands)
+F.resolve(argv)               -- a copy with argv[1] absolute, or nil, message
+F.login_command(argv)         -- a terminal command: { $SHELL, "-lc", "'argv1' 'argv2' …" }
+F.shell_line(argv)            -- argv as one shell line, every word single-quoted
 F.missing({ "claude", "jq" }) -- the names that can't be found
 F.message("curl")             -- "curl isn't on the Rex server's PATH or in the usual places (…)"
 F.child_env({ K = "v" })      -- opts.env for a shell script: PATH = the server's PATH, then the fallback dirs
+F.child_env({ PATH = "/x" })  -- a given PATH goes in front: "/x:" .. the computed PATH
 F.forget("curl")              -- drop a cached path
 ```
 
@@ -499,19 +508,35 @@ F.forget("curl")              -- drop a cached path
   `/nix/var/nix/profiles/default/bin`, `/opt/homebrew/bin`, `/usr/local/bin`,
   `/usr/bin`, `/bin`, then `~/.local/bin` (where Claude Code's installer puts
   `claude`).
-- A file counts only if it is a regular file the server user may execute:
-  `test -f F -a -x F`, run through `rex.exec` with `test` by absolute path
-  (found by readability, since it is what checks the x bit). A readable file
-  without the x bit, or a folder, is skipped.
+- A file counts only if the server user may read it and it is a regular file
+  the user may execute: `test -f F -a -x F`, run through `rex.exec` with
+  `test` by absolute path. A `test` candidate counts only when running it
+  works, so a folder or a non-executable file named `test` early on PATH is
+  passed over. A readable file without the x bit, or a folder, is skipped,
+  and so is an executable the user can't read (mode `0711`). When no working
+  `test` is found (or outside a plugin, without `rex.exec`), `F.executable`
+  falls back to readability alone.
 - Hits are cached, misses aren't (installing a program later needs no plugin
-  restart). When a resolved program fails to start, its entry is dropped and
-  it is looked up once more.
+  restart). When a cached path fails to start, its entry is dropped and the
+  program is looked up again; it runs a second time only when that finds a
+  different path (it moved, as after a profile switch).
+- **Terminals run programs through the user's login shell**:
+  `options = { command = F.login_command(argv), cwd = … }`. With an absolute
+  `$SHELL` that is `{ $SHELL, "-lc", line }`, where `line` is
+  `F.shell_line(argv)`: every word single-quoted, so spaces, quotes and `;`
+  stay inside their word. The user's own PATH order then wins, which the
+  finder can't know. When `$SHELL` is unset or not absolute, it is the
+  finder's absolute `sh` with `PATH=F.child_path()` set in the line.
 - `F.find`, `F.exec` and `F.start` call `rex.exec`, so not inside `pcall`.
 - A shell script a plugin runs (WTF's `wtf-gather`, bookmarks' transcript
   search) gets `opts = { env = F.child_env() }`: its own commands then find
   the same programs, in the same order. `F.child_env` appends the fallback
   dirs after the server's PATH rather than prepending them, so the server's
-  PATH still wins, exactly as `F.find` decides.
+  PATH still wins, exactly as `F.find` decides. A `PATH` in its argument is
+  put in front of that, not in place of it.
+- An agent CLI (the orchestrator's `clis`) is checked the way its tab runs
+  it: `$SHELL -lc 'command -v NAME'`. One the server's PATH lacks is fine when
+  the login shell finds it; only one the login shell can't find is a problem.
 - Say when a program is missing: in the pane and in `get` (as `problems`, or
   the widget's error field), with `F.message(name)`, rather than failing
   quietly.

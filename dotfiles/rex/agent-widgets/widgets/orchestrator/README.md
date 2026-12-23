@@ -165,6 +165,16 @@ Codex can't be given a session ID up front, so a Codex role starts fresh each
 time; it would need `codex resume <id>` with an ID recorded after it starts,
 which isn't built yet. Only Claude is tested.
 
+**Tabs use your login shell.** Every tab the pane opens (agents, and the
+reports in `less +F`) runs through `$SHELL -lc`, so your own PATH decides
+which `claude` runs (a `~/.local/bin/claude` over an old
+`/usr/local/bin/claude`) and a `#!/usr/bin/env node` CLI finds `node`. The
+pane checks each CLI the roles use the same way, with
+`$SHELL -lc 'command -v claude'`. One the Rex server's PATH lacks is fine (a
+Rex systemd service has almost nothing on its PATH). One your login shell
+can't find shows in red in the header, and `get` lists it in `problems`,
+with `clis.<name> = false`; a found one is its path in `clis`.
+
 ## Where everything lives: `.agents/`
 
 Beside `widgets.json`, kept out of git through `.git/info/exclude` (no
