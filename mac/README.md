@@ -64,11 +64,7 @@ Windows runbook and music notes missed or got wrong. Do them on Windows first.
 - Also worth keeping: `Desktop\Song Ideas`, `Sound Recordings`, `Downloads\level-check` (test
   masters), the RipX rips (942 MB), Ozone and EZdrummer user presets.
 
-**Code and notes that live only in scratch folders** (the Claude app deletes old ones by itself):
-- **EQ Trainer** (it isn't lost, as the music notes say; its 140 tests pass, and it runs on
-  the Mac unchanged with Node): `AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\scratch-workspaces\5f39f95d-38ba-4800-b08c-ebe64f657b3a\cc466206-a77b-4159-89d6-ae57d68ad30b\scratch-2026-12-15-21d671\eq-trainer`
-- **DAW Sync** (it isn't deleted either): `…\scratch-2026-12-06-25ce0c` in the same folder
-- **5 Against All recovery** (the MySpace search, December 19): `…\scratch-2026-12-19-b70ccd\5-against-all-recovery`
+**Code and notes that live only in scratch folders** (the Claude app deletes old ones by itself). The EQ Trainer, DAW Sync and the 5 Against All recovery were found there and deleted on December 22, 2026, as not needed. Still there:
 - `fixvel.py` and `trimtakes.py`, which made the Moon velocity and takes sets, in
   `AppData\Local\Temp\claude\s\780451606835\scratchpad`
 - `Desktop\dev\audio-review-api-prompt.md`, a mix-review app spec (December 22)

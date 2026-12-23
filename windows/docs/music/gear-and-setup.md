@@ -78,7 +78,7 @@ What the studio PC has and how it's wired, as recorded in past chats. Install st
 ### EQ Trainer (Dec 15, 2026)
 
 - A browser ear-training game: match a hidden EQ across 8 bands (63 Hz–8 kHz, ±12 dB), with your own MP3/WAV files. JavaScript + Web Audio on Node: `npm start` in its folder, then http://localhost:8787. Keys: 1 target, 2 your EQ, H hint, Enter submit, N next, Space play/stop.
-- It was built in a Claude scratch folder. The Dec 17 note called it lost, but on Dec 22, 2026 it was still there, with all 140 tests passing: `AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\scratch-workspaces\5f39f95d-38ba-4800-b08c-ebe64f657b3a\cc466206-a77b-4159-89d6-ae57d68ad30b\scratch-2026-12-15-21d671\eq-trainer`. The Claude app deletes old scratch folders, so copy it somewhere durable. It runs on the Mac unchanged (Node).
+- Built in a Claude scratch folder. Still there on Dec 22, 2026, then **deleted** that day as not needed.
 
 ### a2 (Codex DAW project)
 
@@ -88,7 +88,7 @@ What the studio PC has and how it's wired, as recorded in past chats. Install st
 
 - For swapping tracks with a friend on Cubase: shared tracks go as WAV stems from bar 1 plus a manifest (tempo, time signature, sample rate). Rust server + Python agent `dawsync.py` (push, pull, log, resolve). Incoming tracks arrive read-only as `incoming/<owner>/[LOCKED] Name.wav`; only a track's owner can change it.
 - Flags plug-in conflicts (e.g. `--requires ToneX` → use printed audio or ask for a dry stem) and blocks sample-rate mismatches.
-- Never tested with real bounces or across two PCs. The source was still on disk on Dec 22, 2026, in `scratch-2026-12-06-25ce0c` beside the EQ Trainer folder above (with SQLite storage, a web UI, version history and chat): copy it before the Claude app cleans it up.
+- Never tested with real bounces or across two PCs. The source survived in a Claude scratch folder until it was **deleted** on Dec 22, 2026, as not needed.
 
 ## Desktop workflow for music
 
