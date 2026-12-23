@@ -12,6 +12,7 @@ with `rex block call`.
 | Widget | What it does | Docs |
 | --- | --- | --- |
 | [Checklist](widgets/checklist/) | A list with checkboxes and a progress bar. Agents post their plan and check off steps as they go. | [People](widgets/checklist/README.md) · [Agents](widgets/checklist/AGENTS.md) |
+| [Compose logs](widgets/composelogs/) | The logs of a Docker Compose project, coloured per service, with levels highlighted, JSON on one line, filters and service status. Agents read them with `tail`. | [People](widgets/composelogs/README.md) · [Agents](widgets/composelogs/AGENTS.md) |
 
 ## Requirements
 
