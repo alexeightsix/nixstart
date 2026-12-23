@@ -15,7 +15,6 @@ local function flag(v) return v == 1 or v == "1" or v == true end
 local env = {
   rex = rex, session_id = rex.session_id, home = os.getenv("HOME") or "",
   rex_bin = os.getenv("REX") or "rex",
-  fallback_cwd = os.getenv("AGENTWIDGETS_TRUSTED_CWD"),
 }
 local function arr(t) if #t == 0 then return rex.json.array and rex.json.array() or {} end return t end
 local action = args.action or "autostart"

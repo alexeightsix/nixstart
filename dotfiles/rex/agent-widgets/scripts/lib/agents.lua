@@ -185,13 +185,13 @@ function M.is_trusted(dir, trusted)
   return false
 end
 
--- Which folder agents run in. The repo root when Claude trusts it, so
--- transcripts are filed under the repo; else the fallback (a folder Claude
--- already trusts) with --add-dir for the repo. nil when neither works.
-function M.choose_cwd(repo, trusted, fallback)
-  if M.is_trusted(repo, trusted) then return repo, false end
-  if fallback and fallback ~= "" and M.is_trusted(fallback, trusted) then return fallback, true end
-  return nil, false
+-- Which folder agents run in: the repo root, and only once a person has
+-- trusted it in Claude Code. Nothing here answers or sidesteps Claude's
+-- "trust this folder" prompt (no --add-dir from a trusted folder, no
+-- settings that pre-grant the repo): the person accepts it once, themselves.
+function M.choose_cwd(repo, trusted)
+  if M.is_trusted(repo, trusted) then return repo end
+  return nil
 end
 
 ---------------------------------------------------------------------------

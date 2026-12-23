@@ -159,11 +159,23 @@ end
 local function draw_prompts(state, f)
   local lines = {}
   for _, r in ipairs(state.snap.roles or {}) do
-    lines[#lines + 1] = { S.title("── " .. r.role .. " · " .. (r.prompt_rel or "") .. " · " .. (r.cli or "claude")
+    lines[#lines + 1] = { S.title("── " .. r.role .. " · " .. (r.prompt_rel or "")) }
+    lines[#lines + 1] = { S.dim("   runs: " .. (r.cli or "claude")
       .. (r.permissionMode and (" --permission-mode " .. r.permissionMode) or "")
-      .. (r.model and (" --model " .. r.model) or "") .. " · max " .. r.max .. " · autostart " .. (r.autostart or 0)) }
+      .. (r.model and (" --model " .. r.model) or "") .. " · max " .. r.max .. " · autostart " .. (r.autostart or 0)
+      .. (r.reportsTo and (" · reports to " .. r.reportsTo) or "")) }
+    -- Wrapped, not cut: a person approves what they have read in full.
     for line in ((state.prompts or {})[r.role] or "(missing)"):gmatch("([^\n]*)\n?") do
-      lines[#lines + 1] = { line }
+      line = line:gsub("\t", "  ")
+      local w = math.max(10, f.width)
+      if #line <= w then lines[#lines + 1] = { line } end
+      while #line > w do
+        local cut = line:sub(1, w):match("^.*()%s") or (w + 1)
+        if cut < w / 2 then cut = w + 1 end
+        lines[#lines + 1] = { line:sub(1, cut - 1) }
+        line = line:sub(cut):gsub("^%s+", "")
+        if #line <= w then lines[#lines + 1] = { line } end
+      end
     end
   end
   local top = math.min(state.scroll or 0, math.max(0, #lines - f.height))

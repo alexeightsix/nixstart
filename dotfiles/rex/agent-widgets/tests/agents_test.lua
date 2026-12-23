@@ -70,13 +70,12 @@ t.test("names, tab labels and Claude's transcript folders", function()
   t.eq(A.transcript_path("/h/.claude", "codex", "/r", "abc"), nil)
 end)
 
-t.test("trust is inherited from a parent folder; cwd falls back to a trusted folder", function()
+t.test("trust is inherited from a parent folder; an untrusted repo gets no cwd", function()
   local trusted = { ["/home/vm/dev"] = true }
   t.ok(A.is_trusted("/home/vm/dev/x/y", trusted))
   t.ok(not A.is_trusted("/tmp/x", trusted))
-  t.eq({ A.choose_cwd("/home/vm/dev/repo", trusted, nil) }, { "/home/vm/dev/repo", false })
-  t.eq({ A.choose_cwd("/tmp/repo", trusted, "/home/vm/dev") }, { "/home/vm/dev", true })
-  t.eq({ A.choose_cwd("/tmp/repo", trusted, "/tmp") }, { nil, false })
+  t.eq(A.choose_cwd("/home/vm/dev/repo", trusted), "/home/vm/dev/repo")
+  t.eq(A.choose_cwd("/tmp/repo", trusted), nil)
 end)
 
 local function decl1(max, extra)
@@ -379,7 +378,7 @@ t.test("a moved repo keeps its id and resumes from the new folder", function()
   repo = moved
 end)
 
-t.test("an untrusted repo with no trusted fallback refuses to start", function()
+t.test("an untrusted repo refuses to start and says how to trust it", function()
   write(tmp .. "/claude.json", "{}")
   local p3 = RT.project(repo .. "/widgets.json", env)
   local _, err = RT.open(p3, env, { role = "orchestrator", fresh = true })

@@ -11,7 +11,7 @@
 --   RT.autostart(p, env)                                -- what the opener does
 --
 -- env = { rex = rex, session_id = Rex session to open tabs in,
---         home = "$HOME", rex_bin = "rex", fallback_cwd = trusted folder or nil }
+--         home = "$HOME" }   (tests also set claude_dir, claude_json, wrap_argv)
 
 local lib_prefix = (... or "scripts.lib.agents_rt"):gsub("agents_rt$", "")
 local A = require(lib_prefix .. "agents")
@@ -358,27 +358,14 @@ local function plan_one(p, env, live, status_rows, role, opts)
   })
 end
 
--- A folder Claude trusts, for repos it doesn't trust yet:
--- $AGENTWIDGETS_TRUSTED_CWD, else the first line of
--- ${XDG_CONFIG_HOME:-~/.config}/agentwidgets/trusted-cwd.
-function RT.fallback_cwd(env)
-  if env.fallback_cwd and env.fallback_cwd ~= "" then return env.fallback_cwd end
-  local v = os.getenv("AGENTWIDGETS_TRUSTED_CWD")
-  if v and v ~= "" then return v end
-  local cfg = os.getenv("XDG_CONFIG_HOME") or (env.home .. "/.config")
-  local s = read(cfg .. "/agentwidgets/trusted-cwd")
-  return s and s:match("^%s*([^\n]-)%s*\n?") or nil
-end
-
--- The folder agents of this project run in: the repo when Claude trusts it,
--- else the fallback (with --add-dir). Recorded per session, so resuming
--- always uses the folder the session was made in.
+-- The folder agents of this project run in: the repo, once Claude trusts
+-- it. Recorded per session, so resuming always uses the folder the session
+-- was made in (and its transcript folder under ~/.claude/projects).
 function RT.agent_cwd(p, env)
-  local cwd = A.choose_cwd(p.dir, RT.trusted(env), RT.fallback_cwd(env))
+  local cwd = A.choose_cwd(p.dir, RT.trusted(env))
   if cwd then return cwd end
   return nil, "Claude Code doesn't trust " .. p.dir .. " yet, so an agent started there would stop at the "
-    .. "\"trust this folder\" prompt. Run claude once in " .. p.dir .. " and accept the prompt, "
-    .. "or set AGENTWIDGETS_TRUSTED_CWD to a folder Claude trusts."
+    .. "\"trust this folder\" prompt. Run claude once in " .. p.dir .. " (or a folder above it) and accept the prompt, then start again."
 end
 
 ---------------------------------------------------------------------------
