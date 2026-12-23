@@ -116,19 +116,34 @@ session-start)
   esac
   # Outside a git repo ($HOME, /, ...) look only at the cwd's own widgets.json:
   # a recursive walk there can outlast the hook's timeout.
+  depth=3
   if root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
     plans=$(find_plans "$root")
   else
     root=$cwd
+    depth=1
     plans=$(find_plans "$root" 1)
   fi
-  [ -n "$plans" ] || exit 0
+  if [ -z "$plans" ]; then
+    # No plans, but widgets.json may declare standing agents (and the
+    # orchestrator pane): open those, quietly and detached, like below.
+    # agents-open.lua does nothing inside an agent's own session
+    # ($AGENTWIDGETS_AGENT).
+    if [ -n "${REX_BLOCK:-}" ] && [ -z "${AGENTWIDGETS_AGENT:-}" ] && command -v "$REX" >/dev/null 2>&1 &&
+       find "$root" -maxdepth "$depth" -name widgets.json -not -path '*/node_modules/*' -exec grep -l '"agents"' {} + 2>/dev/null | grep -q .; then
+      ( "$(dirname "$0")/widgets-open.sh" --quiet "$root" >/dev/null 2>&1 </dev/null & )
+    fi
+    exit 0
+  fi
   printf '%s\n' "$plans" | while IFS= read -r p; do append "$p" "$event"; done
 
   live=""
   if [ -n "${REX_BLOCK:-}" ] && command -v "$REX" >/dev/null 2>&1 &&
      "$REX" --timeout 3s block types 2>/dev/null | grep -q "$PLANNER"; then
     live=1
+    # In an agent's own tab ($AGENTWIDGETS_AGENT) this still opens the plan
+    # panes; agents-open.sh, which widgets-open.sh runs last, checks the same
+    # variable in shell and starts no agents.
     # Detached: opening panes can take seconds, and the hook's timeout would
     # otherwise kill the hook before the instructions below are printed.
     ( "$(dirname "$0")/widgets-open.sh" --quiet "$root" >/dev/null 2>&1 </dev/null & )

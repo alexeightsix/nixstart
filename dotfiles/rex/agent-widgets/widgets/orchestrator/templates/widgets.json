@@ -1,0 +1,13 @@
+{ "version": 1,
+  "widgets": [
+    { "flavor": "com.agentwidgets.orchestrator.orchestrator", "label": "agents" }
+  ],
+  "agentNamePrefix": "",
+  "agents": [
+    { "role": "orchestrator", "title": "Project orchestrator", "prompt": "agents/orchestrator.md",
+      "max": 1, "autostart": true, "cli": "claude", "permissionMode": "auto" },
+    { "role": "reviewer", "title": "Code reviewer", "prompt": "agents/reviewer.md",
+      "max": 3, "autostart": true, "cli": "claude", "permissionMode": "auto", "reportsTo": "orchestrator" },
+    { "role": "integrator", "title": "Integrator", "prompt": "agents/integrator.md",
+      "max": 1, "autostart": false, "cli": "claude", "permissionMode": "auto", "reportsTo": "orchestrator" }
+  ] }

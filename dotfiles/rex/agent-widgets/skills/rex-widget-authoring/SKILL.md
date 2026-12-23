@@ -102,11 +102,14 @@ scripts/test.sh, screenshots.sh, install.sh
   fields and bad types, and its Lua errors. Look for `plugin=com.agentwidgets.NAME`.
   `rex server status` shows the plugin's last error, and a failing `draw` shows
   its traceback on the block's screen.
-- **In a plugin, never wrap `rex.call`, `block:call` or `rex.exec` in `pcall`.**
-  They can't run there, and they return `nil, message` on failure anyway.
 - **Attach before `session.view`** from a plugin: call `session.attach`, which
   returns the view. Bind keys and define actions in `init.lua`, not in the
   plugin, and listen with `rex.on` in the plugin, not in `init.lua`.
+- **Long-running commands** (`docker logs -f`, tails, watchers) die when the
+  callback that started them returns, and waiting is refused inside `pcall`.
+  Run them from one plugin-wide `rex.after` loop that polls `h:running()`;
+  see "Running commands" in reference.md and `widgets/composelogs`.
+- **`draw` gets 250 ms.** Three slow draws in a row stop the block.
 - **`rex.tui` exists only inside plugins**, not in `rex do` scripts. Keep view
   code in `NAME.lua`.
 - **Calls that wait fail inside `pcall`.** `rex.exec`, `rex.call`,

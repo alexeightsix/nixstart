@@ -66,7 +66,7 @@ rex.block_type{
 | `methods` | table | Name to function(self, args), or to `{ description, args, run }`. See [Methods](#methods). |
 | `events` | table | Event name to a payload schema in shorthand types. |
 | `on` | table | Event name to function. Accepted, but untried here. |
-| `close` | function | Accepted, but untried here. |
+| `close` | function | Called when the block closes, and before a plugin restart. |
 
 Any other field is ignored, with a warning in the server log.
 
@@ -80,7 +80,7 @@ Any other field is ignored, with a warning in the server log.
 | `self.cache` | A table that isn't saved. |
 | `self:emit(name, payload)` | Sends a declared event. Not allowed in `draw`. |
 | `self:input{ title = "...", value = "..." }` | Shows a one-line prompt at the bottom of the block and **suspends** the callback until the user answers. Returns the text, or `nil` after <kbd>Esc</kbd>. Use it from keys, not from `draw`. |
-| `self:after(s, fn)`, `self:every(s, fn)` | Timers: run `fn` once after `s` seconds, or every `s` seconds. **Checked** (the planner polls its file with `self:every(1, ...)` from `create`): changing `self.state` in `fn` redraws the block, and `self:emit` works there. Timers aren't saved, so start them in `create`, which runs again on every restore. |
+| `self:after(s, fn)`, `self:every(s, fn)` | Timers: run `fn` once after `s` seconds, or every `s` seconds. **Checked** (the planner polls its file with `self:every(1, ...)` from `create`): changing `self.state` in `fn` redraws the block, and `self:emit` works there. Timers aren't saved, so start them in `create`, which runs again on every restore. A `self:after` callback that waits (`rex.sleep`, `rex.exec`) holds up the block's methods until it returns; see [Running commands](#running-commands-rexexec). |
 | `self:close()` | Closes the block. Seen in the binary, untried here. |
 | `self.session_id` | `nil` in 1.1.0-preview.2. A plugin can't tell which session its block is in, but see `rex.session.new_window` below. |
 
@@ -209,6 +209,72 @@ local ev = rex.wait("com.example.todo.changed", { block_id = id }, 10)
 
 Events are queued for a script, so call first and then wait.
 
+## Running commands: `rex.exec`
+
+Checked with Rex 1.1.0-preview.2 on December 23, 2026, while building
+`widgets/composelogs`.
+
+```lua
+local r, err = rex.exec({ "docker", "ps" }, { cwd = "/tmp", env = { K = "v" } })
+-- r = { code = 0, ok = true, stdout = "...", stderr = "..." }; err if it can't start
+local h, err = rex.exec.start({ "docker", "logs", "-f", id }, {
+  stdout = function(chunk) end,     -- or true / false
+  stderr = function(chunk) end,
+  timeout = 10 * 365 * 24 * 3600,   -- seconds; there is a default, and it ends long runs
+})
+h.pid; h:running(); h:kill(); h:wait()   -- wait() returns { code, ok, signal?, timed_out? }
+```
+
+- The argv is a list of strings. A table with names or a plain string is an
+  error, and so are unknown options, with a warning naming the option.
+  `cwd`, `env`, `stdout`, `stderr` and `timeout` work.
+- `stdout` and `stderr` callbacks get **chunks, not lines**. Keep the partial
+  last line for the next chunk.
+- **A command ends when the callback that started it returns.** It gets
+  SIGTERM, whether it was started from `create`, a method, a key or a timer.
+  `detach = true` is refused in a block plugin ("a command ends with the
+  block that started it").
+- **Waiting (`rex.exec`, `h:wait()`, `rex.sleep`) can't happen inside
+  `pcall`.** It fails with "cannot wait here", and timers made with
+  `rex.after` inside a `pcall` never fire. Keep the waiting outside, and
+  `pcall` only the code that doesn't wait.
+- **A block's own `self:after` callback that waits holds up that block's
+  methods**: `rex block call` times out until it returns. Keys and redraws
+  still work.
+- **Module-level `rex.after` callbacks run one at a time.** A second one,
+  even one scheduled from inside the first, runs only after the first
+  returns. Block methods keep working meanwhile.
+- So a long-running command needs a callback that stays alive, without
+  holding up anything. The pattern that works is **one plugin-wide loop**:
+  one `rex.after(0, loop)` that runs while any block is open. It starts every
+  process, polls `h:running()` instead of waiting, and calls
+  `rex.sleep(0.25)` between rounds. `widgets/composelogs/composelogs.lua`
+  does this.
+- Changing only `self.cache` doesn't redraw the block. Set a flag in the
+  output callback, and bump a `self.state` counter from a `self:every(0.15, …)`
+  timer to redraw at most a few times a second.
+- `self:emit` works from these callbacks and from `rex.after` callbacks.
+
+## Limits and other findings
+
+- **`draw` has a 250 ms budget.** A draw that runs longer fails ("it ran for
+  more than 250ms"). After three in a row, Rex stops the block. The server log
+  says "block stopped after repeated timeouts", and the block is unavailable
+  until it is restored. Callbacks that keep the plugin busy (for example
+  `table.remove(t, 1)` on a 2000-entry list for every line) can starve the
+  draw too. Keep both cheap.
+- **`fg` colours:** the eight names, `bright_*` names such as `bright_cyan`,
+  numbers 0–255, `"#rrggbb"`, and `{ light = …, dark = … }`. `bg`, `italic` and
+  `underline` are accepted.
+- **Key names:** `page_up`, `page_down`, `end`, `/` and digits work.
+  `pgup`, `pgdown` and `slash` are rejected with a warning.
+- **`self:after(s, fn)` and `self:every(s, fn)` work**, including from
+  `create`.
+- **`close(self)` is called** when the block closes, and before a plugin
+  restart. Kill your processes there.
+- **Lua `{}` is sent as a JSON object**, so a method arg declared `array?`
+  rejects `b:call("m", { list = {} })` from Lua. JSON callers can pass `[]`.
+
 ## Driving a block from outside (and in tests)
 
 ```sh
@@ -313,3 +379,19 @@ Checked with Rex 1.1.0-preview.2 on December 23, 2026.
   `rex config check` lists the built-in trust rules: claude, codex, copilot,
   crush, gemini, opencode, pi, vibe. `process{}` gives the foreground process
   with its `name`, `path`, `argv0` and `cwd`.
+
+## More findings (blockwire workspace spike, December 23, 2026)
+
+- **Mouse**: `on = { mouse = function(self, e) end }` receives `{ button =
+  "left", kind = "press", mods = "", x = 5, y = 2 }`. The `x` and `y` are
+  1-based cells of the block. `keys.mouse` and `on.click` are rejected with a
+  warning. A test can send an SGR mouse sequence as text: `rex block call -b B
+  input '{"parts":[{"text":"\u001b[<0;5;2M"}]}'`.
+- **Processes**: `rex.exec(argv)` returns `{ ok, code, stdout, stderr }`, and
+  `curl` works from a plugin. Call it from a `rex.after` coroutine.
+- **One sleeping loop per plugin**: a second `rex.after` coroutine started
+  while another one loops with `rex.sleep` never ran. Run one plugin-wide loop
+  that serves every block, and keep shared state in module-level tables. All
+  blocks of a plugin share one Lua state.
+- **Integer division**: the runtime is Lua 5.1 (gopher-lua). There's no `//`,
+  so use `math.floor(a / b)`.

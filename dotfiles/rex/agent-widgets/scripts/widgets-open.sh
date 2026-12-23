@@ -69,6 +69,11 @@ if [ -z "$session" ]; then
     if [ -n "$file" ]; then base=$(dirname "$file"); else base=$dir; fi
     base=$(git -C "$base" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$base")
     name=$(basename "$base")
+    # The name goes to `rex new NAME`, which has no `--` before its label: a
+    # repo folder named like "--env=..." would be read as a flag and could
+    # run code from the repo. Only plain names: a letter or digit first, then
+    # letters, digits, ".", "_" or "-", at most 64; otherwise "widgets".
+    printf '%s' "$name" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._-]{0,63}' || name=widgets
     session=$("$REX" ls --json 2>/dev/null | jq -r --arg n "$name" \
       '[.sessions[] | select(.label == $n)][0].session_id // empty' 2>/dev/null) || session=""
     if [ -z "$session" ]; then
@@ -89,6 +94,8 @@ norm='def l: if type == "array" then . else [] end;'
 
 if [ $dry -eq 1 ]; then
   printf '%s\n' "$plan" | jq "$norm"' {open: (.open|l), skipped: (.skipped|l), problems: (.problems|l), plan_files: (.plan_files|l)}'
+  # Standing agents (widgets.json "agents"): their plan goes to stderr, so stdout stays one JSON object.
+  [ -n "$file" ] || "$ROOT/scripts/agents-open.sh" --dry-run "$dir" >&2 || true
   exit 0
 fi
 
@@ -131,4 +138,12 @@ while IFS= read -r w; do
 done <<EOF
 $(printf '%s\n' "$plan" | jq -c "$norm"' .open|l|.[]')
 EOF
+
+# Then the standing agents widgets.json declares (scripts/agents-open.sh):
+# only roles with autostart, never past their max, and only once a person has
+# approved their prompts in the Project orchestrator pane.
+if [ -z "$file" ]; then
+  if [ $quiet -eq 1 ]; then "$ROOT/scripts/agents-open.sh" --quiet "$dir" || true
+  else "$ROOT/scripts/agents-open.sh" "$dir" || true; fi
+fi
 exit $failed

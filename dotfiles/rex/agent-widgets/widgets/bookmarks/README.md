@@ -137,8 +137,9 @@ stay in the command palette either way.
 - Rex can't scroll a program's own screen. Claude Code draws on the
   alternate screen, so jumping to an open Claude pane focuses it but can't
   scroll to the message. The transcript view shows the message instead.
-- Codex and Gemini were checked with recorded transcripts, not live: they
-  weren't signed in on the machine this was built on.
+- **Claude Code is the only agent tested live.** Codex and Gemini support is
+  built on the same resume records and checked only against recorded
+  transcripts. Treat it as untested.
 - Scrolling to a line works in programs that leave their output in the
   scrollback, such as a shell or a build. It needs a Rex app showing the pane.
 - Selecting needs the Rex app. Rex learns the selection when the mouse
