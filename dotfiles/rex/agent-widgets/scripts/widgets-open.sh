@@ -62,6 +62,8 @@ norm='def l: if type == "array" then . else [] end;'
 
 if [ $dry -eq 1 ]; then
   printf '%s\n' "$plan" | jq "$norm"' {open: (.open|l), skipped: (.skipped|l), problems: (.problems|l), plan_files: (.plan_files|l)}'
+  # Standing agents (widgets.json "agents"): their plan goes to stderr, so stdout stays one JSON object.
+  [ -n "$file" ] || "$ROOT/scripts/agents-open.sh" --dry-run "$dir" >&2 || true
   exit 0
 fi
 
@@ -92,3 +94,11 @@ printf '%s\n' "$plan" | jq -c "$norm"' .open|l|.[]' | while IFS= read -r w; do
     echo "failed   $flavor: $id" >&2
   fi
 done
+
+# Then the standing agents widgets.json declares (scripts/agents-open.sh):
+# only roles with autostart, never past their max, and only once a person has
+# approved their prompts in the Project orchestrator pane.
+if [ -z "$file" ]; then
+  if [ $quiet -eq 1 ]; then "$ROOT/scripts/agents-open.sh" --quiet "$dir" || true
+  else "$ROOT/scripts/agents-open.sh" "$dir" || true; fi
+fi

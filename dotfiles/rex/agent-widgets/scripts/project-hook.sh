@@ -114,7 +114,16 @@ session-start)
   esac
   root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$cwd")
   plans=$(find_plans "$root")
-  [ -n "$plans" ] || exit 0
+  if [ -z "$plans" ]; then
+    # No plans, but widgets.json may declare standing agents (and the
+    # orchestrator pane): open those, quietly. agents-open.lua does nothing
+    # inside an agent's own session ($AGENTWIDGETS_AGENT).
+    if [ -n "${REX_BLOCK:-}" ] && [ -z "${AGENTWIDGETS_AGENT:-}" ] && command -v "$REX" >/dev/null 2>&1 &&
+       find "$root" -maxdepth 3 -name widgets.json -not -path '*/node_modules/*' -exec grep -l '"agents"' {} + 2>/dev/null | grep -q .; then
+      "$(dirname "$0")/widgets-open.sh" --quiet "$root" >/dev/null 2>&1 || true
+    fi
+    exit 0
+  fi
   printf '%s\n' "$plans" | while IFS= read -r p; do append "$p" "$event"; done
 
   live=""

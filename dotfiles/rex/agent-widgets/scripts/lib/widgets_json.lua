@@ -21,6 +21,7 @@ local M = {}
 
 M.VERSION = 1
 M.PLANNER = "com.agentwidgets.planner.planner"
+M.ORCHESTRATOR = "com.agentwidgets.orchestrator.orchestrator"
 M.SPLITS = { right = true, left = true, above = true, below = true }
 -- Per-flavor tables, so a new widget plugs in with a line or two:
 -- FILE_OPTION    the block option that gets the resolved `file` (absolute).
@@ -28,9 +29,10 @@ M.SPLITS = { right = true, left = true, above = true, below = true }
 -- FILE_DEFAULT   a `file` (relative to widgets.json) used when the entry has none.
 -- DIR_OPTION     the block option that gets the widgets.json folder (absolute),
 --                unless the entry's options already set it.
-M.FILE_OPTION = { [M.PLANNER] = "path" }
+M.FILE_OPTION = { [M.PLANNER] = "path", [M.ORCHESTRATOR] = "path" }
 M.FILE_REQUIRED = { [M.PLANNER] = true }
-M.FILE_DEFAULT = {}
+-- The orchestrator shows the agents of the widgets.json that declares it.
+M.FILE_DEFAULT = { [M.ORCHESTRATOR] = "widgets.json" }
 M.DIR_OPTION = {}
 -- Directories never searched for widgets.json.
 M.SKIP_DIRS = { ".git", "node_modules", ".direnv", ".venv", "venv", "target", "dist", "build", "result", ".cache", "vendor", "__pycache__" }
