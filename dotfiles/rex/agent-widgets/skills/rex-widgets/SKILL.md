@@ -23,6 +23,7 @@ plugins aren't installed. Tell the user once, and carry on without widgets.
 | Widget | Flavor | Use it for |
 | --- | --- | --- |
 | Checklist | `com.agentwidgets.checklist.checklist` | A project or task checklist: steps in a plan, a release or review checklist, things the user must do. Each item has a status, and the user can filter by it |
+| WTF | `com.agentwidgets.wtf.wtf` | Getting up to speed on a Linear ticket: its comments and history, linked GitHub PRs, matching Fathom meetings, and a cited brief. Read-only; cached in `.agents/wtf` |
 
 ### Checklist
 
@@ -47,6 +48,23 @@ optional `index`), `check`, `uncheck`, `toggle`, `set_status` (`status`),
 `set_title`, `set_items`, and `clear_done` (optional `all`). The events are
 `changed {done,total}` and `completed {total}`. The full guide is
 `widgets/checklist/AGENTS.md` in nixstart's `dotfiles/rex/agent-widgets`.
+
+### WTF
+
+```sh
+wtf=$(rex block new com.agentwidgets.wtf.wtf '{"root":"'"$PWD"'","github":{"repos":["owner/repo"]}}' \
+  -b "$REX_BLOCK" --split right --ratio 60 --focus=false --label wtf)
+
+rex block call -b "$wtf" context '{"ticket":"ACME-142"}'   # the cached brief and links; never fetches
+rex block call -b "$wtf" select '{"ticket":"ACME-142"}'    # opens it; gathers it (about a minute) if nothing is cached
+rex block call -b "$wtf" refresh '{"ticket":"ACME-142"}'   # gathers it again; no ticket refreshes the list
+```
+
+Reuse an open WTF pane rather than opening another. Call `context` first: it
+is free, while a gather runs headless Claude and `gh`. The other methods are
+`get`, `set_filter` (`scope` open/mine/all, `query`) and `show` (`tab`). The
+events are `selected {ticket}`, `gathered {ticket, ok, message}` and
+`listed {count, ok, message}`. The full guide is `widgets/wtf/AGENTS.md`.
 
 ## Rules for every widget
 

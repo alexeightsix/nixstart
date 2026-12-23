@@ -12,6 +12,7 @@ with `rex block call`.
 | Widget | What it does | Docs |
 | --- | --- | --- |
 | [Checklist](widgets/checklist/) | A list with checkboxes and a progress bar. Agents post their plan and check off steps as they go. | [People](widgets/checklist/README.md) · [Agents](widgets/checklist/AGENTS.md) |
+| [WTF](widgets/wtf/) | Context on any Linear ticket: comments and history, linked PRs with reviews and checks, matching Fathom meeting excerpts, and a cited brief. Read-only. | [People](widgets/wtf/README.md) · [Agents](widgets/wtf/AGENTS.md) |
 
 ## Requirements
 

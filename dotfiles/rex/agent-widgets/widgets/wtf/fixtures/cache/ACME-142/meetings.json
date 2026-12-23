@@ -1,0 +1,46 @@
+{
+  "fetched_at": "2026-12-23T13:52:00Z",
+  "searched": [
+    "\"checkout timeout\" in all meetings: 2 matches"
+  ],
+  "meetings": [
+    {
+      "title": "Checkout v2 standup",
+      "date": "2026-12-16",
+      "url": "https://fathom.video/calls/1001",
+      "recording_id": 1001,
+      "why": "Jordan reports the large-cart timeout.",
+      "summary": "The team agreed the fix is to batch pricing calls and to keep the 30s gateway timeout.",
+      "excerpts": [
+        {
+          "timestamp": "04:12",
+          "link": "https://fathom.video/calls/1001?timestamp=252",
+          "speaker": "Jordan Lee",
+          "text": "It is one pricing call per item, so big carts just run out the clock."
+        },
+        {
+          "timestamp": "05:40",
+          "link": "https://fathom.video/calls/1001?timestamp=340",
+          "speaker": "Priya Natarajan",
+          "text": "Let us not raise the gateway timeout. Batch it."
+        }
+      ]
+    },
+    {
+      "title": "Pricing API sync",
+      "date": "2026-12-21",
+      "url": "https://fathom.video/calls/1002",
+      "recording_id": 1002,
+      "why": "The batch endpoint limit came up.",
+      "summary": "The pricing team confirmed the batch endpoint takes at most 100 items.",
+      "excerpts": [
+        {
+          "timestamp": "12:03",
+          "link": "https://fathom.video/calls/1002?timestamp=723",
+          "speaker": "Mina Okafor",
+          "text": "Batch is capped at a hundred, so chunk on your side."
+        }
+      ]
+    }
+  ]
+}

@@ -13,6 +13,7 @@ end
 
 local widgets = {
   { name = "com.agentwidgets.checklist", module = "widgets.checklist.checklist" },
+  { name = "com.agentwidgets.wtf", module = "widgets.wtf.wtf" },
 }
 
 for _, w in ipairs(widgets) do
