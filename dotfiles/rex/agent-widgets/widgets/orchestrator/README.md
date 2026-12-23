@@ -171,6 +171,23 @@ pane polls it every 2 seconds. Its time column shows times in UTC.
 `.project-log.jsonl` (the planner's session log) stays separate: it records
 which sessions worked on a plan, not what they reported.
 
+## A live run (2026-12-23)
+
+A scratch repo declaring an orchestrator (`max 1`) and a reviewer (`max 1`),
+both `autostart`, with three-line prompts that write one report and stop:
+
+1. In a folder Claude doesn't trust, approving starts nothing and says why.
+   ![Untrusted repo: refused](screenshots/live-untrusted-refused.png)
+2. In a trusted one, the first open shows the pane and waits for approval;
+   approving starts both, and each writes its report.
+   ![Both running, idle, with their reports](screenshots/live-running.png)
+3. A second open starts nothing (`running agent: demo-orchestrator`,
+   `running agent: demo-reviewer`); `--start orchestrator` and the pane's
+   `start {"role":"reviewer"}` are refused with "already has 1 of 1 running".
+4. Stopping the reviewer (<kbd>x</kbd>) and opening again resumed the same
+   session ID, which still knew what it had been told and had done:
+   ![The resumed reviewer remembers](screenshots/live-resumed-reviewer.png)
+
 ## Keys
 
 | Key | Does |
