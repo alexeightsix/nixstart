@@ -1,21 +1,25 @@
 -- widgets.json: which Rex widgets should open for a directory.
 --
 -- Pure functions (no Rex calls), so tests/widgets_json_test.lua can check them.
--- scripts/widgets-plan.lua uses them to decide what scripts/widgets-open.sh
--- opens. The format:
+-- scripts/lib/widgets_plan.lua uses them to decide what scripts/widgets-open.sh
+-- opens. The format (documented in widgets/planner/README.md):
 --
 --   { "version": 1,
 --     "widgets": [
---       { "flavor": "com.agentwidgets.planner.planner",   required
+--       { "flavor": "com.agentwidgets.planner.planner",   a widget entry: one pane beside you
 --         "file": "PROJECT.md",                           relative to widgets.json (planner: required)
 --         "label": "plan",                                optional pane label
 --         "split": "right", "ratio": 35,                  optional placement
---         "options": { } }                                optional extra block options
+--         "options": { },                                 optional block options
+--         "requires": { "FLAVOR": "^1" } },               optional: widgets to open first
+--       { "session": "my-app",                            a layout entry: no flavor, only children
+--         "requires": { "FLAVOR": "^1" },
+--         "children": [ { widget entry + "anchor": "label of the pane to split" } ] }
 --     ] }
 --
--- For the planner, `file` becomes the block's `path` option. Entries whose
--- flavor the server doesn't offer, or whose file is missing, are skipped with
--- a message; one bad entry never stops the others.
+-- Entries whose flavor the server doesn't offer, or whose file is missing or
+-- outside the repo, are skipped with a message. One bad entry never stops the
+-- others, and a missing dependency skips only its pane.
 
 local M = {}
 
@@ -31,12 +35,36 @@ M.SPLITS = { right = true, left = true, above = true, below = true }
 M.FILE_OPTION = { [M.PLANNER] = "path" }
 M.FILE_REQUIRED = { [M.PLANNER] = true }
 M.FILE_DEFAULT = {}
-M.DIR_OPTION = {}
--- Directories never searched for widgets.json.
-M.SKIP_DIRS = { ".git", "node_modules", ".direnv", ".venv", "venv", "target", "dist", "build", "result", ".cache", "vendor", "__pycache__" }
+M.DIR_OPTION = {
+  ["com.agentwidgets.wtf.wtf"] = "root",   -- keeps its cache in ROOT/.agents/wtf
+}
+
+-- Directories never searched for widgets.json, from scripts/lib/skip-dirs
+-- (one list, shared with scripts/project-hook.sh).
+local function load_skip_dirs()
+  local src = debug.getinfo(1, "S").source:match("^@?(.*)$") or ""
+  local dir = src:match("^(.*)/[^/]*$") or "scripts/lib"
+  local f = assert(io.open(dir .. "/skip-dirs", "r"), "scripts/lib/skip-dirs is missing (looked in " .. dir .. ")")
+  local out = {}
+  for line in f:lines() do
+    local name = line:match("^%s*([^#%s][^%s]*)%s*$")
+    if name then out[#out + 1] = name end
+  end
+  f:close()
+  return out
+end
+M.SKIP_DIRS = load_skip_dirs()
+
+---------------------------------------------------------------------------
+-- Paths
+---------------------------------------------------------------------------
 
 function M.dirname(path)
   return path:match("^(.*)/[^/]*$") or "."
+end
+
+function M.basename(path)
+  return (path:gsub("/+$", ""):match("([^/]+)$")) or path
 end
 
 -- Clean up a path: collapse //, ./ and ../ (lexically).
@@ -61,16 +89,186 @@ function M.join(dir, rel)
   return M.normalize(dir .. "/" .. rel)
 end
 
+-- Is path the root or inside it (lexically, after normalizing both)?
+function M.inside(path, root)
+  path, root = M.normalize(path), M.normalize(root)
+  if root == "/" then return path:sub(1, 1) == "/" end
+  return path == root or path:sub(1, #root + 1) == root .. "/"
+end
+
+---------------------------------------------------------------------------
+-- Versions: semver ranges for `requires`
+---------------------------------------------------------------------------
+
+-- "1", "1.2", "v1.2.3", "1.2.3-rc.1" -> { 1, 2, 3 }, number of parts given.
+function M.parse_version(s)
+  if type(s) ~= "string" then return nil end
+  local core = s:match("^%s*v?([%d%.]+)")
+  if not core or core:sub(-1) == "." or core:find("..", 1, true) then return nil end
+  local parts = {}
+  for n in core:gmatch("%d+") do parts[#parts + 1] = tonumber(n) end
+  if #parts == 0 or #parts > 3 then return nil end
+  local given = #parts
+  for k = #parts + 1, 3 do parts[k] = 0 end
+  return parts, given
+end
+
+local function cmp(a, b)
+  for k = 1, 3 do
+    if a[k] ~= b[k] then return a[k] < b[k] and -1 or 1 end
+  end
+  return 0
+end
+
+-- Does version (a string) satisfy range? Ranges: "*" (or ""), "^1.2.3",
+-- "~1.2.3", or an exact "1.2.3"; parts may be left out ("^1", "~1.2", and
+-- "1.2" means any 1.2.x). Returns true, false, or nil and an error.
+function M.satisfies(version, range)
+  local v = M.parse_version(version)
+  if not v then return nil, "bad version " .. string.format("%q", tostring(version)) end
+  range = (tostring(range or "")):gsub("^%s+", ""):gsub("%s+$", "")
+  if range == "" or range == "*" then return true end
+  local op, rest = range:match("^([%^~]?)(.*)$")
+  local r, given = M.parse_version(rest)
+  if not r or rest:match("[^%dv%.]") then
+    return nil, "bad version range " .. string.format("%q", range) .. " (use ^1.2, ~1.2, 1.2.3 or *)"
+  end
+  if cmp(v, r) < 0 then return false end
+  if op == "^" then
+    -- Same leftmost non-zero part: ^1.2 is <2, ^0.3 is <0.4, ^0.0.4 is only 0.0.4.
+    if r[1] > 0 or given == 1 then return v[1] == r[1] end
+    if r[2] > 0 or given == 2 then return v[1] == 0 and v[2] == r[2] end
+    return v[1] == 0 and v[2] == 0 and v[3] == r[3]
+  elseif op == "~" then
+    if given == 1 then return v[1] == r[1] end
+    return v[1] == r[1] and v[2] == r[2]
+  end
+  for k = 1, given do if v[k] ~= r[k] then return false end end
+  return true
+end
+
+-- The plugin (creator) a flavor belongs to: everything before the last dot.
+function M.creator(flavor)
+  return flavor:match("^(.*)%.[^.]+$") or flavor
+end
+
+function M.install_hint(flavor)
+  if flavor:match("^com%.agentwidgets%.") then
+    return "it ships with agent-widgets (nixstart's dotfiles/rex/agent-widgets): make sure plugins.lua lists it with a version, run scripts/install.sh --rex, and check rex block types"
+  end
+  return "install the plugin that provides it, run rex config reload, and check rex block types"
+end
+
+-- Check one requirement against ctx.flavors (offered flavors; nil: don't
+-- check) and ctx.versions ({ [creator] = "1.2.0" }, from plugins.lua).
+-- A widget with no declared version only satisfies "*". Returns ok, message.
+function M.check_requirement(flavor, range, ctx)
+  if type(flavor) ~= "string" or not flavor:match("%.") then return false, "a requires key must be a flavor, not " .. tostring(flavor) end
+  range = tostring(range or "")
+  if ctx.flavors and not ctx.flavors[flavor] then
+    return false, flavor .. " " .. range .. " isn't installed; " .. M.install_hint(flavor)
+  end
+  if range == "*" or range == "" then return true end
+  local have = ctx.versions and ctx.versions[M.creator(flavor)]
+  if not have then
+    return false, flavor .. " has no declared version, so only \"*\" matches it, not " .. range
+      .. "; give it a version in plugins.lua"
+  end
+  local ok, err = M.satisfies(have, range)
+  if ok == nil then return false, flavor .. ": " .. err end
+  if not ok then return false, flavor .. " " .. have .. " doesn't match " .. range .. "; " .. M.install_hint(flavor) end
+  return true
+end
+
+---------------------------------------------------------------------------
+-- Session names for layout entries
+---------------------------------------------------------------------------
+
+-- `session` if given; else the repo's name from its origin URL (the last path
+-- segment without .git, so git@github.com:o/name.git and https://…/o/name
+-- both give "name"); else the basename of the folder holding widgets.json.
+function M.session_name(session, dir, origin_url)
+  if type(session) == "string" and session:match("%S") then return session end
+  if type(origin_url) == "string" and origin_url:match("%S") then
+    local u = origin_url:gsub("%s+$", ""):gsub("/+$", ""):gsub("%.git$", "")
+    local name = u:match("([^/:]+)$")
+    if name and name ~= "" then return name end
+  end
+  return M.basename(dir)
+end
+
+---------------------------------------------------------------------------
+-- Resolving
+---------------------------------------------------------------------------
+
+-- Build one pane from a widget entry. Returns the pane, or nil and a message.
+local function make_pane(w, dir, ctx, where)
+  if type(w) ~= "table" or type(w.flavor) ~= "string" or w.flavor == "" then
+    return nil, where .. " has no flavor; skipped"
+  end
+  if ctx.flavors and not ctx.flavors[w.flavor] then
+    return nil, where .. ": flavor " .. w.flavor .. " isn't offered by this Rex server; " .. M.install_hint(w.flavor) .. "; skipped"
+  end
+  if w.split ~= nil and not M.SPLITS[w.split] then
+    return nil, where .. ": split must be right, left, above or below, not " .. tostring(w.split) .. "; skipped"
+  end
+  if w.options ~= nil and type(w.options) ~= "table" then
+    return nil, where .. ": options must be an object; skipped"
+  end
+  local options = {}
+  for k, v in pairs(w.options or {}) do options[k] = v end
+  local pane = {
+    flavor = w.flavor, label = type(w.label) == "string" and w.label or nil,
+    split = w.split, ratio = tonumber(w.ratio), options = options,
+    anchor = type(w.anchor) == "string" and w.anchor or nil,
+  }
+  local file = w.file
+  if file == nil then file = M.FILE_DEFAULT[w.flavor] end
+  if file ~= nil then
+    if type(file) ~= "string" or file == "" then return nil, where .. ": file must be a path; skipped" end
+    pane.path = M.join(dir, file)
+    -- Never point a widget (or the session log the hook writes beside a plan)
+    -- outside the repo: an untrusted repo could name any writable file.
+    local root = ctx.root or dir
+    local outside = not M.inside(pane.path, root)
+    if not outside and ctx.realpath then
+      local rp, rr = ctx.realpath(pane.path), ctx.realpath(root)
+      if rp and rr and not M.inside(rp, rr) then outside = true end
+    end
+    if outside then return nil, where .. ": " .. pane.path .. " is outside the repo (" .. root .. "); skipped" end
+    if ctx.exists and not ctx.exists(pane.path) then return nil, where .. ": " .. pane.path .. " doesn't exist; skipped" end
+  elseif M.FILE_REQUIRED[w.flavor] then
+    return nil, where .. ": " .. w.flavor .. " needs a file; skipped"
+  end
+  local opt = M.FILE_OPTION[w.flavor]
+  if opt and pane.path then options[opt] = pane.path end
+  local dopt = M.DIR_OPTION[w.flavor]
+  if dopt and options[dopt] == nil then options[dopt] = dir end
+  return pane
+end
+
+-- A label for a required widget's own pane: its flavor's last part.
+local function short_label(flavor)
+  return flavor:match("([^.]+)$") or flavor
+end
+
 -- Parse one widgets.json.
 --   json_path  its path (files resolve against its folder)
 --   text       its contents
 --   ctx        { decode = rex.json.decode,
 --                flavors = { [flavor] = true } or nil (nil: don't check),
---                exists = function(path) -> bool }
--- Returns { widgets = { { flavor, label, split, ratio, options, path?, source } },
---           problems = { "message", ... } }
+--                versions = { [creator] = "1.0.0" } (from plugins.lua),
+--                exists = function(path) -> bool,
+--                root = the repo root that files must stay inside (default: the folder),
+--                realpath = function(path) -> path or nil (resolves symlinks; optional),
+--                origin = function(dir) -> origin URL or nil (for default session names) }
+-- Returns {
+--   widgets  = { pane },     -- panes to open beside you; required widgets first
+--   layouts  = { { session, children = { pane }, source } },
+--   problems = { "message" } -- every skipped pane or entry, and why
+-- }  where pane = { flavor, label, split, ratio, anchor, options, path?, source, required_by? }
 function M.resolve(json_path, text, ctx)
-  local res = { widgets = {}, problems = {} }
+  local res = { widgets = {}, layouts = {}, problems = {} }
   local function problem(msg) res.problems[#res.problems + 1] = json_path .. ": " .. msg end
   local ok, cfg = pcall(ctx.decode, text or "")
   if not ok or type(cfg) ~= "table" then
@@ -86,47 +284,111 @@ function M.resolve(json_path, text, ctx)
     return res
   end
   local dir = M.dirname(json_path)
+  local required_opened = {}
+
+  -- An entry's requires: the met flavors in a stable order, and a set of the
+  -- unmet ones. Each unmet one is reported here.
+  local function requirements(w, where)
+    local order, unmet = {}, {}
+    if w.requires == nil then return order, unmet end
+    if type(w.requires) ~= "table" then
+      problem(where .. ": requires must be an object of flavor: version range; ignored")
+      return order, unmet
+    end
+    local names = {}
+    for f in pairs(w.requires) do names[#names + 1] = f end
+    table.sort(names, function(a, b) return tostring(a) < tostring(b) end)
+    for _, f in ipairs(names) do
+      local good, msg = M.check_requirement(f, w.requires[f], ctx)
+      if good then
+        order[#order + 1] = f
+      else
+        unmet[f] = true
+        problem(where .. ": requires " .. msg .. "; its pane is skipped")
+      end
+    end
+    return order, unmet
+  end
+
   for i, w in ipairs(cfg.widgets) do
     local where = "widget " .. i
-    if type(w) ~= "table" or type(w.flavor) ~= "string" or w.flavor == "" then
-      problem(where .. " has no flavor; skipped")
-    elseif ctx.flavors and not ctx.flavors[w.flavor] then
-      problem(where .. ": flavor " .. w.flavor .. " isn't offered by this Rex server (see rex block types); skipped")
-    elseif w.split ~= nil and not M.SPLITS[w.split] then
-      problem(where .. ": split must be right, left, above or below, not " .. tostring(w.split) .. "; skipped")
-    elseif w.options ~= nil and type(w.options) ~= "table" then
-      problem(where .. ": options must be an object; skipped")
-    else
-      local options = {}
-      for k, v in pairs(w.options or {}) do options[k] = v end
-      local entry = {
-        flavor = w.flavor, label = type(w.label) == "string" and w.label or nil,
-        split = w.split, ratio = tonumber(w.ratio), options = options, source = json_path,
-      }
-      local opt = M.FILE_OPTION[w.flavor]
-      local skip = false
-      local file = w.file
-      if file == nil then file = M.FILE_DEFAULT[w.flavor] end
-      if file ~= nil then
-        if type(file) ~= "string" or file == "" then
-          problem(where .. ": file must be a path; skipped")
-          skip = true
-        else
-          entry.path = M.join(dir, file)
-          if ctx.exists and not ctx.exists(entry.path) then
-            problem(where .. ": " .. entry.path .. " doesn't exist; skipped")
-            skip = true
+    if type(w) == "table" and w.children ~= nil then
+      -- A layout entry: a container of panes in a session, found by label.
+      if w.flavor ~= nil then
+        problem(where .. ": an entry can't have both flavor and children (a layout entry is only a container); skipped")
+      elseif type(w.children) ~= "table" or #w.children == 0 then
+        problem(where .. ": children must be a non-empty list; skipped")
+      elseif w.session ~= nil and (type(w.session) ~= "string" or not w.session:match("%S")) then
+        problem(where .. ": session must be a name; skipped")
+      else
+        local order, unmet = requirements(w, where)
+        local layout = {
+          source = json_path, children = {},
+          session = M.session_name(w.session, dir, ctx.origin and ctx.origin(dir) or nil),
+        }
+        local labels, shown = {}, {}
+        for k, c in ipairs(w.children) do
+          local name = type(c) == "table" and type(c.label) == "string" and c.label or tostring(k)
+          local cwhere = where .. ", child " .. name
+          if type(c) == "table" and type(c.flavor) == "string" and unmet[c.flavor] then
+            problem(cwhere .. ": skipped, since its widget isn't available (see requires above)")
+          elseif type(c) ~= "table" or type(c.label) ~= "string" or c.label == "" then
+            problem(cwhere .. ": a child needs a label (panes are found by label); skipped")
+          elseif c.children ~= nil then
+            problem(cwhere .. ": children can't nest; skipped")
+          elseif labels[c.label] then
+            problem(cwhere .. ": label " .. c.label .. " is used twice; skipped")
+          else
+            local pane, err = make_pane(c, dir, ctx, cwhere)
+            if pane then
+              pane.source = json_path
+              labels[c.label] = true
+              shown[c.flavor] = true
+              layout.children[#layout.children + 1] = pane
+            else
+              problem(err)
+            end
           end
         end
-      elseif M.FILE_REQUIRED[w.flavor] then
-        problem(where .. ": " .. w.flavor .. " needs a file; skipped")
-        skip = true
+        -- A required widget that no child shows gets its own pane below the first child.
+        local first = layout.children[1]
+        for _, f in ipairs(order) do
+          if not shown[f] and first then
+            local pane, err = make_pane({ flavor = f, label = short_label(f), split = "below", ratio = 30, anchor = first.label },
+              dir, ctx, where .. ", required " .. f)
+            if pane and not labels[pane.label] then
+              pane.source, pane.required_by = json_path, "layout " .. layout.session
+              labels[pane.label] = true
+              layout.children[#layout.children + 1] = pane
+            elseif not pane then
+              problem(err)
+            end
+          end
+        end
+        if #layout.children > 0 then res.layouts[#res.layouts + 1] = layout end
       end
-      if not skip then
-        if opt and entry.path then options[opt] = entry.path end
-        local dopt = M.DIR_OPTION[w.flavor]
-        if dopt and options[dopt] == nil then options[dopt] = dir end
-        res.widgets[#res.widgets + 1] = entry
+    else
+      local order = {}
+      if type(w) == "table" then order = requirements(w, where) end
+      -- Required widgets open first, once per widgets.json, as their own panes.
+      for _, f in ipairs(order) do
+        if not required_opened[f] then
+          required_opened[f] = true
+          local pane, err = make_pane({ flavor = f, label = short_label(f) }, dir, ctx, where .. ", required " .. f)
+          if pane then
+            pane.source, pane.required_by = json_path, w.flavor
+            res.widgets[#res.widgets + 1] = pane
+          else
+            problem(err)
+          end
+        end
+      end
+      local pane, err = make_pane(w, dir, ctx, where)
+      if pane then
+        pane.source, pane.anchor = json_path, nil
+        res.widgets[#res.widgets + 1] = pane
+      else
+        problem(err)
       end
     end
   end
@@ -161,11 +423,53 @@ function M.dedupe(widgets, open)
   return to_open, skipped
 end
 
--- The plan files (planner widgets' paths) among resolved widgets.
-function M.plan_files(widgets)
-  local out = {}
-  for _, w in ipairs(widgets) do
-    if w.flavor == M.PLANNER and w.path then out[#out + 1] = w.path end
+-- Which children of a layout to create, given the labels already in its
+-- session ({ [label] = block_id }). Each child to create gets `anchor_id`
+-- (an open block), or `anchor` (a label created earlier in the list), or
+-- `first = true` (no anchor: it opens as the session's first window, or a new
+-- tab). A child anchored on a label that is neither open nor created earlier
+-- is skipped. Returns create, existing ({ { label, block_id } }), problems.
+function M.layout_steps(layout, labels)
+  local create, existing, problems = {}, {}, {}
+  local will = {}
+  for _, c in ipairs(layout.children) do
+    if labels[c.label] then
+      existing[#existing + 1] = { label = c.label, block_id = labels[c.label] }
+    else
+      local step = {}
+      for k, v in pairs(c) do step[k] = v end
+      if c.anchor == nil then
+        step.first = true
+      elseif labels[c.anchor] then
+        step.anchor_id = labels[c.anchor]
+      elseif will[c.anchor] then
+        step.anchor = c.anchor
+      else
+        problems[#problems + 1] = layout.source .. ": child " .. c.label .. " is anchored on " .. c.anchor
+          .. ", which isn't open and isn't declared before it; skipped"
+        step = nil
+      end
+      if step then
+        will[c.label] = true
+        create[#create + 1] = step
+      end
+    end
+  end
+  return create, existing, problems
+end
+
+-- The plan files (planner panes' paths), from widget entries and layouts.
+function M.plan_files(widgets, layouts)
+  local out, seen = {}, {}
+  local function add(w)
+    if w.flavor == M.PLANNER and w.path and not seen[w.path] then
+      seen[w.path] = true
+      out[#out + 1] = w.path
+    end
+  end
+  for _, w in ipairs(widgets) do add(w) end
+  for _, l in ipairs(layouts or {}) do
+    for _, c in ipairs(l.children) do add(c) end
   end
   return out
 end

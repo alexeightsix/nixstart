@@ -5,17 +5,27 @@
 -- The prefix of the module name tells us where the repo sits under the config folder.
 local prefix = (... or ""):match("^(.*)plugins$") or ""
 
-if not rex.plugin then
-  -- Lua block types arrived in Rex 1.1.0-preview.2; older servers skip them.
-  rex.log("warn", "agent-widgets: this Rex has no rex.plugin; widgets need Rex 1.1.0-preview.2 or newer")
-  return
-end
-
+-- version: the widget's semver, which widgets.json `requires` ranges are
+-- checked against (scripts/lib/widgets_plan.lua reads this table; Rex itself
+-- exposes no plugin version). Bump the major version when you break the
+-- widget's options, methods or events, the minor version for additions, and
+-- the patch version for fixes. A widget without a version only satisfies a
+-- requires of "*".
 local widgets = {
-  { name = "com.agentwidgets.checklist", module = "widgets.checklist.checklist" },
-  { name = "com.agentwidgets.planner", module = "widgets.planner.planner" },
+  { name = "com.agentwidgets.checklist", module = "widgets.checklist.checklist", version = "1.0.0" },
+  { name = "com.agentwidgets.planner", module = "widgets.planner.planner", version = "1.0.0" },
 }
+
+if not (rex and rex.plugin) then
+  -- Lua block types arrived in Rex 1.1.0-preview.2; older servers skip them.
+  if rex and rex.log then
+    rex.log("warn", "agent-widgets: this Rex has no rex.plugin; widgets need Rex 1.1.0-preview.2 or newer")
+  end
+  return widgets
+end
 
 for _, w in ipairs(widgets) do
   rex.plugin{ name = w.name, module = prefix .. w.module }
 end
+
+return widgets

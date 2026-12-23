@@ -30,10 +30,10 @@ write(wrapper, "#!/bin/sh\nexec '" .. rex.args.rex .. "' -S 'unix://" .. rex.arg
 
 -- Run the opener with a clean Rex environment: the server was started from
 -- a shell that may itself be inside Rex.
-local function open(extra_env)
+local function open(extra_env, target)
   local argv = { "env", "-u", "REX_BLOCK", "-u", "REX_SESSION", "REX=" .. wrapper }
   for _, e in ipairs(extra_env or {}) do argv[#argv + 1] = e end
-  for _, a in ipairs({ "sh", rex.args.root .. "/scripts/widgets-open.sh", dir .. "/repo" }) do argv[#argv + 1] = a end
+  for _, a in ipairs({ "sh", rex.args.root .. "/scripts/widgets-open.sh", target or (dir .. "/repo") }) do argv[#argv + 1] = a end
   return rex.exec(argv)
 end
 
@@ -104,6 +104,93 @@ t.test("REX_SESSION picks the session", function()
   r = open({ "REX_SESSION=" .. sid })
   t.not_contains(r.stdout, "opened")
 end)
+
+-- Layout entries: their own session, panes by label.
+rex.exec{ "mkdir", "-p", dir .. "/layout" }
+write(dir .. "/layout/PROJECT.md", "# Layout\n- [ ] c\n")
+write(dir .. "/layout/widgets.json", [[{ "version": 1, "widgets": [
+  { "session": "wl-layout",
+    "requires": { "com.agentwidgets.nope.nope": "^1" },
+    "children": [
+      { "flavor": "com.agentwidgets.planner.planner", "label": "lt:plan", "file": "PROJECT.md" },
+      { "flavor": "com.agentwidgets.checklist.checklist", "label": "lt:todo", "split": "right", "ratio": 30, "anchor": "lt:plan",
+        "options": { "title": "todo" } },
+      { "flavor": "com.agentwidgets.nope.nope", "label": "lt:nope", "anchor": "lt:plan" },
+      { "flavor": "com.agentwidgets.checklist.checklist", "label": "lt:after", "anchor": "lt:nope" } ] } ] }]])
+
+local function layout_blocks()
+  local sid
+  for _, s in ipairs((cli("ls", "--json") or {}).sessions or {}) do
+    if s.label == "wl-layout" then sid = s.session_id end
+  end
+  if not sid then return nil end
+  local labels, flavors = {}, {}
+  for _, b in ipairs((cli("block", "ls", "-s", sid, "--json") or {}).blocks or {}) do
+    labels[#labels + 1] = b.label
+    flavors[b.label] = b.flavor
+  end
+  table.sort(labels)
+  return sid, labels, flavors
+end
+
+t.test("a layout entry creates its session and only its panes, replacing the default shell", function()
+  local r = open(nil, dir .. "/layout")
+  t.eq(r.code, 0, r.stdout .. r.stderr)
+  t.contains(r.stdout, "created  session wl-layout")
+  t.contains(r.stderr, "requires com.agentwidgets.nope.nope ^1 isn't installed")
+  t.contains(r.stderr, "child lt:after is anchored on lt:nope")
+  local sid, labels, flavors = layout_blocks()
+  t.ok(sid, "session wl-layout exists")
+  t.eq(labels, { "lt:plan", "lt:todo" }, "no stray shell, nope and after skipped")
+  t.eq(flavors["lt:todo"], "com.agentwidgets.checklist.checklist")
+end)
+
+t.test("opening a layout twice creates nothing", function()
+  local before = select(2, layout_blocks())
+  local r = open(nil, dir .. "/layout")
+  t.eq(r.code, 0, r.stdout .. r.stderr)
+  t.not_contains(r.stdout, "opened")
+  t.not_contains(r.stdout, "created")
+  t.contains(r.stdout, "open     wl-layout/lt:plan (already in block:")
+  local sessions = 0
+  for _, s in ipairs((cli("ls", "--json") or {}).sessions or {}) do if s.label == "wl-layout" then sessions = sessions + 1 end end
+  t.eq(sessions, 1, "one session")
+  t.eq(select(2, layout_blocks()), before)
+end)
+
+t.test("a pane the user closed comes back, anchored on the open ones", function()
+  local sid = layout_blocks()
+  local todo
+  for _, b in ipairs((cli("block", "ls", "-s", sid, "--json") or {}).blocks or {}) do
+    if b.label == "lt:todo" then todo = b.block_id end
+  end
+  rex.exec{ wrapper, "block", "close", "-s", sid, todo }
+  t.eq(select(2, layout_blocks()), { "lt:plan" })
+  local r = open(nil, dir .. "/layout")
+  t.eq(r.code, 0, r.stdout .. r.stderr)
+  t.contains(r.stdout, "opened   wl-layout/lt:todo")
+  t.not_contains(r.stdout, "lt:plan in")
+  t.eq(select(2, layout_blocks()), { "lt:plan", "lt:todo" })
+end)
+
+t.test("--dry-run lists the layout's steps and opens nothing", function()
+  local argv = { "env", "-u", "REX_BLOCK", "-u", "REX_SESSION", "REX=" .. wrapper, "sh", rex.args.root .. "/scripts/widgets-open.sh", "--dry-run", dir .. "/layout" }
+  local r = rex.exec(argv)
+  local plan = rex.json.decode(r.stdout)
+  t.eq(plan.layouts[1].session, "wl-layout")
+  t.eq(#plan.layouts[1].create, 0)
+  t.eq(#plan.layouts[1].existing, 2)
+  t.eq(plan.plan_files, { dir .. "/layout/PROJECT.md" })
+end)
+
+do
+  local sid = layout_blocks()
+  if sid then
+    for _, w in ipairs((cli("window", "ls", "-s", sid, "--json") or {}).windows or {}) do
+      rex.exec{ wrapper, "window", "close", "-s", sid, w.window_id }
+    end
+  end
+end
 
 -- Close what we opened.
 local closed = {}

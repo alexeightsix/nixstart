@@ -126,6 +126,171 @@ t.test("normalize, join and find_argv", function()
   t.contains(argv, ") -prune -o -type f -name widgets.json -print")
 end)
 
+t.test("SKIP_DIRS comes from scripts/lib/skip-dirs", function()
+  local f = assert(io.open(rex.args.root .. "/scripts/lib/skip-dirs"))
+  local names = {}
+  for line in f:lines() do if not line:match("^#") and line:match("%S") then names[#names + 1] = line end end
+  f:close()
+  t.eq(W.SKIP_DIRS, names)
+  t.contains(table.concat(names, " "), ".git node_modules")
+end)
+
+t.test("files outside the repo are refused: ../, absolute paths and symlinks", function()
+  files["/etc/passwd"], files["/other/PROJECT.md"] = true, true
+  local r = W.resolve("/r/sub/widgets.json", [[{ "widgets": [
+    { "flavor": "com.agentwidgets.planner.planner", "file": "../PROJECT.md" },
+    { "flavor": "com.agentwidgets.planner.planner", "file": "../../other/PROJECT.md" },
+    { "flavor": "com.agentwidgets.planner.planner", "file": "/etc/passwd" },
+    { "flavor": "com.agentwidgets.planner.planner", "file": "PROJECT.md" } ] }]],
+    { decode = rex.json.decode, exists = ctx.exists, root = "/r",
+      realpath = function(p) if p == "/r/sub/PROJECT.md" then return "/other/PROJECT.md" end return p end })
+  files["/etc/passwd"], files["/other/PROJECT.md"] = nil, nil
+  t.eq(#r.widgets, 1, "../ within the repo is fine")
+  t.eq(r.widgets[1].path, "/r/PROJECT.md")
+  t.eq(#r.problems, 3)
+  t.contains(r.problems[1], "/other/PROJECT.md is outside the repo (/r)")
+  t.contains(r.problems[2], "/etc/passwd is outside the repo")
+  t.contains(r.problems[3], "/r/sub/PROJECT.md is outside the repo", "a symlink out of the repo")
+  t.ok(W.inside("/r", "/r") and W.inside("/r/a/b", "/r/") and not W.inside("/rx", "/r"), "inside()")
+end)
+
+t.test("the wtf widget gets the widgets.json folder as root", function()
+  local r = W.resolve("/r/widgets.json", '{"widgets":[{"flavor":"com.agentwidgets.wtf.wtf","label":"wtf","options":{"fathom":true}}]}',
+    { decode = rex.json.decode })
+  t.eq(r.widgets[1].options, { fathom = true, root = "/r" })
+end)
+
+t.test("semver: ^, ~, exact, partial versions and *", function()
+  local cases = {
+    { "1.4.2", "^1", true }, { "1.4.2", "^1.4", true }, { "1.4.2", "^1.5", false }, { "2.0.0", "^1", false },
+    { "1.0.0", "^1.0.0", true }, { "0.3.1", "^0.3", true }, { "0.4.0", "^0.3", false }, { "0.0.4", "^0.0.4", true },
+    { "0.0.5", "^0.0.4", false }, { "1.4.9", "~1.4", true }, { "1.5.0", "~1.4", false }, { "1.9.0", "~1", true },
+    { "1.4.2", "1.4.2", true }, { "1.4.3", "1.4.2", false }, { "1.4.3", "1.4", true }, { "1.4.2", "*", true },
+    { "1.4.2", "", true }, { "v1.2.3", "^1.2", true }, { "1.2.3-rc.1", "~1.2", true }, { "0.9.0", "^1", false },
+  }
+  for _, c in ipairs(cases) do
+    t.eq(W.satisfies(c[1], c[2]), c[3], c[1] .. " in " .. c[2])
+  end
+  t.eq({ W.satisfies("1.0.0", ">=1") }, { nil, 'bad version range ">=1" (use ^1.2, ~1.2, 1.2.3 or *)' })
+  t.eq(W.satisfies("x", "^1"), nil)
+end)
+
+local vctx = {
+  decode = rex.json.decode, exists = ctx.exists,
+  flavors = { [PLANNER] = true, [CHECKLIST] = true, ["com.example.logs.logs"] = true, ["com.agentwidgets.wtf.wtf"] = true },
+  versions = { ["com.agentwidgets.planner"] = "1.0.0", ["com.agentwidgets.checklist"] = "1.2.0" },
+}
+
+t.test("check_requirement: missing, mismatched, undeclared version, and met", function()
+  t.eq(W.check_requirement(CHECKLIST, "^1.1", vctx), true)
+  local ok, msg = W.check_requirement(CHECKLIST, "^2", vctx)
+  t.eq(ok, false)
+  t.contains(msg, "1.2.0 doesn't match ^2; it ships with agent-widgets")
+  ok, msg = W.check_requirement("com.agentwidgets.nope.nope", "^1", vctx)
+  t.contains(msg, "isn't installed; it ships with agent-widgets")
+  ok, msg = W.check_requirement("com.example.other.other", "^1", vctx)
+  t.contains(msg, "isn't installed; install the plugin that provides it")
+  ok, msg = W.check_requirement("com.example.logs.logs", "^1", vctx)
+  t.eq(ok, false, "no declared version only satisfies *")
+  t.contains(msg, "has no declared version")
+  t.eq(W.check_requirement("com.example.logs.logs", "*", vctx), true)
+end)
+
+t.test("requires on a widget entry opens the required widgets first, once; a missing one skips only its pane", function()
+  local r = W.resolve("/r/widgets.json", [[{ "widgets": [
+    { "flavor": "com.agentwidgets.planner.planner", "file": "PROJECT.md",
+      "requires": { "com.agentwidgets.checklist.checklist": "^1", "com.agentwidgets.nope.nope": "^1" } },
+    { "flavor": "com.agentwidgets.planner.planner", "file": "docs/plan.md",
+      "requires": { "com.agentwidgets.checklist.checklist": "~1.2" } } ] }]], vctx)
+  local got = {}
+  for i, w in ipairs(r.widgets) do got[i] = w.flavor .. ":" .. tostring(w.label or w.path) end
+  t.eq(got, { CHECKLIST .. ":checklist", PLANNER .. ":/r/PROJECT.md", PLANNER .. ":/r/docs/plan.md" })
+  t.eq(r.widgets[1].required_by, PLANNER)
+  t.eq(#r.problems, 1)
+  t.contains(r.problems[1], "widget 1: requires com.agentwidgets.nope.nope ^1 isn't installed")
+  t.contains(r.problems[1], "its pane is skipped")
+end)
+
+local LAYOUT = [[{ "version": 1, "widgets": [
+  { "session": "my-app",
+    "requires": { "com.example.logs.logs": "*", "com.agentwidgets.checklist.checklist": "^9" },
+    "children": [
+      { "flavor": "com.agentwidgets.planner.planner", "label": "bw:plan", "file": "PROJECT.md" },
+      { "flavor": "com.agentwidgets.checklist.checklist", "label": "bw:todo", "split": "right", "ratio": 22, "anchor": "bw:plan" },
+      { "flavor": "com.agentwidgets.wtf.wtf", "label": "bw:wtf", "split": "left", "ratio": 24, "anchor": "bw:plan" },
+      { "flavor": "com.example.nope.nope", "label": "bw:nope", "anchor": "bw:plan" },
+      { "flavor": "com.agentwidgets.planner.planner", "file": "docs/plan.md" },
+      { "flavor": "com.agentwidgets.planner.planner", "label": "bw:plan", "file": "docs/plan.md" } ] } ] }]]
+
+t.test("a layout entry: children by label, requires checked, a missing widget skips only its pane", function()
+  local r = W.resolve("/r/widgets.json", LAYOUT, vctx)
+  t.eq(#r.widgets, 0, "layout children don't open beside you")
+  t.eq(#r.layouts, 1)
+  local l = r.layouts[1]
+  t.eq(l.session, "my-app")
+  local got = {}
+  for i, c in ipairs(l.children) do got[i] = c.label .. "<" .. tostring(c.anchor) end
+  t.eq(got, { "bw:plan<nil", "bw:wtf<bw:plan", "logs<bw:plan" }, "checklist (^9) and nope skipped; logs added below the first child")
+  t.eq(l.children[1].options, { path = "/r/PROJECT.md" })
+  t.eq(l.children[2].options, { root = "/r" })
+  t.eq({ l.children[3].split, l.children[3].ratio, l.children[3].flavor }, { "below", 30, "com.example.logs.logs" })
+  local all = table.concat(r.problems, "\n")
+  t.contains(all, "requires com.agentwidgets.checklist.checklist 1.2.0 doesn't match ^9")
+  t.contains(all, "child bw:todo: skipped, since its widget isn't available")
+  t.contains(all, "child bw:nope: flavor com.example.nope.nope isn't offered")
+  t.contains(all, "a child needs a label")
+  t.contains(all, "label bw:plan is used twice")
+end)
+
+t.test("a layout entry is only a container: flavor plus children is refused, and children can't be empty", function()
+  local r = W.resolve("/r/widgets.json", [[{ "widgets": [
+    { "flavor": "com.agentwidgets.planner.planner", "file": "PROJECT.md", "children": [ { "flavor": "x.y.z", "label": "a" } ] },
+    { "children": [] },
+    { "session": "  ", "children": [ { "flavor": "com.agentwidgets.checklist.checklist", "label": "a" } ] } ] }]], vctx)
+  t.eq({ #r.layouts, #r.widgets, #r.problems }, { 0, 0, 3 })
+  t.contains(r.problems[1], "can't have both flavor and children")
+  t.contains(r.problems[2], "children must be a non-empty list")
+  t.contains(r.problems[3], "session must be a name")
+end)
+
+t.test("session names: session, else the origin repo name, else the folder", function()
+  t.eq(W.session_name("mine", "/r/app", "git@github.com:o/name.git"), "mine")
+  t.eq(W.session_name(nil, "/r/app", "git@github.com:o/name.git"), "name")
+  t.eq(W.session_name(nil, "/r/app", "https://github.com/o/name"), "name")
+  t.eq(W.session_name(nil, "/r/app", "https://github.com/o/name.git/\n"), "name")
+  t.eq(W.session_name(nil, "/r/my-app", nil), "my-app")
+  local r = W.resolve("/r/my-app/widgets.json", '{"widgets":[{"children":[{"flavor":"' .. CHECKLIST .. '","label":"a"}]}]}',
+    { decode = rex.json.decode, origin = function(d) return d == "/r/my-app" and "git@host:team/shop.git" or nil end })
+  t.eq(r.layouts[1].session, "shop")
+end)
+
+t.test("layout_steps creates only missing labels, anchored on open or earlier panes", function()
+  local l = { source = "w.json", children = {
+    { flavor = "a", label = "c" }, { flavor = "b", label = "t", anchor = "c" },
+    { flavor = "b", label = "u", anchor = "t" }, { flavor = "b", label = "v", anchor = "gone" } } }
+  local create, existing, problems = W.layout_steps(l, {})
+  local got = {}
+  for i, s in ipairs(create) do got[i] = s.label .. ":" .. tostring(s.first or s.anchor_id or s.anchor) end
+  t.eq(got, { "c:true", "t:c", "u:t" })
+  t.contains(problems[1], "child v is anchored on gone")
+  create, existing = W.layout_steps(l, { c = "block:1", t = "block:2", u = "block:3" })
+  t.eq(#create, 0)
+  t.eq(#existing, 3)
+  create = W.layout_steps(l, { c = "block:1", u = "block:3" })
+  t.eq({ #create, create[1].label, create[1].anchor_id }, { 1, "t", "block:1" }, "a closed pane comes back")
+end)
+
+t.test("plan_files covers planners in layouts too", function()
+  local r = W.resolve("/r/widgets.json", LAYOUT, vctx)
+  t.eq(W.plan_files(r.widgets, r.layouts), { "/r/PROJECT.md" })
+end)
+
+t.test("versions come from plugins.lua's widgets table", function()
+  local v = P.versions(rex.args.root)
+  t.ok(v["com.agentwidgets.planner"] and W.parse_version(v["com.agentwidgets.planner"]), "planner has a version")
+  t.ok(v["com.agentwidgets.checklist"], "checklist has a version")
+end)
+
 -- Against this server: a scratch repo with two widgets.json files.
 local dir = rex.exec{ "mktemp", "-d" }.stdout:gsub("%s+$", "")
 local function write(path, s)
