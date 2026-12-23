@@ -32,6 +32,9 @@ M.FILE_OPTION = { [M.PLANNER] = "path" }
 M.FILE_REQUIRED = { [M.PLANNER] = true }
 M.FILE_DEFAULT = {}
 M.DIR_OPTION = {}
+-- Compose logs: an optional compose file, and the folder to find one in.
+M.FILE_OPTION["com.agentwidgets.composelogs.composelogs"] = "compose"
+M.DIR_OPTION["com.agentwidgets.composelogs.composelogs"] = "dir"
 -- Directories never searched for widgets.json.
 M.SKIP_DIRS = { ".git", "node_modules", ".direnv", ".venv", "venv", "target", "dist", "build", "result", ".cache", "vendor", "__pycache__" }
 
