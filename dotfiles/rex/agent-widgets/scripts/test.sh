@@ -18,7 +18,8 @@ for dir in "$ROOT"/widgets/*/ "$ROOT"/; do
     [ -e "$test" ] || continue
     session=$(trex new "test-$name" --json | sed -n 's/.*"session_id": *"\([^"]*\)".*/\1/p' | head -1)
     echo "== ${test#$ROOT/}"
-    if trex do -s "$session" "$test" root="$ROOT" >"$SERVER_DIR/out" 2>&1; then :; else failed=1; fi
+    # rex= and sock= let a test run this repo's scripts against the throwaway server.
+    if trex do -s "$session" "$test" root="$ROOT" rex="$(command -v "$REX")" sock="$SOCK" >"$SERVER_DIR/out" 2>&1; then :; else failed=1; fi
     # rex do prints the script's output, then its return value as JSON.
     grep -v '^{' "$SERVER_DIR/out" || true
   done

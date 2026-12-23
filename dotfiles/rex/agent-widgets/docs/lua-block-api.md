@@ -110,6 +110,19 @@ From `rex do` scripts, `rex.exec`, `rex.call("session.list_blocks", { session_id
 `rex.call("block_creator.list", ...)` work too. `rex.args` parses
 `key=value` arguments, and numbers arrive as numbers.
 
+**`rex do` without `-s` runs in a new session of its own**, and `rex block new`
+without `-s` picks a session itself, or fails with "block target default is
+ambiguous: multiple sessions are available" when there are several. A script
+that plans in one step and opens in another must pass the same `-s` to both.
+Seen with 1.1.0-preview.2 on December 23, 2026.
+
+Inside a long-running `rex do` script, `rex.call("session.list_blocks", ...)`
+didn't show blocks that *another process* had just created in that session,
+while `rex block ls -s` from the CLI did. A fresh `rex do` run sees them. Blocks
+the script creates itself show up at once. `rex.block(id)` reaches only blocks
+in the script's own session. Seen once, in tests/widgets_open_test.lua, with
+1.1.0-preview.2 on December 23, 2026. Not checked further.
+
 ## Drawing: `frame`
 
 `frame` is a `rex.tui.frame` userdata with `frame.width` and `frame.height`.
