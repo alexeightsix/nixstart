@@ -1,4 +1,4 @@
--- Screenshot scenes for the blockwire workspace spike (reads a live editor; never writes).
+-- Screenshot scenes for the blockwire workspace (reads a live editor; never writes to it).
 --   rex do -s SESSION widgets/blockwire/screenshots.lua root="$PWD" out=widgets/blockwire/screenshots [editor=http://127.0.0.1:7070] [route=route1]
 package.path = rex.args.root .. "/?.lua;" .. package.path
 local svg = require("scripts.lib.term_svg")
@@ -41,7 +41,7 @@ shot(canvas, "routes", 90, 24, "bw:canvas · Routes")
 
 local tw, tree = open("com.agentwidgets.blockwire.tree", { editor = EDITOR }, 44, 24)
 wins[#wins + 1] = tw
-canvas:call("select", { route = ROUTE })
+canvas:call("place", { route = ROUTE })
 wait_for(canvas, "▼")
 shot(canvas, "pipeline", 90, 24, "bw:canvas · pipeline")
 wait_for(tree, "● live")
@@ -53,9 +53,13 @@ shot(canvas, "synced", 90, 24, "bw:canvas · follows the tree")
 print("canvas: " .. rex.json.encode(canvas:call("get", {})))
 print("tree:   " .. rex.json.encode(tree:call("get", {})))
 
-local dw, down = open("com.agentwidgets.blockwire.workspace", { editor = "http://127.0.0.1:7999" }, 90, 10)
+local dw, down = open("com.agentwidgets.blockwire.workspace",
+  { editor = "http://127.0.0.1:7999", project = "/home/vm/dev/test/my-app/project.json" }, 90, 12)
 wins[#wins + 1] = dw
-wait_for(down, "not reachable")
-shot(down, "editor-down", 90, 10, "bw:canvas · editor down")
+wait_for(down, "start it")
+shot(down, "editor-down", 90, 12, "bw:canvas · editor down")
+down:input{ parts = { { key = "s" } } }
+wait_for(down, "Start the editor")
+shot(down, "start-confirm", 90, 12, "bw:canvas · start the editor?")
 
 for _, w in ipairs(wins) do rex.session.close_window{ window_id = w.window_id } end

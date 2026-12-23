@@ -1,5 +1,6 @@
--- blockwire workspace: pure model (no rex calls). M1 spike.
--- Derives the views the panes draw from a decoded project.json.
+-- blockwire workspace: pure model (no rex calls).
+-- Derives the views the panes draw from a decoded project.json, and holds the
+-- other logic that needs no Rex: URL and argv checks, and the SSE parser.
 local M = {}
 
 local SHARED = { database = true, cache = true, constant = true, openapi = true, cookie = true }
@@ -139,6 +140,139 @@ function M.tree(ix, selected_route)
     if SHARED[b.kind] then rows[#rows + 1] = { depth = 1, label = b.name or b.id, kind = b.kind, id = b.id } end
   end
   return rows
+end
+
+---------------------------------------------------------------------------
+-- The editor's address, and the `serve` command (§2.5 of the design doc)
+---------------------------------------------------------------------------
+
+-- "http://127.0.0.1:7070" -> "127.0.0.1:7070" (port 80 when there is none).
+-- Call it only on a URL that editor_url accepted.
+function M.addr(url)
+  local hp = url:match("^http://(.+)$") or url
+  if hp:match("^%[.-%]:%d+$") or hp:match("^[^:%[]+:%d+$") then return hp end
+  return hp .. ":80"
+end
+
+M.DEFAULT_SERVE = { "blockwire", "serve", "-project", "{project}", "-addr", "{addr}" }
+
+-- Replace every {name} in s whose name is in vars, in one pass, as plain
+-- text: a substituted value is never scanned again, and unknown {words} stay.
+local function substitute(s, vars)
+  return (s:gsub("{(%w+)}", function(name)
+    local v = vars[name]
+    if v == nil then return nil end
+    return tostring(v) -- a function's result is used as is (no % escapes)
+  end))
+end
+
+-- The argv that "start it" runs. `serve` must be a non-empty list of strings
+-- (never a shell string: it never goes through sh -c). {project} and {addr}
+-- are replaced inside each element separately, as plain text, so a value can
+-- never add or split arguments. Returns argv, or nil, err.
+function M.serve_argv(serve, vars)
+  serve = serve or M.DEFAULT_SERVE
+  if type(serve) ~= "table" or #serve == 0 then
+    return nil, "serve must be a list of arguments, such as [\"blockwire\",\"serve\",…]"
+  end
+  local n = 0
+  for _ in pairs(serve) do n = n + 1 end
+  if n ~= #serve then return nil, "serve must be a list of arguments, not an object" end
+  local argv = {}
+  for i, a in ipairs(serve) do
+    if type(a) ~= "string" then return nil, "serve argument " .. i .. " is not a string" end
+    argv[i] = substitute(a, { project = vars.project or "", addr = vars.addr or "" })
+  end
+  if argv[1] == "" then return nil, "serve has an empty program name" end
+  return argv
+end
+
+-- An argv as one line for people to read: plain words stay bare, anything
+-- else is single-quoted the way a POSIX shell would read it back.
+function M.quote_argv(argv)
+  local out = {}
+  for i, a in ipairs(argv) do
+    if a ~= "" and not a:find("[^%w%-%._/:=@+,]") then
+      out[i] = a
+    else
+      out[i] = "'" .. a:gsub("'", "'\\''") .. "'"
+    end
+  end
+  return table.concat(out, " ")
+end
+
+---------------------------------------------------------------------------
+-- Server-sent events
+---------------------------------------------------------------------------
+
+M.SSE_MAX = 256 * 1024 -- longest data kept for one event; longer ones are cut and marked
+
+-- A parser for an SSE byte stream that arrives in chunks of any size.
+-- p:feed(chunk) returns the events it completed: { event = "name", data = "...", truncated? }.
+function M.sse_parser()
+  local p = { buf = "", event = nil, data = {}, size = 0, cut = false }
+  function p:line(line)
+    if line:sub(-1) == "\r" then line = line:sub(1, -2) end
+    if line == "" then
+      if self.event or #self.data > 0 then
+        local ev = { event = self.event or "message", data = table.concat(self.data, "\n"), truncated = self.cut or nil }
+        self.event, self.data, self.size, self.cut = nil, {}, 0, false
+        return ev
+      end
+      return nil
+    end
+    if line:sub(1, 1) == ":" then return nil end -- comment (pings)
+    local field, value = line:match("^([^:]*):? ?(.*)$")
+    if field == "event" then
+      self.event = value
+    elseif field == "data" then
+      if self.size + #value > M.SSE_MAX then
+        self.cut = true
+      else
+        self.data[#self.data + 1] = value
+        self.size = self.size + #value
+      end
+    end
+    return nil
+  end
+  function p:feed(chunk)
+    local out = {}
+    self.buf = self.buf .. (chunk or "")
+    while true do
+      local nl = self.buf:find("\n", 1, true)
+      if not nl then break end
+      local ev = self:line(self.buf:sub(1, nl - 1))
+      self.buf = self.buf:sub(nl + 1)
+      if ev then out[#out + 1] = ev end
+    end
+    -- A line longer than SSE_MAX without a newline: keep only its start.
+    if #self.buf > M.SSE_MAX then self.buf = self.buf:sub(1, M.SSE_MAX); self.cut = true end
+    return out
+  end
+  return p
+end
+
+---------------------------------------------------------------------------
+-- Places
+---------------------------------------------------------------------------
+
+-- The route (or schedule) a block belongs to: itself, the nearest one up its
+-- parent chain, or the first route whose pipeline contains it. nil if none.
+function M.route_of(ix, block_id)
+  local b = ix.byid[block_id]
+  if not b then return nil end
+  local seen, cur = {}, b
+  while cur and not seen[cur.id] do
+    if cur.kind == "route" or cur.kind == "schedule" then return cur.id end
+    seen[cur.id] = true
+    cur = cur.parent and ix.byid[cur.parent]
+  end
+  for _, r in ipairs(M.routes(ix)) do
+    for _, s in ipairs(M.pipeline(ix, r.id)) do
+      if s.id == block_id then return r.id end
+    end
+  end
+  return nil
 end
 
 return M

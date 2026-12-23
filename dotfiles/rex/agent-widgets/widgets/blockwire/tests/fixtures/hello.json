@@ -1,0 +1,1994 @@
+{
+  "formatVersion": 7,
+  "name": "hello",
+  "module": "example.com/hello",
+  "types": {
+    "Form": {
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "Name",
+          "type": "string"
+        },
+        {
+          "name": "Email",
+          "type": "string"
+        },
+        {
+          "name": "Password",
+          "type": "string"
+        },
+        {
+          "name": "PasswordConfirmation",
+          "type": "string"
+        }
+      ]
+    },
+    "FormErrors": {
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "Name",
+          "type": "string"
+        },
+        {
+          "name": "Email",
+          "type": "string"
+        },
+        {
+          "name": "Password",
+          "type": "string"
+        },
+        {
+          "name": "General",
+          "type": "string"
+        }
+      ]
+    },
+    "User": {
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "ID",
+          "type": "int64"
+        },
+        {
+          "name": "Name",
+          "type": "string"
+        },
+        {
+          "name": "Email",
+          "type": "string"
+        }
+      ]
+    },
+    "UserRow": {
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "ID",
+          "type": "int64"
+        },
+        {
+          "name": "Name",
+          "type": "string"
+        },
+        {
+          "name": "Email",
+          "type": "string"
+        },
+        {
+          "name": "PasswordHash",
+          "type": "string"
+        },
+        {
+          "name": "CreatedAt",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "appName",
+      "kind": "data",
+      "name": "AppName",
+      "description": "Stores the starter app's brand name so every page header and title match.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "config": {
+        "value": "Blockwire"
+      },
+      "outputs": [
+        {
+          "name": "value",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "id": "noErrors",
+      "kind": "data",
+      "name": "NoProblems",
+      "description": "Provides an empty form-error set when rendering fresh login and sign-up pages.",
+      "position": {
+        "x": 0,
+        "y": 100
+      },
+      "config": {
+        "value": {}
+      },
+      "outputs": [
+        {
+          "name": "value",
+          "type": "FormErrors"
+        }
+      ]
+    },
+    {
+      "id": "db",
+      "kind": "database",
+      "name": "Users DB",
+      "description": "Opens the SQLite users database and creates the users table on first startup.",
+      "position": {
+        "x": 0,
+        "y": 200
+      },
+      "config": {
+        "driver": "sqlite",
+        "path": "hello.db",
+        "pathEnv": "DATABASE_PATH",
+        "schema": "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)"
+      },
+      "outputs": [
+        {
+          "name": "db",
+          "type": "db"
+        }
+      ]
+    },
+    {
+      "id": "findUser",
+      "kind": "query",
+      "name": "FindUserByID",
+      "description": "Fetches the signed-in user's name and email from SQLite for the dashboard.",
+      "position": {
+        "x": 300,
+        "y": 200
+      },
+      "config": {
+        "mode": "one",
+        "sql": "SELECT id, name, email FROM users WHERE id = ?"
+      },
+      "inputs": [
+        {
+          "name": "db",
+          "type": "db"
+        },
+        {
+          "name": "id",
+          "type": "int64"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "user",
+          "type": "User"
+        },
+        {
+          "name": "found",
+          "type": "bool"
+        }
+      ],
+      "gates": [
+        {
+          "input": "id",
+          "op": "nonzero",
+          "else": "skip"
+        }
+      ]
+    },
+    {
+      "id": "findByEmail",
+      "kind": "query",
+      "name": "FindUserByEmail",
+      "description": "Looks up an existing user row by email in SQLite during login.",
+      "position": {
+        "x": 300,
+        "y": 300
+      },
+      "config": {
+        "mode": "one",
+        "sql": "SELECT id, name, email, password_hash, created_at FROM users WHERE email = ?"
+      },
+      "inputs": [
+        {
+          "name": "db",
+          "type": "db"
+        },
+        {
+          "name": "email",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "row",
+          "type": "UserRow"
+        },
+        {
+          "name": "found",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "id": "insertUser",
+      "kind": "query",
+      "name": "InsertUser",
+      "description": "Inserts a validated new user account and password hash into SQLite.",
+      "position": {
+        "x": 300,
+        "y": 400
+      },
+      "config": {
+        "conflictMessage": "email already registered",
+        "mode": "exec",
+        "sql": "INSERT INTO users (name, email, password_hash, created_at) VALUES (?, ?, ?, ?)"
+      },
+      "inputs": [
+        {
+          "name": "db",
+          "type": "db"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "email",
+          "type": "string"
+        },
+        {
+          "name": "passwordHash",
+          "type": "string"
+        },
+        {
+          "name": "createdAt",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "rowsAffected",
+          "type": "int64"
+        },
+        {
+          "name": "lastInsertID",
+          "type": "int64"
+        }
+      ],
+      "gates": [
+        {
+          "input": "passwordHash",
+          "op": "nonzero",
+          "else": "skip"
+        }
+      ]
+    },
+    {
+      "id": "session",
+      "kind": "middleware",
+      "name": "Session",
+      "description": "Verifies the signed session cookie on each request to identify logged-in users.",
+      "position": {
+        "x": 600,
+        "y": 0
+      },
+      "config": {
+        "file": "blocks/session/block.go"
+      },
+      "outputs": [
+        {
+          "name": "next",
+          "type": "flow"
+        },
+        {
+          "name": "authenticated",
+          "type": "bool"
+        },
+        {
+          "name": "userID",
+          "type": "int64"
+        },
+        {
+          "name": "secure",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "id": "emptyForm",
+      "kind": "data",
+      "name": "EmptyForm",
+      "description": "Provides blank form values when first displaying the login or sign-up page.",
+      "position": {
+        "x": 600,
+        "y": 100
+      },
+      "config": {
+        "value": {}
+      },
+      "outputs": [
+        {
+          "name": "form",
+          "type": "Form"
+        }
+      ]
+    },
+    {
+      "id": "formEmail",
+      "kind": "logic",
+      "name": "FormEmail",
+      "description": "Trims and lowercases the submitted login email before looking up the account.",
+      "position": {
+        "x": 600,
+        "y": 200
+      },
+      "config": {
+        "file": "blocks/formemail/block.go"
+      },
+      "inputs": [
+        {
+          "name": "form",
+          "type": "Form"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "email",
+          "type": "string"
+        },
+        {
+          "name": "form",
+          "type": "Form"
+        }
+      ]
+    },
+    {
+      "id": "siteLayout",
+      "kind": "layout",
+      "name": "Site",
+      "description": "Defines the shared HTML page shell, title and Tailwind styling for every page.",
+      "position": {
+        "x": 900,
+        "y": -320
+      },
+      "config": {
+        "engine": "html",
+        "template": "\u003c!doctype html\u003e\n\u003chtml lang=\"en\" class=\"h-full bg-slate-50\"\u003e\n\u003chead\u003e\n\u003cmeta charset=\"utf-8\"\u003e\n\u003cmeta name=\"viewport\" content=\"width=device-width, initial-scale=1\"\u003e\n\u003ctitle\u003e{{block \"title\" .}}{{.AppName}}{{end}}\u003c/title\u003e\n\u003cscript src=\"https://cdn.tailwindcss.com\"\u003e\u003c/script\u003e\n{{block \"head\" .}}{{end}}\u003c/head\u003e\n\u003cbody class=\"h-full font-sans text-slate-800 antialiased\"\u003e\n{{template \"content\" .}}\n\u003c/body\u003e\n\u003c/html\u003e\n"
+      }
+    },
+    {
+      "id": "splash",
+      "kind": "render",
+      "name": "Splash",
+      "description": "Renders the public welcome page with login and registration links for guests.",
+      "position": {
+        "x": 900,
+        "y": 0
+      },
+      "config": {
+        "engine": "html",
+        "layoutRef": "Site",
+        "template": "\u003cmain class=\"min-h-full flex flex-col items-center justify-center px-6 py-24 text-center\"\u003e\n  \u003cdiv class=\"flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-2xl font-bold text-white shadow-lg\"\u003eB\u003c/div\u003e\n  \u003ch1 class=\"mt-8 text-5xl font-semibold tracking-tight text-slate-900\"\u003e{{.AppName}}\u003c/h1\u003e\n  \u003cp class=\"mt-4 max-w-md text-lg text-slate-600\"\u003eDesign your API on a canvas. Ship it as plain, fast Go.\u003c/p\u003e\n  \u003cdiv class=\"mt-10 flex items-center gap-3\"\u003e\n    \u003ca href=\"/login\" class=\"rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500\"\u003eLog in\u003c/a\u003e\n    \u003ca href=\"/register\" class=\"rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-slate-900 shadow-sm ring-1 ring-slate-300 hover:bg-slate-50\"\u003eRegister\u003c/a\u003e\n  \u003c/div\u003e\n\u003c/main\u003e"
+      },
+      "inputs": [
+        {
+          "name": "appName",
+          "type": "string"
+        },
+        {
+          "name": "authenticated",
+          "type": "bool"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "html",
+          "type": "html"
+        }
+      ],
+      "gates": [
+        {
+          "input": "authenticated",
+          "op": "false",
+          "else": "skip"
+        }
+      ]
+    },
+    {
+      "id": "dashboard",
+      "kind": "render",
+      "name": "Dashboard",
+      "description": "Renders the signed-in dashboard greeting the user by name with a logout form.",
+      "position": {
+        "x": 900,
+        "y": 0
+      },
+      "config": {
+        "engine": "html",
+        "layoutRef": "Site",
+        "template": "\u003cnav class=\"border-b border-slate-200 bg-white\"\u003e\n  \u003cdiv class=\"mx-auto flex h-16 max-w-4xl items-center justify-between px-6\"\u003e\n    \u003cspan class=\"text-lg font-semibold text-slate-900\"\u003e{{.AppName}}\u003c/span\u003e\n    \u003cform method=\"POST\" action=\"/logout\"\u003e\u003cbutton type=\"submit\" class=\"text-sm font-medium text-slate-600 hover:text-slate-900\"\u003eLog out\u003c/button\u003e\u003c/form\u003e\n  \u003c/div\u003e\n\u003c/nav\u003e\n\u003cmain class=\"mx-auto max-w-4xl px-6 py-12\"\u003e\n  \u003ch1 class=\"text-2xl font-semibold text-slate-900\"\u003eDashboard\u003c/h1\u003e\n  \u003cdiv class=\"mt-6 rounded-xl bg-white p-8 shadow-sm ring-1 ring-slate-200\"\u003e\n    \u003cp class=\"text-xl font-medium text-slate-900\"\u003eYou're logged in!\u003c/p\u003e\n    \u003cp class=\"mt-2 text-slate-600\"\u003eWelcome back, \u003cspan class=\"font-semibold\"\u003e{{if .User.Name}}{{.User.Name}}{{else}}friend{{end}}\u003c/span\u003e.\u003c/p\u003e\n    {{if .User.Email}}\u003cp class=\"mt-1 text-sm text-slate-500\"\u003e{{.User.Email}}\u003c/p\u003e{{end}}\n    \u003cform method=\"POST\" action=\"/logout\" class=\"mt-8\"\u003e\u003cbutton type=\"submit\" class=\"rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700\"\u003eLog out\u003c/button\u003e\u003c/form\u003e\n  \u003c/div\u003e\n\u003c/main\u003e"
+      },
+      "inputs": [
+        {
+          "name": "appName",
+          "type": "string"
+        },
+        {
+          "name": "authenticated",
+          "type": "bool"
+        },
+        {
+          "name": "user",
+          "type": "User"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "html",
+          "type": "html"
+        }
+      ],
+      "gates": [
+        {
+          "input": "authenticated",
+          "op": "true",
+          "else": "skip"
+        }
+      ]
+    },
+    {
+      "id": "loginPage",
+      "kind": "render",
+      "name": "LoginPage",
+      "description": "Renders the initial empty login page for guests.",
+      "position": {
+        "x": 900,
+        "y": 300
+      },
+      "config": {
+        "engine": "html",
+        "layoutRef": "Site",
+        "template": "\u003cmain class=\"flex min-h-full flex-col items-center justify-center px-6 py-12\"\u003e\n  \u003ca href=\"/\" class=\"text-xl font-semibold text-slate-900\"\u003e{{.AppName}}\u003c/a\u003e\n  \u003cdiv class=\"mt-8 w-full max-w-sm rounded-xl bg-white p-8 shadow-sm ring-1 ring-slate-200\"\u003e\n    \u003ch1 class=\"text-xl font-semibold text-slate-900\"\u003eLog in\u003c/h1\u003e\n    {{if .Errors.General}}\u003cdiv class=\"mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700\" role=\"alert\"\u003e{{.Errors.General}}\u003c/div\u003e{{end}}\n    \u003cform method=\"POST\" action=\"/login\" class=\"mt-6 space-y-5\"\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"email\" class=\"block text-sm font-medium text-slate-700\"\u003eEmail\u003c/label\u003e\n      \u003cinput id=\"email\" name=\"email\" type=\"email\" value=\"{{.Form.Email}}\" autocomplete=\"email\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      \n    \u003c/div\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"password\" class=\"block text-sm font-medium text-slate-700\"\u003ePassword\u003c/label\u003e\n      \u003cinput id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      \n    \u003c/div\u003e\n      \u003cbutton type=\"submit\" class=\"w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500\"\u003eLog in\u003c/button\u003e\n    \u003c/form\u003e\n  \u003c/div\u003e\n  \u003cp class=\"mt-6 text-sm text-slate-600\"\u003eNeed an account? \u003ca href=\"/register\" class=\"font-semibold text-indigo-600 hover:text-indigo-500\"\u003eRegister\u003c/a\u003e\u003c/p\u003e\n\u003c/main\u003e"
+      },
+      "inputs": [
+        {
+          "name": "appName",
+          "type": "string"
+        },
+        {
+          "name": "form",
+          "type": "Form"
+        },
+        {
+          "name": "errors",
+          "type": "FormErrors"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "html",
+          "type": "html"
+        }
+      ]
+    },
+    {
+      "id": "loginRetry",
+      "kind": "render",
+      "name": "LoginRetry",
+      "description": "Re-renders the login form with the submitted email and a generic credential error.",
+      "position": {
+        "x": 900,
+        "y": 400
+      },
+      "config": {
+        "engine": "html",
+        "layoutRef": "Site",
+        "template": "\u003cmain class=\"flex min-h-full flex-col items-center justify-center px-6 py-12\"\u003e\n  \u003ca href=\"/\" class=\"text-xl font-semibold text-slate-900\"\u003e{{.AppName}}\u003c/a\u003e\n  \u003cdiv class=\"mt-8 w-full max-w-sm rounded-xl bg-white p-8 shadow-sm ring-1 ring-slate-200\"\u003e\n    \u003ch1 class=\"text-xl font-semibold text-slate-900\"\u003eLog in\u003c/h1\u003e\n    {{if .Errors.General}}\u003cdiv class=\"mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700\" role=\"alert\"\u003e{{.Errors.General}}\u003c/div\u003e{{end}}\n    \u003cform method=\"POST\" action=\"/login\" class=\"mt-6 space-y-5\"\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"email\" class=\"block text-sm font-medium text-slate-700\"\u003eEmail\u003c/label\u003e\n      \u003cinput id=\"email\" name=\"email\" type=\"email\" value=\"{{.Form.Email}}\" autocomplete=\"email\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      \n    \u003c/div\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"password\" class=\"block text-sm font-medium text-slate-700\"\u003ePassword\u003c/label\u003e\n      \u003cinput id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      \n    \u003c/div\u003e\n      \u003cbutton type=\"submit\" class=\"w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500\"\u003eLog in\u003c/button\u003e\n    \u003c/form\u003e\n  \u003c/div\u003e\n  \u003cp class=\"mt-6 text-sm text-slate-600\"\u003eNeed an account? \u003ca href=\"/register\" class=\"font-semibold text-indigo-600 hover:text-indigo-500\"\u003eRegister\u003c/a\u003e\u003c/p\u003e\n\u003c/main\u003e"
+      },
+      "inputs": [
+        {
+          "name": "appName",
+          "type": "string"
+        },
+        {
+          "name": "form",
+          "type": "Form"
+        },
+        {
+          "name": "errors",
+          "type": "FormErrors"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "html",
+          "type": "html"
+        }
+      ]
+    },
+    {
+      "id": "registerPage",
+      "kind": "render",
+      "name": "RegisterPage",
+      "description": "Renders the initial empty account registration page for guests.",
+      "position": {
+        "x": 900,
+        "y": 500
+      },
+      "config": {
+        "engine": "html",
+        "layoutRef": "Site",
+        "template": "\u003cmain class=\"flex min-h-full flex-col items-center justify-center px-6 py-12\"\u003e\n  \u003ca href=\"/\" class=\"text-xl font-semibold text-slate-900\"\u003e{{.AppName}}\u003c/a\u003e\n  \u003cdiv class=\"mt-8 w-full max-w-sm rounded-xl bg-white p-8 shadow-sm ring-1 ring-slate-200\"\u003e\n    \u003ch1 class=\"text-xl font-semibold text-slate-900\"\u003eCreate your account\u003c/h1\u003e\n    {{if .Errors.General}}\u003cdiv class=\"mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700\" role=\"alert\"\u003e{{.Errors.General}}\u003c/div\u003e{{end}}\n    \u003cform method=\"POST\" action=\"/register\" class=\"mt-6 space-y-5\"\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"name\" class=\"block text-sm font-medium text-slate-700\"\u003eName\u003c/label\u003e\n      \u003cinput id=\"name\" name=\"name\" type=\"text\" value=\"{{.Form.Name}}\" autocomplete=\"name\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      {{if .Errors.Name}}\u003cp class=\"mt-1 text-sm text-red-600\"\u003e{{.Errors.Name}}\u003c/p\u003e{{end}}\n    \u003c/div\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"email\" class=\"block text-sm font-medium text-slate-700\"\u003eEmail\u003c/label\u003e\n      \u003cinput id=\"email\" name=\"email\" type=\"email\" value=\"{{.Form.Email}}\" autocomplete=\"email\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      {{if .Errors.Email}}\u003cp class=\"mt-1 text-sm text-red-600\"\u003e{{.Errors.Email}}\u003c/p\u003e{{end}}\n    \u003c/div\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"password\" class=\"block text-sm font-medium text-slate-700\"\u003ePassword\u003c/label\u003e\n      \u003cinput id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      {{if .Errors.Password}}\u003cp class=\"mt-1 text-sm text-red-600\"\u003e{{.Errors.Password}}\u003c/p\u003e{{end}}\n    \u003c/div\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"password_confirmation\" class=\"block text-sm font-medium text-slate-700\"\u003eConfirm password\u003c/label\u003e\n      \u003cinput id=\"password_confirmation\" name=\"password_confirmation\" type=\"password\" autocomplete=\"new-password\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      \n    \u003c/div\u003e\n      \u003cbutton type=\"submit\" class=\"w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500\"\u003eRegister\u003c/button\u003e\n    \u003c/form\u003e\n  \u003c/div\u003e\n  \u003cp class=\"mt-6 text-sm text-slate-600\"\u003eAlready registered? \u003ca href=\"/login\" class=\"font-semibold text-indigo-600 hover:text-indigo-500\"\u003eLog in\u003c/a\u003e\u003c/p\u003e\n\u003c/main\u003e"
+      },
+      "inputs": [
+        {
+          "name": "appName",
+          "type": "string"
+        },
+        {
+          "name": "form",
+          "type": "Form"
+        },
+        {
+          "name": "errors",
+          "type": "FormErrors"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "html",
+          "type": "html"
+        }
+      ]
+    },
+    {
+      "id": "registerRetry",
+      "kind": "render",
+      "name": "RegisterRetry",
+      "description": "Re-renders the sign-up form keeping typed values and showing per-field errors.",
+      "position": {
+        "x": 900,
+        "y": 600
+      },
+      "config": {
+        "engine": "html",
+        "layoutRef": "Site",
+        "template": "\u003cmain class=\"flex min-h-full flex-col items-center justify-center px-6 py-12\"\u003e\n  \u003ca href=\"/\" class=\"text-xl font-semibold text-slate-900\"\u003e{{.AppName}}\u003c/a\u003e\n  \u003cdiv class=\"mt-8 w-full max-w-sm rounded-xl bg-white p-8 shadow-sm ring-1 ring-slate-200\"\u003e\n    \u003ch1 class=\"text-xl font-semibold text-slate-900\"\u003eCreate your account\u003c/h1\u003e\n    {{if .Errors.General}}\u003cdiv class=\"mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700\" role=\"alert\"\u003e{{.Errors.General}}\u003c/div\u003e{{end}}\n    \u003cform method=\"POST\" action=\"/register\" class=\"mt-6 space-y-5\"\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"name\" class=\"block text-sm font-medium text-slate-700\"\u003eName\u003c/label\u003e\n      \u003cinput id=\"name\" name=\"name\" type=\"text\" value=\"{{.Form.Name}}\" autocomplete=\"name\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      {{if .Errors.Name}}\u003cp class=\"mt-1 text-sm text-red-600\"\u003e{{.Errors.Name}}\u003c/p\u003e{{end}}\n    \u003c/div\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"email\" class=\"block text-sm font-medium text-slate-700\"\u003eEmail\u003c/label\u003e\n      \u003cinput id=\"email\" name=\"email\" type=\"email\" value=\"{{.Form.Email}}\" autocomplete=\"email\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      {{if .Errors.Email}}\u003cp class=\"mt-1 text-sm text-red-600\"\u003e{{.Errors.Email}}\u003c/p\u003e{{end}}\n    \u003c/div\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"password\" class=\"block text-sm font-medium text-slate-700\"\u003ePassword\u003c/label\u003e\n      \u003cinput id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      {{if .Errors.Password}}\u003cp class=\"mt-1 text-sm text-red-600\"\u003e{{.Errors.Password}}\u003c/p\u003e{{end}}\n    \u003c/div\u003e\n    \u003cdiv\u003e\n      \u003clabel for=\"password_confirmation\" class=\"block text-sm font-medium text-slate-700\"\u003eConfirm password\u003c/label\u003e\n      \u003cinput id=\"password_confirmation\" name=\"password_confirmation\" type=\"password\" autocomplete=\"new-password\" required class=\"mt-1 block w-full rounded-lg border-0 px-3 py-2 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-indigo-600\"\u003e\n      \n    \u003c/div\u003e\n      \u003cbutton type=\"submit\" class=\"w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500\"\u003eRegister\u003c/button\u003e\n    \u003c/form\u003e\n  \u003c/div\u003e\n  \u003cp class=\"mt-6 text-sm text-slate-600\"\u003eAlready registered? \u003ca href=\"/login\" class=\"font-semibold text-indigo-600 hover:text-indigo-500\"\u003eLog in\u003c/a\u003e\u003c/p\u003e\n\u003c/main\u003e"
+      },
+      "inputs": [
+        {
+          "name": "appName",
+          "type": "string"
+        },
+        {
+          "name": "form",
+          "type": "Form"
+        },
+        {
+          "name": "errors",
+          "type": "FormErrors"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "html",
+          "type": "html"
+        }
+      ]
+    },
+    {
+      "id": "pick",
+      "kind": "logic",
+      "name": "PickPage",
+      "description": "Selects the rendered dashboard when a user is signed in, or the guest splash page otherwise.",
+      "position": {
+        "x": 1200,
+        "y": 0
+      },
+      "config": {
+        "file": "blocks/pickpage/block.go"
+      },
+      "inputs": [
+        {
+          "name": "splash",
+          "type": "html"
+        },
+        {
+          "name": "dashboard",
+          "type": "html"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "page",
+          "type": "html"
+        }
+      ]
+    },
+    {
+      "id": "toHome",
+      "kind": "redirect",
+      "name": "ToHome",
+      "description": "Builds a 303 redirect back to the home page after login, registration or logout.",
+      "position": {
+        "x": 1200,
+        "y": 200
+      },
+      "config": {
+        "status": 303,
+        "to": "homeRoute"
+      },
+      "outputs": [
+        {
+          "name": "redirect",
+          "type": "redirect"
+        }
+      ]
+    },
+    {
+      "id": "checkLogin",
+      "kind": "logic",
+      "name": "CheckLogin",
+      "description": "Checks the login password in constant time, using a dummy hash for unknown emails.",
+      "position": {
+        "x": 900,
+        "y": 700
+      },
+      "config": {
+        "file": "blocks/checklogin/block.go"
+      },
+      "inputs": [
+        {
+          "name": "form",
+          "type": "Form"
+        },
+        {
+          "name": "row",
+          "type": "UserRow"
+        },
+        {
+          "name": "found",
+          "type": "bool"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "ok",
+          "type": "bool"
+        },
+        {
+          "name": "errors",
+          "type": "FormErrors"
+        },
+        {
+          "name": "userID",
+          "type": "int64"
+        }
+      ]
+    },
+    {
+      "id": "loginResult",
+      "kind": "logic",
+      "name": "LoginResult",
+      "description": "Sets a 7-day signed session cookie and redirects home on login, or returns the retry form with 422.",
+      "position": {
+        "x": 1200,
+        "y": 700
+      },
+      "config": {
+        "file": "blocks/loginresult/block.go"
+      },
+      "inputs": [
+        {
+          "name": "valid",
+          "type": "bool"
+        },
+        {
+          "name": "page",
+          "type": "html"
+        },
+        {
+          "name": "redirect",
+          "type": "redirect"
+        },
+        {
+          "name": "userID",
+          "type": "int64"
+        },
+        {
+          "name": "secure",
+          "type": "bool"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "response",
+          "type": "html"
+        }
+      ]
+    },
+    {
+      "id": "validateRegister",
+      "kind": "logic",
+      "name": "ValidateRegister",
+      "description": "Validates the sign-up fields, rejects taken emails and hashes valid passwords with PBKDF2.",
+      "position": {
+        "x": 900,
+        "y": 900
+      },
+      "config": {
+        "file": "blocks/validateregister/block.go"
+      },
+      "inputs": [
+        {
+          "name": "form",
+          "type": "Form"
+        },
+        {
+          "name": "taken",
+          "type": "bool"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "valid",
+          "type": "bool"
+        },
+        {
+          "name": "errors",
+          "type": "FormErrors"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "email",
+          "type": "string"
+        },
+        {
+          "name": "passwordHash",
+          "type": "string"
+        },
+        {
+          "name": "createdAt",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "id": "registerResult",
+      "kind": "logic",
+      "name": "RegisterResult",
+      "description": "Sets a 7-day session cookie and redirects home on sign-up, or returns the retry form with 422.",
+      "position": {
+        "x": 1200,
+        "y": 900
+      },
+      "config": {
+        "file": "blocks/registerresult/block.go"
+      },
+      "inputs": [
+        {
+          "name": "valid",
+          "type": "bool"
+        },
+        {
+          "name": "page",
+          "type": "html"
+        },
+        {
+          "name": "redirect",
+          "type": "redirect"
+        },
+        {
+          "name": "userID",
+          "type": "int64"
+        },
+        {
+          "name": "secure",
+          "type": "bool"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "response",
+          "type": "html"
+        }
+      ]
+    },
+    {
+      "id": "logoutResult",
+      "kind": "logic",
+      "name": "LogoutResult",
+      "description": "Expires the session cookie and builds a 303 redirect back to the home page.",
+      "position": {
+        "x": 1200,
+        "y": 1100
+      },
+      "config": {
+        "file": "blocks/logoutresult/block.go"
+      },
+      "inputs": [
+        {
+          "name": "redirect",
+          "type": "redirect"
+        },
+        {
+          "name": "secure",
+          "type": "bool"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "response",
+          "type": "html"
+        }
+      ]
+    },
+    {
+      "id": "homeRoute",
+      "kind": "route",
+      "name": "Home",
+      "description": "Serves either the guest splash page or the signed-in user's dashboard at the root URL.",
+      "position": {
+        "x": 1500,
+        "y": 0
+      },
+      "config": {
+        "method": "GET",
+        "path": "/"
+      },
+      "inputs": [
+        {
+          "name": "before",
+          "type": "flow"
+        },
+        {
+          "name": "_send",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "loginForm",
+      "kind": "route",
+      "name": "LoginForm",
+      "description": "Serves the empty login form to visitors who are not yet signed in.",
+      "position": {
+        "x": 1500,
+        "y": 300
+      },
+      "config": {
+        "method": "GET",
+        "path": "/login",
+        "visibility": "guest"
+      },
+      "inputs": [
+        {
+          "name": "before",
+          "type": "flow"
+        },
+        {
+          "name": "_send",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "loginSubmit",
+      "kind": "route",
+      "name": "LoginSubmit",
+      "description": "Processes login form submissions from guests and signs them in when credentials match.",
+      "position": {
+        "x": 1500,
+        "y": 700
+      },
+      "config": {
+        "method": "POST",
+        "path": "/login",
+        "visibility": "guest"
+      },
+      "inputs": [
+        {
+          "name": "before",
+          "type": "flow"
+        },
+        {
+          "name": "_send",
+          "type": "int"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "form",
+          "type": "Form",
+          "source": "body"
+        }
+      ]
+    },
+    {
+      "id": "registerForm",
+      "kind": "route",
+      "name": "RegisterForm",
+      "description": "Serves the empty registration form to visitors who are not yet signed in.",
+      "position": {
+        "x": 1500,
+        "y": 500
+      },
+      "config": {
+        "method": "GET",
+        "path": "/register",
+        "visibility": "guest"
+      },
+      "inputs": [
+        {
+          "name": "before",
+          "type": "flow"
+        },
+        {
+          "name": "_send",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "registerSubmit",
+      "kind": "route",
+      "name": "RegisterSubmit",
+      "description": "Processes registration submissions, creates valid accounts and signs new users in.",
+      "position": {
+        "x": 1500,
+        "y": 900
+      },
+      "config": {
+        "method": "POST",
+        "path": "/register",
+        "visibility": "guest"
+      },
+      "inputs": [
+        {
+          "name": "before",
+          "type": "flow"
+        },
+        {
+          "name": "_send",
+          "type": "int"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "form",
+          "type": "Form",
+          "source": "body"
+        }
+      ]
+    },
+    {
+      "id": "logoutRoute",
+      "kind": "route",
+      "name": "Logout",
+      "description": "Signs out the authenticated user by clearing their session cookie and redirecting home.",
+      "position": {
+        "x": 1500,
+        "y": 1100
+      },
+      "config": {
+        "method": "POST",
+        "path": "/logout",
+        "visibility": "auth"
+      },
+      "inputs": [
+        {
+          "name": "before",
+          "type": "flow"
+        },
+        {
+          "name": "_send",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "dashboardRoute",
+      "kind": "route",
+      "name": "Dashboard",
+      "description": "Redirects authenticated visitors from /dashboard to the home page where the dashboard lives.",
+      "position": {
+        "x": 1500,
+        "y": 200
+      },
+      "config": {
+        "method": "GET",
+        "path": "/dashboard",
+        "visibility": "auth"
+      },
+      "inputs": [
+        {
+          "name": "before",
+          "type": "flow"
+        },
+        {
+          "name": "_send",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "registerFormEmail",
+      "kind": "logic",
+      "name": "RegisterFormEmail",
+      "description": "Trims the submitted name and normalizes the sign-up email before checking availability.",
+      "position": {
+        "x": 600,
+        "y": 1100
+      },
+      "config": {
+        "file": "blocks/registerformemail/block.go"
+      },
+      "inputs": [
+        {
+          "name": "form",
+          "type": "Form"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "email",
+          "type": "string"
+        },
+        {
+          "name": "form",
+          "type": "Form"
+        }
+      ]
+    },
+    {
+      "id": "registerFindByEmail",
+      "kind": "query",
+      "name": "RegisterFindUserByEmail",
+      "description": "Checks SQLite to see whether the submitted registration email is already taken.",
+      "position": {
+        "x": 300,
+        "y": 1200
+      },
+      "config": {
+        "mode": "one",
+        "sql": "SELECT id, name, email, password_hash, created_at FROM users WHERE email = ?"
+      },
+      "inputs": [
+        {
+          "name": "db",
+          "type": "db"
+        },
+        {
+          "name": "email",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "row",
+          "type": "UserRow"
+        },
+        {
+          "name": "found",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "id": "homeRouteOutput",
+      "kind": "output",
+      "name": "Output",
+      "description": "Sends the chosen splash or dashboard page back to the browser with 200 OK.",
+      "position": {
+        "x": 1780,
+        "y": 0
+      },
+      "config": {
+        "status": 200
+      },
+      "inputs": [
+        {
+          "name": "response",
+          "type": "html"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "code",
+          "type": "int"
+        }
+      ],
+      "parent": "homeRoute"
+    },
+    {
+      "id": "loginFormOutput",
+      "kind": "output",
+      "name": "Output",
+      "description": "Sends the empty login page HTML back to the browser with 200 OK.",
+      "position": {
+        "x": 1780,
+        "y": 300
+      },
+      "config": {
+        "status": 200
+      },
+      "inputs": [
+        {
+          "name": "response",
+          "type": "html"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "code",
+          "type": "int"
+        }
+      ],
+      "parent": "loginForm"
+    },
+    {
+      "id": "loginSubmitOutput",
+      "kind": "output",
+      "name": "Output",
+      "description": "Sends the login redirect with its session cookie, or returns the 422 retry form.",
+      "position": {
+        "x": 1780,
+        "y": 700
+      },
+      "config": {
+        "status": 200
+      },
+      "inputs": [
+        {
+          "name": "response",
+          "type": "html"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "code",
+          "type": "int"
+        }
+      ],
+      "parent": "loginSubmit"
+    },
+    {
+      "id": "registerFormOutput",
+      "kind": "output",
+      "name": "Output",
+      "description": "Sends the empty registration page HTML back to the browser with 200 OK.",
+      "position": {
+        "x": 1780,
+        "y": 500
+      },
+      "config": {
+        "status": 200
+      },
+      "inputs": [
+        {
+          "name": "response",
+          "type": "html"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "code",
+          "type": "int"
+        }
+      ],
+      "parent": "registerForm"
+    },
+    {
+      "id": "registerSubmitOutput",
+      "kind": "output",
+      "name": "Output",
+      "description": "Sends the sign-up redirect with its session cookie, or returns the 422 retry form.",
+      "position": {
+        "x": 1780,
+        "y": 900
+      },
+      "config": {
+        "status": 200
+      },
+      "inputs": [
+        {
+          "name": "response",
+          "type": "html"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "code",
+          "type": "int"
+        }
+      ],
+      "parent": "registerSubmit"
+    },
+    {
+      "id": "logoutRouteOutput",
+      "kind": "output",
+      "name": "Output",
+      "description": "Sends the 303 redirect home with the expired session cookie back to the browser.",
+      "position": {
+        "x": 1500,
+        "y": 1260
+      },
+      "config": {
+        "status": 200
+      },
+      "inputs": [
+        {
+          "name": "response",
+          "type": "html"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "code",
+          "type": "int"
+        }
+      ],
+      "parent": "logoutRoute"
+    },
+    {
+      "id": "dashboardRouteOutput",
+      "kind": "output",
+      "name": "Output",
+      "description": "Sends the 303 redirect that forwards the signed-in visitor to the home page.",
+      "position": {
+        "x": 1780,
+        "y": 200
+      },
+      "config": {
+        "status": 200
+      },
+      "inputs": [
+        {
+          "name": "response",
+          "type": "redirect"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "code",
+          "type": "int"
+        }
+      ],
+      "parent": "dashboardRoute"
+    }
+  ],
+  "wires": [
+    {
+      "from": {
+        "block": "db",
+        "port": "db"
+      },
+      "to": {
+        "block": "findUser",
+        "port": "db"
+      }
+    },
+    {
+      "from": {
+        "block": "db",
+        "port": "db"
+      },
+      "to": {
+        "block": "registerFindByEmail",
+        "port": "db"
+      }
+    },
+    {
+      "from": {
+        "block": "db",
+        "port": "db"
+      },
+      "to": {
+        "block": "findByEmail",
+        "port": "db"
+      }
+    },
+    {
+      "from": {
+        "block": "db",
+        "port": "db"
+      },
+      "to": {
+        "block": "insertUser",
+        "port": "db"
+      }
+    },
+    {
+      "from": {
+        "block": "registerFormEmail",
+        "port": "email"
+      },
+      "to": {
+        "block": "registerFindByEmail",
+        "port": "email"
+      }
+    },
+    {
+      "from": {
+        "block": "formEmail",
+        "port": "email"
+      },
+      "to": {
+        "block": "findByEmail",
+        "port": "email"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "userID"
+      },
+      "to": {
+        "block": "findUser",
+        "port": "id"
+      }
+    },
+    {
+      "from": {
+        "block": "appName",
+        "port": "value"
+      },
+      "to": {
+        "block": "splash",
+        "port": "appName"
+      }
+    },
+    {
+      "from": {
+        "block": "appName",
+        "port": "value"
+      },
+      "to": {
+        "block": "dashboard",
+        "port": "appName"
+      }
+    },
+    {
+      "from": {
+        "block": "appName",
+        "port": "value"
+      },
+      "to": {
+        "block": "loginPage",
+        "port": "appName"
+      }
+    },
+    {
+      "from": {
+        "block": "appName",
+        "port": "value"
+      },
+      "to": {
+        "block": "loginRetry",
+        "port": "appName"
+      }
+    },
+    {
+      "from": {
+        "block": "appName",
+        "port": "value"
+      },
+      "to": {
+        "block": "registerPage",
+        "port": "appName"
+      }
+    },
+    {
+      "from": {
+        "block": "appName",
+        "port": "value"
+      },
+      "to": {
+        "block": "registerRetry",
+        "port": "appName"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "authenticated"
+      },
+      "to": {
+        "block": "splash",
+        "port": "authenticated"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "authenticated"
+      },
+      "to": {
+        "block": "dashboard",
+        "port": "authenticated"
+      }
+    },
+    {
+      "from": {
+        "block": "findUser",
+        "port": "user"
+      },
+      "to": {
+        "block": "dashboard",
+        "port": "user"
+      }
+    },
+    {
+      "from": {
+        "block": "emptyForm",
+        "port": "form"
+      },
+      "to": {
+        "block": "loginPage",
+        "port": "form"
+      }
+    },
+    {
+      "from": {
+        "block": "noErrors",
+        "port": "value"
+      },
+      "to": {
+        "block": "loginPage",
+        "port": "errors"
+      }
+    },
+    {
+      "from": {
+        "block": "emptyForm",
+        "port": "form"
+      },
+      "to": {
+        "block": "registerPage",
+        "port": "form"
+      }
+    },
+    {
+      "from": {
+        "block": "noErrors",
+        "port": "value"
+      },
+      "to": {
+        "block": "registerPage",
+        "port": "errors"
+      }
+    },
+    {
+      "from": {
+        "block": "formEmail",
+        "port": "form"
+      },
+      "to": {
+        "block": "loginRetry",
+        "port": "form"
+      }
+    },
+    {
+      "from": {
+        "block": "registerFormEmail",
+        "port": "form"
+      },
+      "to": {
+        "block": "registerRetry",
+        "port": "form"
+      }
+    },
+    {
+      "from": {
+        "block": "splash",
+        "port": "html"
+      },
+      "to": {
+        "block": "pick",
+        "port": "splash"
+      }
+    },
+    {
+      "from": {
+        "block": "dashboard",
+        "port": "html"
+      },
+      "to": {
+        "block": "pick",
+        "port": "dashboard"
+      }
+    },
+    {
+      "from": {
+        "block": "formEmail",
+        "port": "form"
+      },
+      "to": {
+        "block": "checkLogin",
+        "port": "form"
+      }
+    },
+    {
+      "from": {
+        "block": "findByEmail",
+        "port": "row"
+      },
+      "to": {
+        "block": "checkLogin",
+        "port": "row"
+      }
+    },
+    {
+      "from": {
+        "block": "findByEmail",
+        "port": "found"
+      },
+      "to": {
+        "block": "checkLogin",
+        "port": "found"
+      }
+    },
+    {
+      "from": {
+        "block": "checkLogin",
+        "port": "errors"
+      },
+      "to": {
+        "block": "loginRetry",
+        "port": "errors"
+      }
+    },
+    {
+      "from": {
+        "block": "checkLogin",
+        "port": "ok"
+      },
+      "to": {
+        "block": "loginResult",
+        "port": "valid"
+      }
+    },
+    {
+      "from": {
+        "block": "loginRetry",
+        "port": "html"
+      },
+      "to": {
+        "block": "loginResult",
+        "port": "page"
+      }
+    },
+    {
+      "from": {
+        "block": "toHome",
+        "port": "redirect"
+      },
+      "to": {
+        "block": "loginResult",
+        "port": "redirect"
+      }
+    },
+    {
+      "from": {
+        "block": "checkLogin",
+        "port": "userID"
+      },
+      "to": {
+        "block": "loginResult",
+        "port": "userID"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "secure"
+      },
+      "to": {
+        "block": "loginResult",
+        "port": "secure"
+      }
+    },
+    {
+      "from": {
+        "block": "registerFormEmail",
+        "port": "form"
+      },
+      "to": {
+        "block": "validateRegister",
+        "port": "form"
+      }
+    },
+    {
+      "from": {
+        "block": "registerFindByEmail",
+        "port": "found"
+      },
+      "to": {
+        "block": "validateRegister",
+        "port": "taken"
+      }
+    },
+    {
+      "from": {
+        "block": "validateRegister",
+        "port": "errors"
+      },
+      "to": {
+        "block": "registerRetry",
+        "port": "errors"
+      }
+    },
+    {
+      "from": {
+        "block": "validateRegister",
+        "port": "name"
+      },
+      "to": {
+        "block": "insertUser",
+        "port": "name"
+      }
+    },
+    {
+      "from": {
+        "block": "validateRegister",
+        "port": "email"
+      },
+      "to": {
+        "block": "insertUser",
+        "port": "email"
+      }
+    },
+    {
+      "from": {
+        "block": "validateRegister",
+        "port": "passwordHash"
+      },
+      "to": {
+        "block": "insertUser",
+        "port": "passwordHash"
+      }
+    },
+    {
+      "from": {
+        "block": "validateRegister",
+        "port": "createdAt"
+      },
+      "to": {
+        "block": "insertUser",
+        "port": "createdAt"
+      }
+    },
+    {
+      "from": {
+        "block": "validateRegister",
+        "port": "valid"
+      },
+      "to": {
+        "block": "registerResult",
+        "port": "valid"
+      }
+    },
+    {
+      "from": {
+        "block": "registerRetry",
+        "port": "html"
+      },
+      "to": {
+        "block": "registerResult",
+        "port": "page"
+      }
+    },
+    {
+      "from": {
+        "block": "toHome",
+        "port": "redirect"
+      },
+      "to": {
+        "block": "registerResult",
+        "port": "redirect"
+      }
+    },
+    {
+      "from": {
+        "block": "insertUser",
+        "port": "lastInsertID"
+      },
+      "to": {
+        "block": "registerResult",
+        "port": "userID"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "secure"
+      },
+      "to": {
+        "block": "registerResult",
+        "port": "secure"
+      }
+    },
+    {
+      "from": {
+        "block": "toHome",
+        "port": "redirect"
+      },
+      "to": {
+        "block": "logoutResult",
+        "port": "redirect"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "secure"
+      },
+      "to": {
+        "block": "logoutResult",
+        "port": "secure"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "next"
+      },
+      "to": {
+        "block": "homeRoute",
+        "port": "before"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "next"
+      },
+      "to": {
+        "block": "loginForm",
+        "port": "before"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "next"
+      },
+      "to": {
+        "block": "loginSubmit",
+        "port": "before"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "next"
+      },
+      "to": {
+        "block": "registerForm",
+        "port": "before"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "next"
+      },
+      "to": {
+        "block": "registerSubmit",
+        "port": "before"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "next"
+      },
+      "to": {
+        "block": "logoutRoute",
+        "port": "before"
+      }
+    },
+    {
+      "from": {
+        "block": "session",
+        "port": "next"
+      },
+      "to": {
+        "block": "dashboardRoute",
+        "port": "before"
+      }
+    },
+    {
+      "from": {
+        "block": "pick",
+        "port": "page"
+      },
+      "to": {
+        "block": "homeRouteOutput",
+        "port": "response"
+      }
+    },
+    {
+      "from": {
+        "block": "loginPage",
+        "port": "html"
+      },
+      "to": {
+        "block": "loginFormOutput",
+        "port": "response"
+      }
+    },
+    {
+      "from": {
+        "block": "loginResult",
+        "port": "response"
+      },
+      "to": {
+        "block": "loginSubmitOutput",
+        "port": "response"
+      }
+    },
+    {
+      "from": {
+        "block": "registerPage",
+        "port": "html"
+      },
+      "to": {
+        "block": "registerFormOutput",
+        "port": "response"
+      }
+    },
+    {
+      "from": {
+        "block": "registerResult",
+        "port": "response"
+      },
+      "to": {
+        "block": "registerSubmitOutput",
+        "port": "response"
+      }
+    },
+    {
+      "from": {
+        "block": "logoutResult",
+        "port": "response"
+      },
+      "to": {
+        "block": "logoutRouteOutput",
+        "port": "response"
+      }
+    },
+    {
+      "from": {
+        "block": "toHome",
+        "port": "redirect"
+      },
+      "to": {
+        "block": "dashboardRouteOutput",
+        "port": "response"
+      }
+    },
+    {
+      "from": {
+        "block": "loginSubmit",
+        "port": "form"
+      },
+      "to": {
+        "block": "formEmail",
+        "port": "form"
+      }
+    },
+    {
+      "from": {
+        "block": "registerSubmit",
+        "port": "form"
+      },
+      "to": {
+        "block": "registerFormEmail",
+        "port": "form"
+      }
+    },
+    {
+      "from": {
+        "block": "homeRouteOutput",
+        "port": "code"
+      },
+      "to": {
+        "block": "homeRoute",
+        "port": "_send"
+      }
+    },
+    {
+      "from": {
+        "block": "loginFormOutput",
+        "port": "code"
+      },
+      "to": {
+        "block": "loginForm",
+        "port": "_send"
+      }
+    },
+    {
+      "from": {
+        "block": "loginSubmitOutput",
+        "port": "code"
+      },
+      "to": {
+        "block": "loginSubmit",
+        "port": "_send"
+      }
+    },
+    {
+      "from": {
+        "block": "registerFormOutput",
+        "port": "code"
+      },
+      "to": {
+        "block": "registerForm",
+        "port": "_send"
+      }
+    },
+    {
+      "from": {
+        "block": "registerSubmitOutput",
+        "port": "code"
+      },
+      "to": {
+        "block": "registerSubmit",
+        "port": "_send"
+      }
+    },
+    {
+      "from": {
+        "block": "logoutRouteOutput",
+        "port": "code"
+      },
+      "to": {
+        "block": "logoutRoute",
+        "port": "_send"
+      }
+    },
+    {
+      "from": {
+        "block": "dashboardRouteOutput",
+        "port": "code"
+      },
+      "to": {
+        "block": "dashboardRoute",
+        "port": "_send"
+      }
+    }
+  ],
+  "settings": {
+    "addr": ":8080",
+    "env": [
+      {
+        "name": "APP_KEY",
+        "required": true,
+        "secret": true
+      },
+      {
+        "name": "DATABASE_PATH",
+        "default": "hello.db"
+      }
+    ]
+  }
+}
