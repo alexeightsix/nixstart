@@ -175,6 +175,7 @@ else
   local script = [[
 trap 'exit 0' TERM
 echo "plain hello from the test container"
+printf "LONG-START"; head -c 40000 /dev/zero | tr '\0' x; echo " LONG-END"
 i=0
 while true; do
   i=$((i+1))
@@ -194,12 +195,31 @@ done
 
   local b = new_block({ project = project, tail = 50 }, 100, 14)
 
+  t.test("the first poll doesn't announce status_changed", function()
+    local ev = rex.wait("block_event", function(e)
+      return e.block_id == b.id and e.name == "status_changed"
+    end, 5)
+    t.eq(ev, nil)
+    screen_with(b, "1 running", 10)
+  end)
+
+  t.test("a line over 16 KB stays one entry, not a docker error", function()
+    local r = eventually(function()
+      local x = call(b, "tail", { grep = "LONG-END", lines = 5, timestamps = false })
+      return x.count > 0 and x or nil
+    end, 15, "the long line")
+    t.eq(r.count, 1)
+    t.contains(r.text, "ticker | LONG-START")
+    t.ok(#r.text > 40000, "the whole line is there: " .. #r.text)
+    t.eq(call(b, "get").docker_error, nil)
+  end)
+
   t.test("follows a project's containers: status, colors and JSON on one line", function()
     screen_with(b, "INFO tick n=", 20)
     local s = screen_with(b, "went wrong", 10)
     t.contains(s, "1 running")
     t.contains(s, "ticker | ")
-    t.contains(s, "plain hello from the test container")
+    t.contains(call(b, "tail", { grep = "plain hello", lines = 1 }).text, "plain hello from the test container")
     local html = b:format{ format = "html" }.content
     t.contains(html, "ERROR", "error lines are shown")
     local g = call(b, "get")
@@ -271,6 +291,21 @@ done
     for _ = 1, 5 do b2:format{} end
     t.ok(os.clock() - t0 < 2, "format is quick")
     t.ok(call(b2, "get").lines > 0)
+  end)
+
+  t.test("docker logs failing while the container runs is not a restart, and backs off", function()
+    local quiet = name .. "-nolog"
+    local qproject = project .. "nolog"
+    local qr = docker("run", "-d", "--name", quiet, "--log-driver", "none", "--label", "com.docker.compose.project=" .. qproject,
+      "--label", "com.docker.compose.service=quiet", "--entrypoint", "sh", image, "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+    t.ok(qr.ok, "started the no-log container: " .. tostring(qr.stderr))
+    local bq = new_block({ project = qproject, poll = 1 })
+    screen_with(bq, "1 running", 15)
+    local ev = rex.wait("block_event", function(e)
+      return e.block_id == bq.id and e.name == "service_restarted"
+    end, 8)
+    docker("rm", "-f", quiet)
+    t.eq(ev, nil, "no service_restarted while it just runs")
   end)
 
   docker("rm", "-f", name)

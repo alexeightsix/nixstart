@@ -127,6 +127,15 @@ nothing is shown twice. A recreated container (a new ID) is followed from
 its start. A stopped container's last lines are fetched once, so you can see
 how it ended.
 
+A restart counts only when Docker records one: `docker inspect` shows a new
+`StartedAt` or a higher `RestartCount`, or the state goes from stopped to
+running. If `docker logs` exits while its container keeps running (a
+logging driver that can't be read, say), that isn't a restart. The follower
+is tried again after 2 s, then 4 s, 8 s and so on, up to 60 s. A line longer
+than 16 KB arrives in pieces, and the pieces are joined back into one entry
+(up to 64 KB). If `docker compose config` fails and the widget falls back to
+reading the files itself, the bar under the header says so.
+
 ## Working with agents
 
 Agents call methods on the block. `tail` returns recent lines as plain text,

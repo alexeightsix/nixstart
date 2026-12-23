@@ -335,8 +335,16 @@ t.test("apply_status learns quietly first, then reports exits, restarts and recr
   ch = m.apply_status(b, { row("a1", "api", "running"), row("w1", "worker", "running") })
   t.eq(ch, { { kind = "restarted", service = "api", container = "demo-api-1" } })
 
-  ch = m.apply_status(b, { row("a1", "api", "running"), row("w1", "worker", "running") }, { w1 = true })
-  t.eq(ch, { { kind = "restarted", service = "worker", container = "demo-worker-1" } }, "a follower that ended means a quick restart")
+  local function at(r, started, count) r.started_at, r.restart_count = started, count return r end
+  m.apply_status(b, { row("a1", "api", "running"), at(row("w1", "worker", "running"), "T1", 0) })
+  ch = m.apply_status(b, { row("a1", "api", "running"), at(row("w1", "worker", "running"), "T1", 0) })
+  t.eq(ch, {}, "same StartedAt: no restart (docker logs exiting is not a restart)")
+  ch = m.apply_status(b, { row("a1", "api", "running"), at(row("w1", "worker", "running"), "T2", 0) })
+  t.eq(ch, { { kind = "restarted", service = "worker", container = "demo-worker-1" } }, "a new StartedAt is a quick restart")
+  ch = m.apply_status(b, { row("a1", "api", "running"), at(row("w1", "worker", "running"), "T2", 1) })
+  t.eq(ch, { { kind = "restarted", service = "worker", container = "demo-worker-1" } }, "so is a higher RestartCount")
+  ch = m.apply_status(b, { row("a1", "api", "running"), row("w1", "worker", "running") })
+  t.eq(ch, {}, "no inspect data: only state changes count")
 
   ch = m.apply_status(b, { row("a2", "api", "running"), row("w1", "worker", "running") })
   t.eq(ch, { { kind = "recreated", service = "api", container = "demo-api-1" } })
@@ -372,6 +380,63 @@ t.test("snapshot lists services, counts and view", function()
   t.eq(s.counts.running, 1)
   t.eq(s.lines, 1)
   t.eq(s.paused, false)
+end)
+
+t.test("parse_inspect and add_inspect carry StartedAt and RestartCount onto rows", function()
+  local info = m.parse_inspect("abc 2026-12-23T10:00:00.1Z 0\ndef 2026-12-23T11:00:00Z 3\n\nnot a line\n")
+  t.eq(info, { abc = { started_at = "2026-12-23T10:00:00.1Z", restart_count = 0 },
+               def = { started_at = "2026-12-23T11:00:00Z", restart_count = 3 } })
+  local rows = m.add_inspect({ row("abc", "api", "running"), row("zzz", "db", "running") }, info)
+  t.eq(rows[1].restart_count, 0)
+  t.eq(rows[2].started_at, nil)
+end)
+
+t.test("a follower that keeps exiting at once backs off; a long run resets it", function()
+  local bo = {}
+  t.eq(m.may_follow(bo, "c1", 100), true)
+  t.eq(m.follower_ended(bo, "c1", 100, 101), 2)
+  t.eq(m.may_follow(bo, "c1", 101), false)
+  t.eq(m.may_follow(bo, "c1", 103), true)
+  t.eq(m.follower_ended(bo, "c1", 103, 103), 4)
+  t.eq(m.follower_ended(bo, "c1", 107, 107), 8)
+  for _ = 1, 10 do m.follower_ended(bo, "c1", 200, 200) end
+  t.eq(bo.c1.delay, m.BACKOFF_MAX, "capped")
+  t.eq(m.follower_ended(bo, "c1", 300, 400), 0, "ran 100s: no wait")
+  t.eq(m.may_follow(bo, "c1", 400), true)
+end)
+
+t.test("split_lines passes on a runaway line in pieces, marking continuations", function()
+  local st = {}
+  local big = string.rep("x", m.MAX_PIECE + 10)
+  local lines, rest, conts = m.split_lines("", "2026-12-23T10:00:00Z " .. big, st)
+  t.eq(#lines, 1)
+  t.eq(conts[1], nil, "the first piece is a line of its own")
+  t.eq(rest, "")
+  lines, rest, conts = m.split_lines(rest, "yyy\n2026-12-23T10:00:01Z next\n", st)
+  t.eq(lines, { "yyy", "2026-12-23T10:00:01Z next" })
+  t.eq(conts[1], true, "the rest of the long line continues it")
+  t.eq(conts[2], nil, "the next line doesn't")
+  t.eq(st.cont, false)
+end)
+
+t.test("extend appends a continuation to an entry, up to MAX_LINE", function()
+  local b, v = buf_with({ { service = "a", ts = "2026-12-23T10:00:00Z", text = "start " } })
+  local e = b.lines[1]
+  m.extend(e, "\27[31mmore\27[0m")
+  t.eq(e.plain, "start more")
+  t.eq(#m.visible(b, v), 1, "still one entry")
+  m.extend(e, string.rep("z", m.MAX_LINE))
+  t.eq(#e.plain, m.MAX_LINE + #"…")
+  m.extend(e, "ignored")
+  t.not_contains(e.plain, "ignored")
+end)
+
+t.test("compose_env lets the process environment win over .env", function()
+  local fake = { COMPOSE_PROJECT_NAME = "fromshell", TAG = "" }
+  local getenv = function(k) return fake[k] end
+  t.eq(m.compose_env({ TAG = "v1", OTHER = "x" }, getenv), { TAG = "v1", OTHER = "x", COMPOSE_PROJECT_NAME = "fromshell" })
+  t.eq(m.project_name(m.compose_env({ COMPOSE_PROJECT_NAME = "dotenv" }, getenv), "n", "/d"), "fromshell")
+  t.eq(m.project_name(m.compose_env({ COMPOSE_PROJECT_NAME = "dotenv" }, function() return nil end), "n", "/d"), "dotenv")
 end)
 
 return t.finish()

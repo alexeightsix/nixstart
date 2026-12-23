@@ -79,7 +79,7 @@ first. `grep` is a case-insensitive substring, or a Lua pattern in slashes.
 
 | Method | Args | Returns |
 | --- | --- | --- |
-| `get` | | `mode`, `project`, `path` (the compose file it was given, else null), `compose_file` (the one in use, given or found), `dir`, `status` (`resolving`, `starting`, `running`, `not running`, `docker`, `problem`), `problem`, `docker_error`, `counts {running, exited, restarting, other}`, `services [{name, index, status, exit_code, shown, containers}]`, `lines`, `dropped`, `paused`, `timestamps`, `search`, `filter` |
+| `get` | | `mode`, `project`, `path` (the compose file it was given, else null), `compose_file` (the one in use, given or found), `dir`, `status` (`resolving`, `starting`, `running`, `not running`, `docker`, `problem`), `problem`, `docker_error`, `note` (set when `docker compose config` failed and the files were read directly), `counts {running, exited, restarting, other}`, `services [{name, index, status, exit_code, shown, containers}]`, `lines`, `dropped`, `paused`, `timestamps`, `search`, `filter` |
 | `tail` | `service?`, `lines?` (50), `grep?`, `timestamps?` (true) | `{ text, count }` |
 | `set_filter` | `services?` (names to show; `[]` = all), `hide?`, `search?` (`""` clears) | `{ services, hidden, search }` |
 | `toggle_service` | `service?` or `index?` | `{ service, shown }` |
@@ -98,7 +98,7 @@ clear message.
 | Event | Payload | When |
 | --- | --- | --- |
 | `service_exited` | `service, container, exit_code` (-1 if unknown) | A running container stopped, or was removed |
-| `service_restarted` | `service, container, recreated` | It runs again (`recreated`: a new container) |
+| `service_restarted` | `service, container, recreated` | It runs again: stopped then running, a new StartedAt or RestartCount in `docker inspect`, or (`recreated`) a new container. `docker logs` ending on its own is not a restart |
 | `error_logged` | `service, text, count` | An ERROR or FATAL line arrived. At most one per service every 10 s; `count` includes the ones folded in. The history loaded on attach doesn't count. |
 | `status_changed` | `running, exited, restarting` | The header counts changed |
 

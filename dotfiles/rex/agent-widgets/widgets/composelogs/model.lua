@@ -174,8 +174,9 @@ function M.normalize_project(name)
   return s
 end
 
--- The project name, as Compose picks it: COMPOSE_PROJECT_NAME (environment
--- or .env), then the files' top-level `name:`, then the directory's name.
+-- The project name, as Compose picks it: COMPOSE_PROJECT_NAME (pass env from
+-- compose_env, so the process environment and .env both count)
+-- then the files' top-level `name:`, then the directory's name.
 function M.project_name(env, compose_name, dir)
   local n = env and env.COMPOSE_PROJECT_NAME
   if n and n ~= "" then return M.normalize_project(n) end
@@ -273,22 +274,47 @@ end
 -- Log lines
 ---------------------------------------------------------------------------
 
+M.MAX_PIECE = 16384  -- a partial line longer than this is passed on in pieces
+M.MAX_LINE = 65536   -- an entry stops growing here (and ends with …)
+
 -- Split a chunk of output into whole lines, keeping any partial last line.
--- Returns lines, remainder.
-function M.split_lines(pending, chunk)
+--   st: optional { cont = bool } kept by the caller between chunks.
+-- Returns lines, remainder, conts: conts[i] is true when lines[i] carries on
+-- the line before it. A partial line over MAX_PIECE is passed on as it is
+-- (so a runaway line isn't held forever), and what follows it, up to the
+-- newline, comes back marked as its continuation.
+function M.split_lines(pending, chunk, st)
+  st = st or {}
   local buf = (pending or "") .. (chunk or "")
-  local lines = {}
+  local lines, conts = {}, {}
   local start = 1
   while true do
     local nl = buf:find("\n", start, true)
     if not nl then break end
-    lines[#lines + 1] = buf:sub(start, nl - 1):gsub("\r$", "")
+    lines[#lines + 1] = (buf:sub(start, nl - 1):gsub("\r$", ""))
+    conts[#lines] = st.cont or nil
+    st.cont = false
     start = nl + 1
   end
   local rest = buf:sub(start)
-  -- Don't hold a runaway line forever.
-  if #rest > 16384 then lines[#lines + 1] = rest; rest = "" end
-  return lines, rest
+  if #rest > M.MAX_PIECE then
+    lines[#lines + 1] = rest
+    conts[#lines] = st.cont or nil
+    st.cont = true
+    rest = ""
+  end
+  return lines, rest, conts
+end
+
+-- Carry on an entry with the next piece of its line (see split_lines).
+function M.extend(entry, text)
+  if #entry.plain >= M.MAX_LINE then return entry end
+  text = M.strip_ansi(text)
+  local room = M.MAX_LINE - #entry.plain
+  if #text > room then text = text:sub(1, room) .. "…" end
+  entry.segs[#entry.segs + 1] = { "text", text }
+  entry.plain = entry.plain .. text
+  return entry
 end
 
 function M.strip_ansi(s)
@@ -728,14 +754,43 @@ function M.parse_ps_row(row)
   }
 end
 
+-- `docker inspect --format '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}'`
+-- output: id -> { started_at, restart_count }.
+function M.parse_inspect(text)
+  local out = {}
+  for line in ((text or "") .. "\n"):gmatch("(.-)\n") do
+    local id, started, count = line:match("^(%S+)%s+(%S+)%s+(%d+)%s*$")
+    if id then out[id] = { started_at = started, restart_count = tonumber(count) } end
+  end
+  return out
+end
+
+-- Copy started_at and restart_count from parse_inspect onto ps rows.
+function M.add_inspect(rows, info)
+  for _, r in ipairs(rows) do
+    local i = info and info[r.id]
+    if i then r.started_at, r.restart_count = i.started_at, i.restart_count end
+  end
+  return rows
+end
+
+-- Did Docker start this container again since we last saw it? Only Docker's
+-- own record counts: a new StartedAt or a higher RestartCount. (A log
+-- follower ending is not evidence: `docker logs` can exit while the
+-- container keeps running.)
+local function started_again(was, r)
+  if was.started_at and r.started_at and r.started_at ~= was.started_at then return true end
+  if was.restart_count and r.restart_count and r.restart_count > was.restart_count then return true end
+  return false
+end
+
 local STATUS_RANK = { running = 5, restarting = 4, paused = 3, created = 2, exited = 1, dead = 1, removing = 1 }
 
 -- Fold container rows into per-service status, and report what changed:
 -- returns a list of { kind = "exited"|"restarted"|"recreated"|"started", service, container, exit_code? }.
---   rows: parsed ps rows (service = compose service, or the container name)
---   ended: set of container ids whose log follower ended since the last poll
-function M.apply_status(buf, rows, ended)
-  ended = ended or {}
+--   rows: parsed ps rows (service = compose service, or the container name),
+--         with started_at and restart_count from add_inspect when known
+function M.apply_status(buf, rows)
   local changes = {}
   local by_svc = {}
   for _, r in ipairs(rows) do
@@ -762,7 +817,7 @@ function M.apply_status(buf, rows, ended)
           changes[#changes + 1] = { kind = "restarted", service = name, container = r.name }
         elseif was.state == "running" and r.state == "restarting" then
           changes[#changes + 1] = { kind = "exited", service = name, container = r.name, exit_code = r.exit_code }
-        elseif r.state == "running" and ended[r.id] then
+        elseif r.state == "running" and started_again(was, r) then
           -- Stopped and started again between two polls.
           changes[#changes + 1] = { kind = "restarted", service = name, container = r.name }
         end
@@ -831,6 +886,44 @@ function M.error_due(buf, service, now, every)
   return nil
 end
 
+-- Followers that exit at once (`docker logs` failing while the container
+-- runs, say) are retried after a growing delay instead of on every poll.
+M.BACKOFF_MIN, M.BACKOFF_MAX, M.QUICK_EXIT = 2, 60, 10
+
+-- Record that the follower for id ended. started/now are os.time() seconds.
+-- Returns the delay before it may start again (0 after a long run).
+function M.follower_ended(backoff, id, started, now)
+  local prev = backoff[id] and backoff[id].delay or 0
+  local delay = 0
+  if now - (started or now) < M.QUICK_EXIT then
+    delay = math.min(math.max(prev * 2, M.BACKOFF_MIN), M.BACKOFF_MAX)
+  end
+  backoff[id] = { delay = delay, retry_at = now + delay }
+  return delay
+end
+
+function M.may_follow(backoff, id, now)
+  local b = backoff[id]
+  return not b or now >= b.retry_at
+end
+
+-- The variables Compose sees: .env, with the process environment winning
+-- for COMPOSE_PROJECT_NAME and for every key .env sets (as Compose does).
+--   getenv: os.getenv, or a stand-in in tests
+function M.compose_env(dotenv, getenv)
+  local env = {}
+  for k, v in pairs(dotenv or {}) do env[k] = v end
+  if getenv then
+    local keys = { COMPOSE_PROJECT_NAME = true }
+    for k in pairs(env) do keys[k] = true end
+    for k in pairs(keys) do
+      local v = getenv(k)
+      if v and v ~= "" then env[k] = v end
+    end
+  end
+  return env
+end
+
 -- The whole state for `get`.
 function M.snapshot(buf, view, info)
   info = info or {}
@@ -845,7 +938,7 @@ function M.snapshot(buf, view, info)
   local c = M.status_counts(buf)
   return {
     mode = info.mode, project = info.project, path = info.path, compose_file = info.compose_file, dir = info.dir,
-    status = info.status, problem = info.problem, docker_error = info.docker_error,
+    status = info.status, problem = info.problem, docker_error = info.docker_error, note = info.note,
     counts = c, services = services, lines = #buf.lines, dropped = buf.dropped,
     paused = view.paused, timestamps = view.timestamps, search = view.search,
     filter = M.filter_info(buf, view),

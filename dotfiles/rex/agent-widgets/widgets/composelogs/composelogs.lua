@@ -122,7 +122,7 @@ local function draw(self, frame)
   if not buf then frame:print(2, 2, S.dim("Starting…")) return end
 
   local header, rest = frame:cut_top(2)
-  local show_bar = view.search ~= "" or view.paused or info.docker_error
+  local show_bar = view.search ~= "" or view.paused or info.docker_error or info.note
   local bar
   if show_bar then bar, rest = rest:cut_top(1) end
   local body, footer = rest:cut_bottom(1)
@@ -176,7 +176,8 @@ local function draw(self, frame)
       p[#p + 1] = S.search(view.search)
       p[#p + 1] = "  "
     end
-    if info.docker_error then p[#p + 1] = S.exited(info.docker_error) end
+    if info.docker_error then p[#p + 1] = S.exited(info.docker_error)
+    elseif info.note then p[#p + 1] = S.problem(info.note) end
     bar:print(1, 1, unpack(p))
   end
 
@@ -276,7 +277,7 @@ local function resolve(self)
   end
   local docker_msg = r and first_line(r.stderr) or err
   -- Fallback: read the files ourselves.
-  local env = M.parse_env(read_file(target.dir .. "/.env") or "")
+  local env = M.compose_env(M.parse_env(read_file(target.dir .. "/.env") or ""), os.getenv)
   local files = { target.file }
   if not target.explicit then
     for _, o in ipairs(M.override_candidates(target.file)) do
@@ -330,6 +331,15 @@ local function list_containers(info)
       end
     end
   end
+  -- StartedAt and RestartCount, so a restart between two polls is seen
+  -- (docker ps doesn't report them). Best effort: without them, only state
+  -- changes count.
+  if #rows > 0 then
+    local ia = { "docker", "inspect", "--format", "{{.Id}} {{.State.StartedAt}} {{.RestartCount}}" }
+    for _, row in ipairs(rows) do ia[#ia + 1] = row.id end
+    local ir = rex.exec(ia)
+    if ir and ir.stdout then M.add_inspect(rows, M.parse_inspect(ir.stdout)) end
+  end
   return rows
 end
 
@@ -339,8 +349,14 @@ local function emit(self, name, payload)
   if not ok then rex.log("warn", "composelogs: emit " .. name .. ": " .. tostring(err)) end
 end
 
-local function on_line(self, f, line)
+local function on_line(self, f, line, cont)
   local buf = self.cache.buf
+  if cont then
+    -- The rest of a line too long to arrive in one piece: no timestamp of
+    -- its own, so it carries on the entry before it.
+    if f.last_entry then M.extend(f.last_entry, line) redraw(self) end
+    return
+  end
   local ts, text = M.parse_docker_line(line)
   if not ts then
     -- Not a container line: a message from the docker CLI itself.
@@ -351,6 +367,7 @@ local function on_line(self, f, line)
   if f.since_key and key <= f.since_key then return end
   self.cache.last_key[f.id] = key
   local e = M.push(buf, { service = f.service, ts = ts, text = text }, decode, self.state)
+  f.last_entry = e
   -- Only lines written after the follower started are news (not the backlog).
   if (e.level == "ERROR" or e.level == "FATAL") and key >= f.live_after then
     local n = M.error_due(buf, f.service, os.time())
@@ -366,7 +383,7 @@ local function start_follower(self, row)
   local since = cache.last_key[row.id]
   local f = { id = row.id, service = row.service or row.name, since_key = since,
               live_after = os.date("!%Y-%m-%dT%H:%M:%S", os.time() - 1) .. ".000000000",
-              pending = { out = "", err = "" } }
+              pending = { out = "", err = "" }, st = { out = {}, err = {} }, started = os.time() }
   local argv = { "docker", "logs", "--follow", "--timestamps" }
   if since then
     argv[#argv + 1] = "--since"
@@ -379,9 +396,9 @@ local function start_follower(self, row)
   local function feed(stream)
     return function(chunk)
       if cache.closed then return end
-      local lines
-      lines, f.pending[stream] = M.split_lines(f.pending[stream], chunk)
-      for _, l in ipairs(lines) do on_line(self, f, l) end
+      local lines, conts
+      lines, f.pending[stream], conts = M.split_lines(f.pending[stream], chunk, f.st[stream])
+      for i, l in ipairs(lines) do on_line(self, f, l, conts[i]) end
     end
   end
   -- rex.exec has a default timeout; a follower runs as long as its container.
@@ -400,10 +417,15 @@ local function reap(self)
   for id, f in pairs(cache.followers) do
     if f.h and not f.h:running() then
       for _, stream in ipairs({ "out", "err" }) do
-        if f.pending[stream] ~= "" then on_line(self, f, f.pending[stream]) f.pending[stream] = "" end
+        if f.pending[stream] ~= "" then
+          on_line(self, f, f.pending[stream], f.st[stream].cont)
+          f.pending[stream] = ""
+        end
       end
       cache.followers[id] = nil
-      cache.ended[id] = true
+      -- A follower that exits at once (while its container may keep
+      -- running) waits a growing while before the next try.
+      M.follower_ended(cache.backoff, id, f.started, os.time())
       redraw(self)
     end
   end
@@ -430,10 +452,8 @@ local function apply(self, rows, err)
     rows = kept
   end
   cache.polls = cache.polls + 1
-  local ended = cache.ended
-  cache.ended = {}
   local before = M.status_counts(cache.buf)
-  local changes = M.apply_status(cache.buf, rows, ended)
+  local changes = M.apply_status(cache.buf, rows)
   local after = M.status_counts(cache.buf)
   info.status = M.any_running(cache.buf) and "running" or "not running"
   for _, ch in ipairs(changes) do
@@ -443,13 +463,15 @@ local function apply(self, rows, err)
       emit(self, "service_restarted", { service = ch.service, container = ch.container, recreated = ch.kind == "recreated" })
     end
   end
-  if before.running ~= after.running or before.exited ~= after.exited or before.restarting ~= after.restarting then
+  -- The first poll only learns the counts; it doesn't announce them.
+  if cache.polls > 1 and (before.running ~= after.running or before.exited ~= after.exited
+      or before.restarting ~= after.restarting) then
     emit(self, "status_changed", { running = after.running, exited = after.exited, restarting = after.restarting })
   end
   -- One follower per container: always for running ones; once for stopped
   -- ones, to show how they ended.
   for _, r in ipairs(rows) do
-    if not cache.followers[r.id] then
+    if not cache.followers[r.id] and M.may_follow(cache.backoff, r.id, os.time()) then
       local running = r.state == "running" or r.state == "paused"
       if running or not cache.fetched[r.id] then
         cache.fetched[r.id] = true
@@ -543,7 +565,8 @@ local function start(self)
   cache.gen = (cache.gen or 0) + 1
   cache.buf = cache.buf or M.new_buffer(self.options)
   cache.followers = cache.followers or {}
-  cache.ended, cache.fetched, cache.last_key = {}, cache.fetched or {}, cache.last_key or {}
+  cache.fetched, cache.last_key = cache.fetched or {}, cache.last_key or {}
+  cache.backoff = cache.backoff or {}
   cache.polls = cache.polls or 0
   cache.next_poll = 0
   cache.info = cache.info or { status = "resolving" }
@@ -625,7 +648,7 @@ local function info_for(self)
     -- opener would open a duplicate pane then.
     path = self.options.compose, compose_file = info.path,
     dir = info.dir or self.options.dir,
-    status = info.status, docker_error = info.docker_error,
+    status = info.status, docker_error = info.docker_error, note = info.note,
     problem = info.problem and table.concat(M.help_lines(info.problem), "\n") or nil,
   }
 end
@@ -730,7 +753,7 @@ function M.declare()
         run = function(self)
           stop_all(self)
           self.cache.buf = M.new_buffer(self.options)
-          self.cache.fetched, self.cache.last_key, self.cache.polls = {}, {}, 0
+          self.cache.fetched, self.cache.last_key, self.cache.polls, self.cache.backoff = {}, {}, 0, {}
           start(self)
           return { started = true }
         end,
