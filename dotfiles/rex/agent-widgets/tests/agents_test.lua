@@ -86,8 +86,9 @@ local function decl1(max, extra)
 end
 local function empty_live(now) return { sessions = {}, names = {}, blocks = {}, labels = {}, now = now or 1000 } end
 local NOW = { iso = "2026-12-23T10:00:00Z", ts = 1000 }
+local NEW_ID, OLD_ID = "0d60e3b7-8348-4baf-9add-6e8bf384dc4f", "943d28bf-f0d9-457c-93cf-7fa85d04f85f"
 local function opts(extra)
-  local o = { now = NOW, cwd = "/r", new_id = function() return "new-id" end, transcript_exists = function() return true end }
+  local o = { now = NOW, cwd = "/r", new_id = function() return NEW_ID end, transcript_exists = function() return true end }
   for k, v in pairs(extra or {}) do o[k] = v end
   return o
 end
@@ -112,23 +113,23 @@ t.test("plan_start: a fresh start mints an id; a recorded session resumes", func
   local recs = {}
   local live = empty_live()
   local act = A.plan_start(d, A.status(d, recs, live)[1], recs, live, opts())
-  t.eq({ act.kind, act.name, act.n, act.record.sessionId, act.record.cwd, act.record.state }, { "fresh", "d-reviewer", 1, "new-id", "/r", "active" })
+  t.eq({ act.kind, act.name, act.n, act.record.sessionId, act.record.cwd, act.record.state }, { "fresh", "d-reviewer", 1, NEW_ID, "/r", "active" })
   recs[1] = act.record
   act = A.plan_start(d, A.status(d, recs, live)[1], recs, live, opts())
-  t.eq({ act.kind, act.record.sessionId }, { "resume", "new-id" })
+  t.eq({ act.kind, act.record.sessionId }, { "resume", NEW_ID })
 end)
 
 t.test("plan_start: a missing transcript starts fresh and says so; fresh=true archives", function()
   local d = decl1()
-  local recs = { A.new_record(d.agents[1], "d-", 1, "old", "/r", NOW) }
+  local recs = { A.new_record(d.agents[1], "d-", 1, OLD_ID, "/r", NOW) }
   local live = empty_live()
   local act = A.plan_start(d, A.status(d, recs, live)[1], recs, live, opts({ transcript_exists = function() return false end }))
   t.eq(act.kind, "fresh")
   t.eq(act.archived, recs[1])
-  t.contains(act.note, "transcript of old is gone")
+  t.contains(act.note, "transcript of " .. OLD_ID .. " is gone")
   act = A.plan_start(d, A.status(d, recs, live)[1], recs, live, opts({ fresh = true }))
   t.eq(act.kind, "fresh")
-  t.contains(act.note, "archived old")
+  t.contains(act.note, "archived " .. OLD_ID)
 end)
 
 t.test("plan_start never goes past max, and picks the first free instance", function()
@@ -139,7 +140,7 @@ t.test("plan_start never goes past max, and picks the first free instance", func
   local act = A.plan_start(d, A.status(d, recs, live)[1], recs, live, opts())
   t.eq({ act.n, act.name }, { 2, "d-reviewer-2" })
   recs[2] = act.record
-  live.sessions["new-id"] = { status = "busy" }
+  live.sessions[NEW_ID] = { status = "busy" }
   local none, why = A.plan_start(d, A.status(d, recs, live)[1], recs, live, opts())
   t.eq(none, nil)
   t.contains(why, "already has 2 of 2 running")
@@ -201,10 +202,36 @@ t.test("the start prompt names the role, the prompt file, the reports file and t
   t.contains(s, "standing Code reviewer agent")
   t.contains(s, "session name demo-reviewer")
   t.contains(s, "/r/r.md")
-  t.contains(s, "session named demo-orchestrator with SendMessage")
+  t.contains(s, "You report to the session named demo-orchestrator")
   t.ok(not A.pointer(d, d.agents[1], "demo-orchestrator", "/r"):find("SendMessage"))
 end)
 
+
+t.test("only a UUID from sessions.json is resumed; anything else starts fresh and says so", function()
+  t.ok(A.valid_session_id(NEW_ID))
+  t.ok(not A.valid_session_id("--dangerously-skip-permissions"))
+  t.ok(not A.valid_session_id("abc"))
+  t.ok(not A.valid_session_id(nil))
+  local d = decl1()
+  local recs = { A.new_record(d.agents[1], "d-", 1, "--dangerously-skip-permissions", "/r", NOW) }
+  local live = empty_live()
+  local act = A.plan_start(d, A.status(d, recs, live)[1], recs, live, opts())
+  t.eq({ act.kind, act.record.sessionId }, { "fresh", NEW_ID })
+  t.contains(act.note, "isn't a UUID")
+end)
+
+t.test("the start prompt defers to the role's prompt file, and names a peer only with reportsTo", function()
+  local d = A.resolve("/r/widgets.json", cfg({
+    { role = "orchestrator", prompt = "o.md" },
+    { role = "reviewer", prompt = "r.md", reportsTo = "orchestrator" },
+  }), yes)
+  local with, without = A.pointer(d, d.agents[2], "reviewer", "/r"), A.pointer(d, d.agents[1], "orchestrator", "/r")
+  t.contains(with, "Where that file says otherwise, it wins")
+  t.contains(with, "unless your instructions say otherwise, also send it each report with SendMessage")
+  t.contains(without, "Unless your instructions say otherwise, append one JSON line")
+  t.ok(not without:find("SendMessage", 1, true), "no SendMessage without reportsTo")
+  t.ok(not without:find("report to the session", 1, true))
+end)
 t.test("shell quoting", function()
   t.eq(A.shell_join({ "claude", "-n", "a b", "it's" }), "claude -n 'a b' 'it'\\''s'")
 end)

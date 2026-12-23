@@ -175,7 +175,7 @@ t.test("checking the last open task emits completed", function()
   screen_with(b, "all done")
 end)
 
-local transcript = dir .. "/fake-session.jsonl"
+local transcript = dir .. "/11111111-aaaa.jsonl" -- named like a real transcript: <session id>.jsonl
 write(transcript, "{}\n")
 
 t.test("the session log shows in the sidebar, newest first, and get_log returns it", function()

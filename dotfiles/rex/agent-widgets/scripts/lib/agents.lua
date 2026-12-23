@@ -311,13 +311,19 @@ function M.plan_start(decl, row, records, live, opts)
   end
   local action = { agent = a, n = n, name = name }
   if rec and not opts.fresh then
-    if rec.sessionId and opts.transcript_exists(rec) then
+    local valid = M.valid_session_id(rec.sessionId)
+    if valid and opts.transcript_exists(rec) then
       action.kind, action.record = "resume", rec
       return action
     end
     action.archived = rec
-    action.note = rec.sessionId and ("the transcript of " .. rec.sessionId .. " is gone; started fresh")
-      or ("no session ID was recorded for " .. name .. "; started fresh")
+    if valid then
+      action.note = "the transcript of " .. rec.sessionId .. " is gone; started fresh"
+    elseif rec.sessionId then
+      action.note = "the session ID recorded for " .. name .. " isn't a UUID; started fresh"
+    else
+      action.note = "no session ID was recorded for " .. name .. "; started fresh"
+    end
   elseif rec and opts.fresh then
     action.archived = rec
     action.note = "archived " .. tostring(rec.sessionId) .. " and started fresh"
@@ -345,20 +351,28 @@ end
 -- Commands
 ---------------------------------------------------------------------------
 
--- The first prompt a fresh agent gets: who it is and where its job is. The
--- role's standing instructions stay in its prompt file in the repo.
+-- The first prompt a fresh agent gets: who it is, where its job is, and the
+-- defaults for reporting. The role's prompt file comes first: the pointer
+-- only fills in what it doesn't say, and never overrides it.
 function M.pointer(decl, a, name, repo)
   local to = a.reportsTo and M.name(decl.prefix, a.reportsTo, 1)
   local parts = {
     "You are the standing " .. a.title .. " agent for the repo " .. repo .. " (role " .. a.role .. ", session name " .. name .. ").",
     "Your standing instructions are in " .. a.prompt .. ": read that file now and follow it.",
-    "Report by appending one JSON line per report to " .. repo .. "/" .. M.STATE_DIR .. "/reports.jsonl, as "
+    "Where that file says otherwise, it wins over anything below.",
+    "Reports file: " .. repo .. "/" .. M.STATE_DIR .. "/reports.jsonl. Unless your instructions say otherwise, append one JSON line per report, as "
       .. '{"time":"<ISO 8601 UTC>","role":"' .. a.role .. '","session":"' .. name .. '","kind":"status|finding|done|blocked","text":"...","refs":[]}.',
   }
   if to then
-    parts[#parts + 1] = "Also send each report to the session named " .. to .. " with SendMessage."
+    parts[#parts + 1] = "You report to the session named " .. to .. ": unless your instructions say otherwise, also send it each report with SendMessage."
   end
   return table.concat(parts, " ")
+end
+
+-- Session IDs go on a command line (--resume <id>), so only a UUID is taken
+-- from sessions.json; anything else (say "--dangerously-...") is no ID.
+function M.valid_session_id(id)
+  return type(id) == "string" and id:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") ~= nil
 end
 
 -- argv for an action. repo is the repo root; add_dir is true when the agent

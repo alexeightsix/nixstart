@@ -97,12 +97,15 @@ Closing an agent's tab doesn't lose it. Each role instance (repo id + role +
 
 - **First start:** a new UUID is minted, and the agent starts with
   `claude --session-id <uuid> -n <name> "<start prompt>"`. The start prompt
-  names the role, its prompt file, the reports file and who it reports to.
+  names the role, its prompt file and the reports file, and, only when
+  `reportsTo` is set, the session to SendMessage. It defers to the prompt file:
+  where the role's prompt says otherwise (say, "send no messages"), the prompt wins.
 - **Later starts:** if that session's transcript is still on disk, the agent
   resumes with `claude --resume <uuid> -n <name>` in **the same folder** it
   started in. Claude files transcripts by folder
   (`~/.claude/projects/<folder>/<uuid>.jsonl`), so the folder is recorded too.
 - **Transcript gone:** it starts fresh, says so, and archives the old record.
+  So does a recorded ID that isn't a UUID: only UUIDs reach `--resume`.
 - **Start fresh on purpose:** <kbd>R</kbd> archives the old session and starts
   a new one. Archived sessions stay listed under **sessions**, with their IDs,
   so any of them can be reopened with `claude --resume <id>` from their folder.

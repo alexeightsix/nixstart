@@ -5,7 +5,8 @@
 #   project-hook.sh read          --agent claude|codex|gemini   < hook JSON (PostToolUse)
 #
 # session-start (SessionStart; source startup, resume or clear):
-#   1. Finds every widgets.json in the session's repo (or its cwd) and the
+#   1. Finds every widgets.json in the session's repo (outside a repo, only
+#      the cwd's own widgets.json) and the
 #      planner files they declare (see widgets/planner/README.md).
 #   2. Appends a "started" or "resumed" entry to .project-log.jsonl beside
 #      each plan, and keeps that log out of git via .git/info/exclude.
@@ -47,8 +48,9 @@ transcript=$(field .transcript_path)
 [ -n "$session_id" ] || exit 0
 
 # Plan files declared by widgets.json under DIR, one absolute path per line.
+# An optional second argument limits the search depth (find -maxdepth).
 find_plans() {
-  find "$1" \( -name .git -o -name node_modules -o -name .direnv -o -name .venv -o -name venv \
+  find "$1" ${2:+-maxdepth "$2"} \( -name .git -o -name node_modules -o -name .direnv -o -name .venv -o -name venv \
     -o -name target -o -name dist -o -name build -o -name result -o -name .cache -o -name vendor \
     -o -name __pycache__ \) -prune -o -type f -name widgets.json -print 2>/dev/null | awk -F/ '{ print NF "\t" $0 }' | sort -n -k1,1 -k2 | cut -f2- |
   while IFS= read -r wj; do
@@ -112,15 +114,24 @@ session-start)
     compact) exit 0 ;;          # same session, same context: nothing new
     *) event=started ;;
   esac
-  root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$cwd")
-  plans=$(find_plans "$root")
+  # Outside a git repo ($HOME, /, ...) look only at the cwd's own widgets.json:
+  # a recursive walk there can outlast the hook's timeout.
+  depth=3
+  if root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
+    plans=$(find_plans "$root")
+  else
+    root=$cwd
+    depth=1
+    plans=$(find_plans "$root" 1)
+  fi
   if [ -z "$plans" ]; then
     # No plans, but widgets.json may declare standing agents (and the
-    # orchestrator pane): open those, quietly. agents-open.lua does nothing
-    # inside an agent's own session ($AGENTWIDGETS_AGENT).
+    # orchestrator pane): open those, quietly and detached, like below.
+    # agents-open.lua does nothing inside an agent's own session
+    # ($AGENTWIDGETS_AGENT).
     if [ -n "${REX_BLOCK:-}" ] && [ -z "${AGENTWIDGETS_AGENT:-}" ] && command -v "$REX" >/dev/null 2>&1 &&
-       find "$root" -maxdepth 3 -name widgets.json -not -path '*/node_modules/*' -exec grep -l '"agents"' {} + 2>/dev/null | grep -q .; then
-      "$(dirname "$0")/widgets-open.sh" --quiet "$root" >/dev/null 2>&1 || true
+       find "$root" -maxdepth "$depth" -name widgets.json -not -path '*/node_modules/*' -exec grep -l '"agents"' {} + 2>/dev/null | grep -q .; then
+      ( "$(dirname "$0")/widgets-open.sh" --quiet "$root" >/dev/null 2>&1 </dev/null & )
     fi
     exit 0
   fi
@@ -130,7 +141,9 @@ session-start)
   if [ -n "${REX_BLOCK:-}" ] && command -v "$REX" >/dev/null 2>&1 &&
      "$REX" --timeout 3s block types 2>/dev/null | grep -q "$PLANNER"; then
     live=1
-    "$(dirname "$0")/widgets-open.sh" --quiet "$root" >/dev/null 2>&1 || true
+    # Detached: opening panes can take seconds, and the hook's timeout would
+    # otherwise kill the hook before the instructions below are printed.
+    ( "$(dirname "$0")/widgets-open.sh" --quiet "$root" >/dev/null 2>&1 </dev/null & )
   fi
   # TODO(v2): when $live is empty because the server lacks $PLANNER (or any
   # flavor a widgets.json declares) but this is Rex, tell the agent to create
@@ -175,13 +188,14 @@ read)
   [ -f "$log" ] || exit 0
   file=$(cd "$(dirname "$file")" && pwd -P)/$(basename "$file")
   # Only declared plans: the log's entries name the plan they belong to.
-  jq -e --arg p "$file" 'select(.plan == $p)' "$log" >/dev/null 2>&1 || exit 0
+  # (-R + fromjson? skips torn or hand-edited lines, as the planner does.)
+  jq -R -e --arg p "$file" 'fromjson? | select(.plan == $p)' "$log" >/dev/null 2>&1 || exit 0
   # Once per session start: skip when this session's last entry is a read.
-  last=$(jq -r --arg s "$session_id" --arg p "$file" 'select(.session_id == $s and .plan == $p) | .event' "$log" 2>/dev/null | tail -1)
+  last=$(jq -R -r --arg s "$session_id" --arg p "$file" 'fromjson? | select(.session_id == $s and .plan == $p) | .event' "$log" 2>/dev/null | tail -1)
   [ "$last" = read ] && exit 0
   # The hook input for a tool call has no session name, so reuse what this
   # session's start entry recorded (when there is one).
-  prev=$(jq -c --arg s "$session_id" 'select(.session_id == $s)' "$log" 2>/dev/null | tail -1)
+  prev=$(jq -R -c --arg s "$session_id" 'fromjson? | select(.session_id == $s)' "$log" 2>/dev/null | tail -1)
   if [ -n "$prev" ]; then
     NAME_FROM_LOG=$(printf '%s' "$prev" | jq -r '.session_name // ""')
     PARENT_FROM_LOG=$(printf '%s' "$prev" | jq -r '.parent // "user"')
