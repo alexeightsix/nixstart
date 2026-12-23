@@ -24,6 +24,7 @@ plugins aren't installed. Tell the user once, and carry on without widgets.
 | --- | --- | --- |
 | Checklist | `com.agentwidgets.checklist.checklist` | A project or task checklist: steps in a plan, a release or review checklist, things the user must do. Each item has a status, and the user can filter by it |
 | Project planner | `com.agentwidgets.planner.planner` | A repo's `PROJECT.md` plan file, live: tasks by heading with statuses, and the agent sessions that worked on it. The file is the source of truth |
+| Compose logs | `com.agentwidgets.composelogs.composelogs` | Following a Docker Compose project's logs beside you, and reading them with `tail`. Read-only |
 
 ### Checklist
 
@@ -81,6 +82,27 @@ opened automatically; `scripts/widgets-open.sh --file PROJECT.md` opens it. The
 full guide is `widgets/planner/AGENTS.md`, and `widgets/planner/README.md`
 documents `widgets.json` (widget entries, layout entries with `session` and
 `children`, and `requires`) and the session log.
+
+### Compose logs
+
+```sh
+logs=$(rex block new com.agentwidgets.composelogs.composelogs "{\"dir\":\"$PWD\"}" \
+  -b "$REX_BLOCK" --split below --ratio 40 --focus=false --label logs)
+
+rex block call -b "$logs" tail '{"service":"api","grep":"error","lines":20}'   # {text, count}: recent lines as plain text
+rex block call -b "$logs" get                                                 # project, status, services [{name,status,...}], counts
+```
+
+It follows every container of the compose project found in `dir` (or
+`compose`, `project` or `containers`), and reattaches after restarts. It is
+read-only: it never starts or stops containers. A `widgets.json` entry
+`{ "flavor": "com.agentwidgets.composelogs.composelogs", "label": "logs" }`
+opens it for that folder, so check `rex block ls` before opening another. If
+nothing is found, `get` returns `problem` with what to set. The other methods
+are `set_filter`, `toggle_service`, `pause`, `resume`, `clear_logs`,
+`set_timestamps` and `rescan`. The events are `service_exited`,
+`service_restarted`, `error_logged` (throttled) and `status_changed`. Full
+guide: `widgets/composelogs/AGENTS.md`.
 
 ## Rules for every widget
 

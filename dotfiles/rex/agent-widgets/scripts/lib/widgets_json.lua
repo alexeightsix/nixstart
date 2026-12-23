@@ -38,6 +38,9 @@ M.FILE_DEFAULT = {}
 M.DIR_OPTION = {
   ["com.agentwidgets.wtf.wtf"] = "root",   -- keeps its cache in ROOT/.agents/wtf
 }
+-- Compose logs: an optional compose file, and the folder to find one in.
+M.FILE_OPTION["com.agentwidgets.composelogs.composelogs"] = "compose"
+M.DIR_OPTION["com.agentwidgets.composelogs.composelogs"] = "dir"
 
 -- Directories never searched for widgets.json, from scripts/lib/skip-dirs
 -- (one list, shared with scripts/project-hook.sh).
