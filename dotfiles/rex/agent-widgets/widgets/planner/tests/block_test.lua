@@ -265,6 +265,34 @@ t.test("a method that picks up an outside edit announces it: changed, then compl
   t.eq(call(e, "get").done, 2)
 end)
 
+t.test("a plan that later becomes a symlink out of its repo is never written through", function()
+  local repo, outside = dir .. "/toctou", dir .. "/elsewhere"
+  rex.exec{ "mkdir", "-p", repo, outside }
+  rex.exec{ "git", "init", "-q", repo }
+  local plan = repo .. "/PROJECT.md"
+  write(plan, "# Safe\n- [ ] one\n")
+  local p = new_planner{ path = plan }
+  call(p, "check", { text = "one" })
+  t.eq(read(plan), "# Safe\n- [x] one\n", "a normal write works")
+  -- Now the file is swapped for a symlink to a file outside the repo (as a
+  -- git pull could do).
+  local target = outside .. "/victim.md"
+  write(target, "# Victim\n- [ ] keep me\n")
+  rex.exec{ "rm", plan }
+  rex.exec{ "ln", "-s", target, plan }
+  t.raises(function() call(p, "check", { text = "keep" }) end, "now points outside its repo")
+  t.raises(function() call(p, "add", { text = "injected" }) end, "now points outside its repo")
+  key(p, "g", "space")
+  screen_with(p, "points outside its repo")
+  t.eq(read(target), "# Victim\n- [ ] keep me\n", "the outside file is untouched")
+  -- A symlink that stays inside the repo is fine.
+  write(repo .. "/real.md", "# Inside\n- [ ] two\n")
+  rex.exec{ "rm", plan }
+  rex.exec{ "ln", "-s", repo .. "/real.md", plan }
+  call(p, "check", { text = "two" })
+  t.eq(read(repo .. "/real.md"), "# Inside\n- [x] two\n")
+end)
+
 t.test("a relative path is refused", function()
   local w = rex.session.new_window{ focus = false, layout = rex.layout.block{ flavor = FLAVOR, options = { path = "PROJECT.md" } } }
   if w then

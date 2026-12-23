@@ -390,10 +390,53 @@ local function flash(self, msg)
   end)
 end
 
+-- Where the plan really is must stay inside its repo, at every write, not
+-- just when the pane opened: a later `git pull` (or anyone) can turn
+-- PROJECT.md into a symlink to a file elsewhere, and the pane must not write
+-- through it. guard() resolves the path with realpath and checks it against
+-- the repo root (the git toplevel of the plan's folder, found once and
+-- saved; else the folder). It calls rex.exec, which can't run inside pcall,
+-- so methods and key handlers call it first, outside pcall, and mutate()
+-- writes only when the check passed for this very call.
+local function first_line(argv)
+  local r = rex.exec(argv)
+  if not r or r.code ~= 0 then return nil end
+  local line = (r.stdout or ""):match("^([^\n]+)")
+  return line
+end
+
+local function inside(path, root)
+  return path == root or path:sub(1, #root + 1) == root .. "/"
+end
+
+local function guard(self)
+  local st = self.state
+  local dir = st.path:match("^(.*)/[^/]*$") or "/"
+  if not st.root then
+    local top = first_line{ "git", "-C", dir, "rev-parse", "--show-toplevel" } or dir
+    st.root = first_line{ "realpath", "-e", "--", top }
+  end
+  local real = first_line{ "realpath", "-e", "--", st.path }
+  local ok, err = true, nil
+  if not st.root then
+    ok, err = false, "can't resolve the plan's folder " .. dir .. "; not writing"
+  elseif not real then
+    ok, err = false, "can't resolve " .. st.path .. " (gone, or no realpath); not writing"
+  elseif not inside(real, st.root) then
+    ok, err = false, st.path .. " now points outside its repo (to " .. real .. "); not writing"
+  end
+  self.cache.guard = { ok = ok, err = err }
+  return ok, err
+end
+
 -- Read the file fresh, run fn(doc) to edit its lines, write it back and
--- reload. fn returns a result (or nil, err). Errors are raised.
+-- reload. fn returns a result (or nil, err). Errors are raised. Writes only
+-- after guard() passed in this call.
 local function mutate(self, fn)
   local st = self.state
+  local g = self.cache.guard
+  self.cache.guard = nil
+  if not (g and g.ok) then error((g and g.err) or "the write check didn't run; not writing", 0) end
   local text, err = read_file(st.path)
   if not text then error("can't read " .. st.path .. ": " .. tostring(err), 0) end
   local doc = M.parse(text)
@@ -530,7 +573,12 @@ local function item_ref(extra)
 end
 
 local function method(description, args, fn)
-  return { description = description, args = args, run = function(self, a) return fn(self, a or {}) end }
+  return { description = description, args = args, run = function(self, a)
+    guard(self)
+    local r = fn(self, a or {})
+    self.cache.guard = nil
+    return r
+  end }
 end
 
 local function cursor_ref(self)
@@ -543,7 +591,9 @@ end
 -- rex.session.new_window) fail inside pcall.
 local function key(fn)
   return function(self)
+    guard(self)   -- outside pcall: it runs realpath
     local ok, err = pcall(fn, self)
+    self.cache.guard = nil
     if not ok then flash(self, tostring(err)) end
   end
 end
