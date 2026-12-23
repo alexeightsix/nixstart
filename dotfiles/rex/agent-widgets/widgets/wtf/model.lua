@@ -681,6 +681,28 @@ function M.cached_at(d)
   return best
 end
 
+-- The programs WTF needs, and what to say when one is missing.
+-- claude, jq and setsid are needed to gather at all; without gh only the
+-- GitHub tab is empty. A custom gatherer (tests) needs only setsid.
+M.NEEDS = {
+  { name = "claude", hard = true, why = "Claude Code fetches from Linear and Fathom and writes the brief. Install it and sign in with your claude.ai account." },
+  { name = "jq", hard = true, why = "the gatherer reads JSON with it. Install jq." },
+  { name = "setsid", hard = true, why = "it starts the gatherer in the background. Install util-linux." },
+  { name = "gh", hard = false, why = "the GitHub tab will be empty. Install the GitHub CLI and run gh auth login." },
+}
+
+-- missing: { [name] = true }. Returns { problems = { "..." }, blocked = bool }.
+function M.dependency_problems(missing, custom_gatherer)
+  local out = { problems = {}, blocked = false }
+  for _, n in ipairs(M.NEEDS) do
+    if missing[n.name] and (not custom_gatherer or n.name == "setsid") then
+      out.problems[#out.problems + 1] = n.name .. " isn't installed (or isn't on PATH): " .. n.why
+      if n.hard then out.blocked = true end
+    end
+  end
+  return out
+end
+
 -- What `context` returns: the brief and the links, from the cached files.
 function M.context(id, d, dir)
   local t = d and d.ticket and d.ticket.issue

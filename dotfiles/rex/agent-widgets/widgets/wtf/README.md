@@ -137,7 +137,12 @@ ROOT/.agents/wtf/
 Opening a ticket that has a folder shows it at once, and <kbd>r</kbd> gathers
 it again. The ticket list refreshes every `refresh_minutes`.
 
-### When a connector is missing
+### When something is missing
+
+WTF needs `claude`, `jq` and `setsid` (util-linux) to gather anything, and
+`gh` for the GitHub tab. It checks for them when it opens: a missing one is
+named in the list pane and on the Overview tab, with how to install it, and
+`get` reports it under `problems`.
 
 The Linear and Fathom connectors come from your claude.ai account
 (Settings › Connectors). Check what a headless run sees with:

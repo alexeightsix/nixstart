@@ -120,6 +120,7 @@ t.test("get reports the list, scope, cache folder and connectors", function()
   t.eq(g.tickets[1].cached, true)
   t.eq(g.tickets[2].cached, false)
   t.eq(g.connectors.Linear.status, "connected")
+  t.eq(#g.problems, 0, "setsid is installed, and a custom gatherer needs nothing else")
 end)
 
 t.test("set_filter changes the scope and search", function()

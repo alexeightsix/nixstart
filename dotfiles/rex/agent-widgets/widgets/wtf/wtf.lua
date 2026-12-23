@@ -181,6 +181,8 @@ end
 local function start_job(self, kind, id)
   local job = job_name(kind, id)
   if self.cache.jobs[job] then return nil, job .. " is already running" end
+  local deps = self.cache.deps
+  if deps and deps.blocked then return nil, "can't gather: " .. table.concat(deps.problems, " ") end
   local _, st = read_status(self, job)
   if st and st.state == "running" and pid_alive(st.pid) then
     self.cache.jobs[job] = { started = os.time(), adopted = true }
@@ -378,6 +380,11 @@ local function draw_list(self, frame)
       end
     elseif self.cache.jobs.list then
       body:print(2, 2, S.dim("Fetching tickets from Linear…"))
+    elseif self.cache.deps and self.cache.deps.blocked then
+      local y = 2
+      for _, l in ipairs(M.wrap(self.cache.deps.problems[1], body.width - 2)) do
+        body:print(2, y, S.bad(l)) y = y + 1
+      end
     else
       body:print(2, 2, S.dim("No tickets. Press R to fetch them."))
     end
@@ -420,6 +427,7 @@ local function render(self, tab, width)
   local lines
   if tab == "overview" then
     local problems = {}
+    for _, p in ipairs((self.cache.deps or {}).problems or {}) do problems[#problems + 1] = p end
     for name, c in pairs(self.cache.connectors or {}) do
       if c.status ~= "connected" and name ~= "Fathom" then
         problems[#problems + 1] = "claude.ai " .. name .. " isn't connected (" .. tostring(c.status) .. "). Connect it in claude.ai > Settings > Connectors."
@@ -641,6 +649,11 @@ function M.declare()
       self.cache.jobs, self.cache.status, self.cache.details, self.cache.cached = {}, {}, {}, {}
       self.cache.dir = cache_dir(self.options)
       self.cache.gatherer = self.options.gatherer or (widget_dir() .. "/bin/wtf-gather")
+      -- Check the programs gathering needs before anything can start a job.
+      local r = exec({ "sh", "-c", "for c in claude jq gh setsid; do command -v \"$c\" >/dev/null 2>&1 || echo \"$c\"; done; true" })
+      local missing = {}
+      for c in (r.stdout or ""):gmatch("%S+") do missing[c] = true end
+      self.cache.deps = M.dependency_problems(missing, self.options.gatherer ~= nil)
       exec({ "mkdir", "-p", self.cache.dir .. "/status" })
       local gi = self.cache.dir .. "/.gitignore"
       if not read(gi) then write(gi, "*\n") end
@@ -684,6 +697,7 @@ function M.declare()
             selected = self.state.selected, total = #(self.cache.tickets or {}), visible = #vis, tickets = list,
             listed_at = self.cache.list_at and os.date("!%Y-%m-%dT%H:%M:%SZ", self.cache.list_at) or nil,
             jobs = job_summary(self), connectors = self.cache.connectors,
+            problems = (self.cache.deps or {}).problems or {},
           }
         end,
       },
