@@ -175,20 +175,13 @@ function M.remove_line(doc, item)
   return true
 end
 
--- Find a section by name: exact, then case-insensitive, then unique prefix.
+-- Find a section by its exact name (surrounding spaces ignored). No prefix
+-- or case-insensitive matching: `add` with a name that isn't there creates
+-- that section, rather than putting the task in a section that only looks
+-- similar ("Build" must not land in "Build tooling").
 function M.find_section(doc, name)
   local want = trim(name)
   for i, s in ipairs(doc.sections) do if s.title == want then return i, s end end
-  local lw = want:lower()
-  for i, s in ipairs(doc.sections) do if s.title:lower() == lw then return i, s end end
-  local hit
-  for i, s in ipairs(doc.sections) do
-    if s.title:lower():sub(1, #lw) == lw then
-      if hit then return nil, "more than one section starts with " .. string.format("%q", want) end
-      hit = i
-    end
-  end
-  if hit then return hit, doc.sections[hit] end
   return nil, "no section " .. string.format("%q", want)
 end
 
@@ -228,9 +221,19 @@ function M.insert_item(doc, args)
   local function line_for(indent, bullet)
     return (indent or "") .. (bullet or "-") .. " [" .. mark .. "] " .. text .. cr
   end
-  local function bullet_of(it)
-    local b = doc.lines[it.line]:match("^%s*([-*+])")
-    return b or "-"
+  -- The bullet for a new item next to `it`: the same "-", "*" or "+", or for
+  -- a numbered list the next number after `last` (default `it`), with the
+  -- same "." or ")".
+  local function bullet_of(it, last)
+    local line = doc.lines[it.line]
+    local b = line:match("^%s*([-*+])")
+    if b then return b end
+    local delim = line:match("^%s*%d+([.)])")
+    if delim then
+      local n = tonumber(doc.lines[(last or it).line]:match("^%s*(%d+)[.)]")) or 0
+      return tostring(n + 1) .. delim
+    end
+    return "-"
   end
 
   -- After a given item, skipping its nested children.
@@ -249,7 +252,6 @@ function M.insert_item(doc, args)
   if args.section and trim(args.section) ~= "" then
     local i, err = M.find_section(doc, args.section)
     if not i then
-      if err:find("more than one", 1, true) then return nil, err end
       -- A new section at the end of the file.
       local level = (doc.sections[1] and doc.sections[1].level) or 2
       if #doc.lines > 0 and trim(doc.lines[#doc.lines]) ~= "" then doc.lines[#doc.lines + 1] = cr end
@@ -286,14 +288,17 @@ function M.insert_item(doc, args)
         if not top or #it.indent < #top.indent then top = it end
       end
     end
-    local lastline
+    local lastline, last_top
     for _, it in ipairs(doc.items) do
-      if it.line > first and it.line <= last then lastline = it.line end
+      if it.line > first and it.line <= last then
+        lastline = it.line
+        if #it.indent == #top.indent then last_top = it end
+      end
     end
     if lastline then
       local at = lastline
       while at < last and list_continues(doc.lines[at + 1]) and trim(doc.lines[at + 1]) ~= "" do at = at + 1 end
-      table.insert(doc.lines, at + 1, line_for(top.indent, bullet_of(top)))
+      table.insert(doc.lines, at + 1, line_for(top.indent, bullet_of(top, last_top)))
       return at + 1
     end
     if sec_idx then
