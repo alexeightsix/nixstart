@@ -158,6 +158,20 @@ scripts/apply/apply.sh
 
 Then reboot.
 
+## Agent tools
+
+`home/dev/agents.nix` installs the coding agents (Claude Code, Claude
+Desktop, OpenCode, Grok, Antigravity) and `agent-apply`. It also installs
+these, for keeping track of what agents spend:
+
+- **agentsview** (`packages/agentsview`): archives, searches and costs the
+  sessions of every agent on the machine. A user service serves its web UI
+  on `http://127.0.0.1:8080` (loopback only). `agentsview report usage daily`
+  prints spend per day and per agent.
+- **claude-monitor** (nixpkgs): Claude Code usage against the plan's 5-hour
+  and weekly limits, with a forecast. Run `claude-monitor`, or open it from
+  the launcher.
+
 ## Skills
 
 Instructions for coding agents (Claude Code) working on this config:

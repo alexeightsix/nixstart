@@ -301,7 +301,7 @@ in
     agents = mkOption {
       type = types.bool;
       default = false;
-      description = "Coding agents: claude-code, pi.";
+      description = "Coding agents (claude-code, pi), and agentsview and claude-monitor for their spend.";
     };
   };
 }

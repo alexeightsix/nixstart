@@ -28,6 +28,10 @@ inputs: final: prev: {
 
   opencode-desktop = final.callPackage ./packages/opencode-desktop { };
 
+  # Upstream's prebuilt binary: the source tree lacks the web UI it embeds
+  # (packages/agentsview).
+  agentsview = final.callPackage ./packages/agentsview { };
+
   control-panel = final.callPackage ./packages/control-panel {
     craneLib = inputs.crane.mkLib final;
   };
