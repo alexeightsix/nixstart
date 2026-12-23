@@ -66,6 +66,18 @@ local function bcall(block, method, args)
   return (block:call(method, args or {}))
 end
 
+-- A random number for a new id. Every `rex do` and every Rex start seeds
+-- math.random with os.time(), so two bookmarks made in the same second by two
+-- processes drew the same "random" suffix and got the same id. Read the
+-- kernel's generator instead.
+function C.rand()
+  local f = io.open("/dev/urandom", "rb")
+  local s = f and f:read(2)
+  if f then f:close() end
+  if s and #s == 2 then return s:byte(1) * 256 + s:byte(2) end
+  return math.random(0, 0xffff)
+end
+
 local function git_root(cwd)
   if not cwd or cwd == "" then return nil end
   local r = rex.exec{ "git", "-C", cwd, "rev-parse", "--show-toplevel" }
@@ -134,7 +146,7 @@ function C.capture(o)
     resume = agent.resume,
     transcript = found and found.path, message_id = found and found.message_id,
     message_index = found and found.message_index,
-  }, now, math.random(0, 0xfff))
+  }, now, C.rand())
 end
 
 function C.add(o)

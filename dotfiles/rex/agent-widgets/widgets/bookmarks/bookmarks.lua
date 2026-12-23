@@ -142,6 +142,7 @@ end
 -- Wrap text to width, at most max lines.
 local function wrap(text, width, max)
   local out = {}
+  if width < 1 then return out end -- nothing fits; never loop forever
   for _, para in ipairs(M.lines(text)) do
     para = para:gsub("%s+$", "")
     if para == "" then out[#out + 1] = "" end

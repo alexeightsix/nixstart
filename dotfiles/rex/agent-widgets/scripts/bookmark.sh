@@ -37,7 +37,7 @@ case $cmd in
 esac
 
 script=$(mktemp "${TMPDIR:-/tmp}/bookmark.XXXXXX.lua")
-trap 'rm -f "$script"' EXIT
+trap 'rm -f "$script" "$script.out"' EXIT
 cat >"$script" <<'EOF'
 package.path = rex.args.root .. "/?.lua;" .. package.path
 local a = rex.args
@@ -71,4 +71,7 @@ EOF
 
 # shellcheck disable=SC2086
 "$REX" ${REX_FLAGS:-} do "$script" root="$here" cmd="$cmd" block="$block" text="$text" note="$note" \
-  tags="$tags" query="$query" id="$id" | grep -v '^null$'
+  tags="$tags" query="$query" id="$id" >"$script.out" || status=$?
+grep -v '^null$' "$script.out" || true
+rm -f "$script.out"
+exit "${status:-0}"

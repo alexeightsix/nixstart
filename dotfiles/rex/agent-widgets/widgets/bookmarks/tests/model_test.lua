@@ -197,7 +197,7 @@ end
 
 t.test("make fills id, time and tags and drops empty fields", function()
   local bm = m.make({ text = "x", note = "  hi  ", tags = "#a b,a", cwd = "" }, 4096, 5)
-  t.eq(bm.id, "1000005")
+  t.eq(bm.id, "10000005")
   t.eq(bm.created_at, 4096)
   t.eq(bm.tags, { "a", "b" })
   t.eq(bm.note, "hi")
@@ -242,6 +242,9 @@ t.test("find by id, prefix or position, and errors", function()
   t.contains(err, "no bookmark at position 9")
   _, err = m.find(l, "")
   t.contains(err, "give a bookmark id")
+  -- An exact id later in the list beats earlier ids it is a prefix of.
+  local p = { { id = "abcde1230" }, { id = "abcde1231" }, { id = "abcde123" } }
+  t.eq({ m.find(p, "abcde123") }, { p[3], 3 })
 end)
 
 t.test("edit and remove", function()

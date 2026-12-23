@@ -400,7 +400,7 @@ end
 -- A short ID: seconds and a random suffix, in hex. Unique enough for one
 -- person's bookmarks, and short enough to type.
 function M.new_id(now, rand)
-  return string.format("%x%03x", now % 0x1000000, rand % 0x1000)
+  return string.format("%x%04x", now % 0x1000000, rand % 0x10000)
 end
 
 -- Build a bookmark from captured fields. Fields that are empty are dropped.
@@ -476,9 +476,13 @@ function M.find(list, ref)
     return nil, "no bookmark at position " .. ref
   end
   ref = trim(ref)
-  local hit, pos
+  -- An exact id wins over prefixes, wherever it is in the list (ids vary in
+  -- length, so one can be a prefix of another).
   for i, bm in ipairs(list) do
     if bm.id == ref then return bm, i end
+  end
+  local hit, pos
+  for i, bm in ipairs(list) do
     if tostring(bm.id):sub(1, #ref) == ref then
       if hit then return nil, "bookmark id \"" .. ref .. "\" is ambiguous" end
       hit, pos = bm, i
