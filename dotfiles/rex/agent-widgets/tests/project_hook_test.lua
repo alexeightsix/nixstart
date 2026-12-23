@@ -110,5 +110,56 @@ t.test("read logs the first read of a declared plan once", function()
   t.ok(not exists(outside .. "/.project-log.jsonl"), "reading an outside file logs nothing there")
 end)
 
+t.test("the hook announces exactly the plans the opener's rules would open", function()
+  local W = require("scripts.lib.widgets_json")
+  local r2 = dir .. "/rules"
+  sh("git init -q '" .. r2 .. "'")
+  for _, n in ipairs({ "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k" }) do write(r2 .. "/" .. n .. ".md", "# " .. n .. "\n") end
+  local P_ = '"com.agentwidgets.planner.planner"'
+  write(r2 .. "/widgets.json", [=[{ "version": 1, "widgets": [
+    { "flavor": ]=] .. P_ .. [=[, "file": "a.md" },
+    { "flavor": ]=] .. P_ .. [=[, "file": "b.md", "split": "diagonal" },
+    { "flavor": ]=] .. P_ .. [=[, "file": "c.md", "options": "nope" },
+    { "flavor": ]=] .. P_ .. [=[, "file": "" },
+    { "flavor": ]=] .. P_ .. [=[, "file": "d.md", "children": [ { "flavor": ]=] .. P_ .. [=[, "label": "x", "file": "d.md" } ] },
+    { "session": "--env=X", "children": [ { "flavor": ]=] .. P_ .. [=[, "label": "x", "file": "e.md" } ] },
+    { "session": "ok", "children": [
+      { "flavor": ]=] .. P_ .. [=[, "label": "p1", "file": "f.md" },
+      { "flavor": ]=] .. P_ .. [=[, "label": "p1", "file": "g.md" },
+      { "flavor": ]=] .. P_ .. [=[, "file": "h.md" },
+      { "flavor": ]=] .. P_ .. [=[, "label": "bad", "split": "up", "file": "i.md" },
+      { "flavor": ]=] .. P_ .. [=[, "label": "bad", "file": "j.md" },
+      { "flavor": ]=] .. P_ .. [=[, "label": "n", "file": "k.md", "children": [] } ] },
+    { "children": [] } ] }]=])
+  rex.exec{ "mkdir", "-p", r2 .. "/v2", r2 .. "/obj" }
+  write(r2 .. "/v2/z.md", "# z\n")
+  write(r2 .. "/v2/widgets.json", '{"version":2,"widgets":[{"flavor":' .. P_ .. ',"file":"z.md"}]}')
+  write(r2 .. "/obj/y.md", "# y\n")
+  write(r2 .. "/obj/widgets.json", '{"widgets":{"one":{"flavor":' .. P_ .. ',"file":"y.md"}}}')
+
+  local hr = hook("session-start", { session_id = "22222222-test", cwd = r2, source = "startup" })
+  local announced = {}
+  for line in hr.stdout:gmatch("[^\n]+") do
+    local p = line:match("^%- (/%S+%.md)")
+    if p then announced[#announced + 1] = p end
+  end
+  table.sort(announced)
+  local want = {}
+  for _, jf in ipairs({ r2 .. "/widgets.json", r2 .. "/v2/widgets.json", r2 .. "/obj/widgets.json" }) do
+    local res = W.resolve(jf, read(jf), { decode = rex.json.decode, exists = exists, root = r2 })
+    for _, pth in ipairs(W.plan_files(res.widgets, res.layouts)) do want[#want + 1] = pth end
+  end
+  table.sort(want)
+  t.eq(want, { r2 .. "/a.md", r2 .. "/f.md", r2 .. "/j.md" }, "the resolver's own answer")
+  t.eq(announced, want, "the hook agrees with it")
+end)
+
+t.test("paths in the brief's commands are shell-quoted", function()
+  local def = sh("sed -n '/^shq()/p' '" .. HOOK .. "'").stdout
+  t.contains(def, "shq()")
+  local r = sh(def .. "\nshq \"/a b/it's \\$(x)\"")
+  t.eq(r.stdout, "'/a b/it'\\''s $(x)'")
+end)
+
 rex.exec{ "rm", "-rf", dir }
 return t.finish()

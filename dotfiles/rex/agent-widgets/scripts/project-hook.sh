@@ -47,6 +47,9 @@ cwd=$(field .cwd)
 transcript=$(field .transcript_path)
 [ -n "$session_id" ] || exit 0
 
+# Quote a string for a POSIX shell: 'it'\''s'.
+shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
 # find's arguments to skip the folders in scripts/lib/skip-dirs (the same
 # list the opener uses): \( -name A -o -name B ... \) -prune -o
 skip_args() {
@@ -59,6 +62,33 @@ skip_args() {
   done
   printf '%s\n' ')' -prune -o
 }
+
+# The planner files a widgets.json declares, by the same rules the opener
+# applies (scripts/lib/widgets_json.lua resolve), so the brief never names a
+# plan that won't open: version 1 or none; a widgets list; a widget entry, or
+# a layout entry (children and no flavor, a plain session name, children
+# with unique labels, the first valid one winning); a planner with a
+# non-empty file, a known split and object options. What depends on the
+# server (offered flavors, open panes) can't be checked here.
+PLAN_FILTER='
+  def split_ok: .split == null or ([.split] | inside(["right", "left", "above", "below"]));
+  def opts_ok: .options == null or (.options | type) == "object";
+  def file_ok: (.file | type) == "string" and .file != "";
+  def pane_ok: (.flavor | type) == "string" and .flavor != "" and split_ok and opts_ok
+    and (.flavor != $p or file_ok);
+  if type == "object" and (.version == null or .version == 1) and (.widgets | type) == "array" then
+    .widgets[] | select(type == "object")
+    | if has("children") then
+        select((has("flavor") | not) and (.children | type) == "array" and (.children | length) > 0
+          and (.session == null or ((.session | type) == "string"
+            and (.session | test("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")))))
+        | reduce (.children[] | select(type == "object" and (.label | type) == "string" and .label != ""
+                                     and (has("children") | not) and pane_ok)) as $c
+            ({seen: {}, out: []}; if .seen[$c.label] then . else .seen[$c.label] = true | .out += [$c] end)
+        | .out[]
+      else select(pane_ok) end
+    | select(.flavor == $p) | .file
+  else empty end'
 
 # Plan files declared by widgets.json under ROOT, one absolute path per line:
 # planner entries and planner children of layout entries. A file that
@@ -76,9 +106,7 @@ find_plans() {
     awk -F/ '{ print NF "\t" $0 }' | sort -n -k1,1 -k2 | cut -f2- |
   while IFS= read -r wj; do
     d=$(dirname "$wj")
-    jq -r --arg p "$PLANNER" '.widgets[]? | select(type == "object")
-        | if has("children") then (.children[]? | select(type == "object")) else . end
-        | select(.flavor == $p and (.file | type) == "string") | .file' "$wj" 2>/dev/null |
+    jq -r --arg p "$PLANNER" "$PLAN_FILTER" "$wj" 2>/dev/null |
     while IFS= read -r f; do
       case "$f" in /*) p=$f ;; *) p="$d/$f" ;; esac
       [ -f "$p" ] || continue
@@ -199,7 +227,7 @@ session-start)
     if [ -n "$b" ]; then
       echo "- $p (planner pane: $b)"
     elif [ -n "$live" ]; then
-      echo "- $p (planner pane opening now; its ID: $(dirname "$0")/widgets-open.sh --which $p)"
+      echo "- $p (planner pane opening now; its ID: $(shq "$(dirname "$0")/widgets-open.sh") --which $(shq "$p"))"
     else
       echo "- $p"
     fi
