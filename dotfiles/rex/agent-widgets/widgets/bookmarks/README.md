@@ -61,6 +61,7 @@ Add `'{"query":"agent:claude"}'` to open it filtered.
 | <kbd>t</kbd> | Edit the tags, separated by spaces |
 | <kbd>y</kbd> | Copy the text to the clipboard |
 | <kbd>d</kbd> | Delete the bookmark (type <kbd>y</kbd> to confirm) |
+| <kbd>o</kbd> | Open a Claude Code bookmark in [agentsview](#bookmarks-vs-agentsview), at the bookmarked message. The hint shows only while agentsview is running |
 | <kbd>r</kbd> | Read the list again (it also reloads on its own when the file changes) |
 
 ### Filtering
@@ -97,6 +98,32 @@ A bookmark of a plain terminal shows the saved text, with the lines around it:
 ![The saved text of a failing test](screenshots/saved-text.png)
 
 ![Adding a note](screenshots/note.png)
+
+## Bookmarks vs agentsview
+
+[agentsview](https://github.com/kenn-io/agentsview) is a local web UI for
+reading and searching coding agent sessions. The two do different jobs:
+
+- **Bookmarks** saves a place while you work, from any terminal, and takes
+  you back to it: the pane, or the agent resumed where it was. The context
+  view shows only a few messages around the bookmark, and it works offline.
+- **agentsview** is for reading: the whole session, tool calls and all,
+  search across every session, and stats. Use it when a few messages aren't
+  enough, or when you're looking for something you never bookmarked.
+
+Press <kbd>o</kbd> on a Claude Code bookmark to open its session in your
+browser, scrolled to the bookmarked message. If agentsview doesn't know that
+message yet, it opens at the top of the session. The <kbd>o</kbd> hint shows
+only while agentsview answers; otherwise <kbd>o</kbd> says it isn't running.
+
+Settings, in the Rex server's environment:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENTWIDGETS_AGENTSVIEW_URL` | `http://127.0.0.1:8080` | Where agentsview runs. It must be on this machine: `127.0.0.1`, `localhost` or `[::1]`. Any other host is refused. |
+| `AGENTWIDGETS_AGENTSVIEW_TOKEN` | none | A bearer token, if your agentsview requires one. curl reads it from its environment, so it never shows in a process list (needs curl 8.3 or newer). |
+
+Opening uses `curl` and `xdg-open`.
 
 ## Where bookmarks are kept
 
