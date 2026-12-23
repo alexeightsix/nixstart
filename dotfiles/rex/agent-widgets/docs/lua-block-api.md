@@ -228,3 +228,19 @@ styled HTML, and `b:resize{ columns = 60, rows = 12 }`.
 asked for one, and `capture` is blank. Tests call `resize` first. The
 screen updates a moment after a change, so poll `format` until it shows the
 expected text.
+
+## More findings (blockwire workspace spike, December 23, 2026)
+
+- **Mouse**: `on = { mouse = function(self, e) end }` receives `{ button =
+  "left", kind = "press", mods = "", x = 5, y = 2 }`. The `x` and `y` are
+  1-based cells of the block. `keys.mouse` and `on.click` are rejected with a
+  warning. A test can send an SGR mouse sequence as text: `rex block call -b B
+  input '{"parts":[{"text":"\u001b[<0;5;2M"}]}'`.
+- **Processes**: `rex.exec(argv)` returns `{ ok, code, stdout, stderr }`, and
+  `curl` works from a plugin. Call it from a `rex.after` coroutine.
+- **One sleeping loop per plugin**: a second `rex.after` coroutine started
+  while another one loops with `rex.sleep` never ran. Run one plugin-wide loop
+  that serves every block, and keep shared state in module-level tables. All
+  blocks of a plugin share one Lua state.
+- **Integer division**: the runtime is Lua 5.1 (gopher-lua). There's no `//`,
+  so use `math.floor(a / b)`.
