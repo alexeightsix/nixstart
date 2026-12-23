@@ -256,14 +256,14 @@ local function project(self, force)
   local p = self.cache.project
   local prompts_text = ""
   if p then
-    for _, a in ipairs(p.decl.agents) do prompts_text = prompts_text .. (RT.read(a.prompt) or "") .. "\0" end
+    for _, a in ipairs(p.decl.agents) do prompts_text = prompts_text .. (RT.read(a.prompt_real or a.prompt) or "") .. "\0" end
   end
   if force or not p or self.cache.json_text ~= text or self.cache.prompts_text ~= prompts_text then
     p = RT.project(path, env)
     self.cache.project, self.cache.json_text = p, text
     local pt, prompts = "", {}
     for _, a in ipairs(p.decl.agents) do
-      local t = RT.read(a.prompt) or ""
+      local t = RT.read(a.prompt_real or a.prompt) or ""
       pt = pt .. t .. "\0"
       prompts[a.role] = t
     end
@@ -473,10 +473,20 @@ rex.block_type{
         self.state.message = "Read the prompts below, then press A again to approve them"
         return
       end
+      -- What the person read: the prompts and settings on screen now. The
+      -- fingerprint is taken before asking, and approval is refused if the
+      -- files on disk differ from it by the time they answer.
+      local shown_p, env = self.cache.project, env_for(self)
+      if not shown_p then return end
+      local shown_fp = RT.fingerprint(shown_p, env, self.state.prompts or {})
       if not confirm(self, "Approve these prompts and settings, and allow these agents to start?") then return end
-      local p, env = project_or_error(self)
-      local ok, err = RT.approve(p, env)
-      if not ok then self.state.message = err return end
+      local p = RT.project(self.state.path, env)
+      local ok, err = RT.approve(p, env, shown_fp)
+      if not ok then
+        refresh(self, true)
+        self.state.message = err
+        return
+      end
       self.cache.approval = RT.approval(p, env)
       -- Approving starts the autostart roles, as the opener would have.
       local out = RT.autostart(p, env)

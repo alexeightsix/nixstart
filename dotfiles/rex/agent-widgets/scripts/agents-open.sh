@@ -59,7 +59,14 @@ if [ "$mode" != autostart ]; then
   exit
 fi
 
-out=$(run dir="$dir" dry_run="$dry") || true
+# Inside an agent's own tab (its SessionStart hook, or the agent running
+# this), autostart does nothing: agents don't spawn agents. Checked here, in
+# the caller's environment, and passed on for the Lua side too.
+if [ -n "${AGENTWIDGETS_AGENT:-}" ]; then
+  [ $quiet -eq 1 ] || echo "skipped  autostart: inside agent $AGENTWIDGETS_AGENT"
+  exit 0
+fi
+out=$(run dir="$dir" dry_run="$dry" inside_agent="${AGENTWIDGETS_AGENT:-}") || true
 [ -n "$out" ] || { echo "error: couldn't plan the agents (is the Rex server running?)" >&2; exit 1; }
 norm='def l: if type == "array" then . else [] end;'
 if [ $dry -eq 1 ]; then

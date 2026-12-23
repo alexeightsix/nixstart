@@ -54,6 +54,14 @@ local function exec(env, argv)
   return r or {}
 end
 
+-- The resolved, absolute path of an existing file or folder, or nil.
+function RT.realpath(env, path)
+  local r = exec(env, { "realpath", "-e", "--", path })
+  if r.code ~= 0 then return nil end
+  local s = (r.stdout or ""):gsub("\n$", "")
+  return s ~= "" and s or nil
+end
+
 function RT.new_id(env)
   local s = read("/proc/sys/kernel/random/uuid")
   if s and s:match("%x") then return (s:gsub("%s", "")) end
@@ -107,6 +115,8 @@ end
 -- Load a project: its declaration, its repo id and its session records.
 -- Creates .agents/ (and the repo id) on first use.
 function RT.project(json_path, env)
+  -- The physical path: Claude files trust and transcripts by it.
+  json_path = RT.realpath(env, json_path) or json_path
   local dir = A.dirname(json_path)
   local p = { json_path = json_path, dir = dir, state_dir = dir .. "/" .. A.STATE_DIR, problems = {} }
   local text = read(json_path)
@@ -117,10 +127,18 @@ function RT.project(json_path, env)
     p.records = {}
     return p
   end
-  p.decl = A.resolve(json_path, cfg, { exists = exists })
+  p.decl = A.resolve(json_path, cfg, { exists = exists, realpath = function(x) return RT.realpath(env, x) end })
   for _, m in ipairs(p.decl.problems) do p.problems[#p.problems + 1] = m end
   p.records = {}
   if #p.decl.agents == 0 then return p end
+  -- .agents/ is local state. If git tracks any of it, a clone could ship
+  -- forged records or reports, so nothing starts until it's untracked.
+  local tracked = (exec(env, { "git", "-C", dir, "ls-files", "--", A.STATE_DIR }).stdout or ""):gsub("%s+$", "")
+  if tracked ~= "" then
+    p.tracked = tracked
+    p.problems[#p.problems + 1] = json_path .. ": git tracks files in " .. A.STATE_DIR .. "/ (" .. tracked:gsub("\n", ", ")
+      .. "); agents won't start until they're removed from git (git rm -r --cached " .. A.STATE_DIR .. ")"
+  end
   exec(env, { "mkdir", "-p", p.state_dir .. "/transcripts" })
   exclude_state(env, dir)
   local id = (read(p.state_dir .. "/id") or ""):gsub("%s", "")
@@ -148,20 +166,78 @@ function RT.save_records(p, env)
 end
 
 -- A lock so two openers (two sessions starting at once) can't both start a
--- role. mkdir is atomic; a lock older than 60 s is stale.
+-- role. The lock is a folder (mkdir is atomic) holding "owner": the pid of
+-- the process that took it and a token. It is broken only when that process
+-- is dead, or when it is this very process and the token isn't one this
+-- process holds (a lock leaked by an error). Breaking renames the folder to a
+-- unique name first, so two breakers can't both remove a fresh lock.
+local held = {}    -- lock folder -> token, for this process
+
+function RT.pid(env)
+  if not RT._pid then RT._pid = tonumber((exec(env, { "sh", "-c", "echo $PPID" }).stdout or ""):match("%d+")) end
+  return RT._pid
+end
+
+local function lock_owner(dir)
+  local s = read(dir .. "/owner") or ""
+  local pid, token = s:match("^(%d+) (%S+)")
+  return tonumber(pid), token
+end
+
+local function try_break(env, dir)
+  local pid, token = lock_owner(dir)
+  local mine = pid and pid == RT.pid(env)
+  local dead = pid and not exists("/proc/" .. pid .. "/stat")
+  -- No owner file yet: the taker is between mkdir and writing it.
+  if not pid then return false end
+  if not dead and not (mine and held[dir] ~= token) then return false end
+  local grave = dir .. ".broken." .. RT.new_id(env)
+  if os.rename(dir, grave) then
+    local pid2, token2 = lock_owner(grave)
+    if pid2 == pid and token2 == token then
+      exec(env, { "rm", "-rf", "--", grave })
+      return true
+    end
+    -- Someone else's fresh lock moved under us: put it back.
+    os.rename(grave, dir)
+  end
+  return false
+end
+
 function RT.lock(p, env)
   local dir = p.state_dir .. "/lock"
-  for _ = 1, 50 do
-    if exec(env, { "mkdir", dir }).code == 0 then return true end
-    local r = exec(env, { "find", dir, "-maxdepth", "0", "-mmin", "+1" })
-    if (r.stdout or ""):match("%S") then exec(env, { "rmdir", dir }) end
-    exec(env, { "sleep", "0.1" })
+  for _ = 1, env.lock_tries or 100 do
+    if exec(env, { "mkdir", "--", dir }).code == 0 then
+      local token = RT.new_id(env)
+      local f = io.open(dir .. "/owner", "w")
+      if f then f:write(RT.pid(env) or 0, " ", token, " ", os.time(), "\n") f:close() end
+      held[dir] = token
+      return true
+    end
+    if not try_break(env, dir) then exec(env, { "sleep", "0.1" }) end
   end
-  return nil, "couldn't lock " .. dir
+  return nil, "couldn't lock " .. dir .. " (another opener holds it)"
 end
 
 function RT.unlock(p, env)
-  exec(env, { "rmdir", p.state_dir .. "/lock" })
+  local dir = p.state_dir .. "/lock"
+  local _, token = lock_owner(dir)
+  if held[dir] and token == held[dir] then
+    exec(env, { "rm", "-rf", "--", dir })
+  end
+  held[dir] = nil
+end
+
+-- Run fn(...) holding the lock, and release it on every return path. (No
+-- pcall: plugins may not call the Rex API inside one. An error inside fn
+-- leaves the lock to be broken by try_break, which this process does on its
+-- next try, and any other process once this one has exited.)
+function RT.with_lock(p, env, fn, ...)
+  local ok, err = RT.lock(p, env)
+  if not ok then return nil, err end
+  local a, b = fn(...)
+  RT.unlock(p, env)
+  return a, b
 end
 
 ---------------------------------------------------------------------------
@@ -210,10 +286,11 @@ function RT.session_of_block(env, block_id)
   return nil
 end
 
--- What runs now. With env.session_id (scripts run with `rex do`), every
--- block in that Rex session, so a same-named pane that isn't ours is seen.
--- Without it (the orchestrator plugin, whose connection isn't attached to a
--- session), each recorded block is checked by ID.
+-- What runs now. Every recorded block is checked by ID, in whatever Rex
+-- session it is, so max holds across sessions. With env.session_id (scripts
+-- run with `rex do`) the caller's session is also listed, so a same-named
+-- pane there that isn't ours is seen. (The plugin can't list: its
+-- connection isn't attached to a session.)
 function RT.live(env, records)
   local live = { sessions = {}, names = {}, blocks = {}, labels = {}, now = os.time() }
   for _, s in ipairs(RT.claude_sessions(env)) do
@@ -226,23 +303,45 @@ function RT.live(env, records)
       live.blocks[b.block_id] = { label = b.label, window_id = b.window_id }
       if b.label then live.labels[b.label] = b.block_id end
     end
-  else
-    for _, r in ipairs(records or {}) do
-      if r.block_id and r.state ~= "archived" and env.rex.block(r.block_id) then
-        live.blocks[r.block_id] = { label = "agent: " .. tostring(r.name), window_id = r.window_id }
-      end
+  end
+  for _, r in ipairs(records or {}) do
+    if r.block_id and r.state ~= "archived" and not live.blocks[r.block_id] and env.rex.block(r.block_id) then
+      live.blocks[r.block_id] = { label = "agent: " .. tostring(r.name), window_id = r.window_id, elsewhere = env.session_id ~= nil }
     end
   end
   return live
 end
 
-function RT.transcript_exists(env, rec)
-  if rec.cli == "claude" then
-    local p = A.transcript_path(RT.claude_dir(env), rec.cli, rec.cwd, rec.sessionId)
-    return p ~= nil and exists(p)
+-- sessions.json is in the repo, so anything in it could have been written by
+-- someone else. Only its session ID (a UUID) and role/n are used. The name
+-- comes from the prefix, role and n, and the cwd is always the repo folder.
+-- A transcript filed under another folder (a moved repo) is used only when
+-- the transcript itself says it is this session, made in that folder.
+local function transcript_says(env, path, session_id, cwd)
+  local head = (exec(env, { "head", "-c", "65536", "--", path }).stdout or "")
+  -- Claude writes these unescaped; a value with a quote or backslash never matches.
+  local function has(k, v) return not v:find('["\\]') and head:find('"' .. k .. '":"' .. v .. '"', 1, true) ~= nil end
+  return has("sessionId", session_id) and has("cwd", cwd)
+end
+
+-- Where this record's transcript is: { path, moved_from? }, or nil.
+function RT.find_transcript(env, rec, dir)
+  if rec.cli ~= "claude" then
+    -- Codex and Gemini keep transcripts in their own stores; trust the ID.
+    return A.valid_session_id(rec.sessionId) and { path = nil } or nil
   end
-  -- Codex and Gemini keep transcripts in their own stores; trust the record.
-  return rec.sessionId ~= nil
+  if not A.valid_session_id(rec.sessionId) then return nil end
+  local here = A.transcript_path(RT.claude_dir(env), "claude", dir, rec.sessionId)
+  if exists(here) then return { path = here } end
+  if type(rec.cwd) == "string" and rec.cwd ~= dir and rec.cwd:sub(1, 1) == "/" then
+    local old = A.transcript_path(RT.claude_dir(env), "claude", rec.cwd, rec.sessionId)
+    if exists(old) and transcript_says(env, old, rec.sessionId, rec.cwd) then return { path = here, moved_from = old } end
+  end
+  return nil
+end
+
+function RT.transcript_exists(env, rec, dir)
+  return RT.find_transcript(env, rec, dir or rec.cwd) ~= nil
 end
 
 -- Folders Claude Code trusts, from ~/.claude.json.
@@ -266,18 +365,14 @@ function RT.status(p, env, live)
 end
 
 local function link_transcript(p, env, rec)
-  local t = A.transcript_path(RT.claude_dir(env), rec.cli, rec.cwd, rec.sessionId)
-  if not t then return end
-  exec(env, { "ln", "-sfn", t, p.state_dir .. "/transcripts/" .. rec.name .. "-" .. rec.sessionId .. ".jsonl" })
+  local t = A.transcript_path(RT.claude_dir(env), rec.cli, p.dir, rec.sessionId)
+  if not t or not A.valid_session_id(rec.sessionId) then return end
+  exec(env, { "ln", "-sfn", "--", t, p.state_dir .. "/transcripts/" .. rec.name .. "-" .. rec.sessionId .. ".jsonl" })
 end
 
+-- By window ID, so a tab in any Rex session closes.
 local function close_window(env, window_id)
-  if not window_id then return end
-  if env.session_id then
-    env.rex.call("session.close_window", { session_id = env.session_id, window_id = window_id })
-  else
-    env.rex.session.close_window{ window_id = window_id }
-  end
+  if window_id then env.rex.session.close_window{ window_id = window_id } end
 end
 
 local function focus_window(env, window_id)
@@ -287,26 +382,6 @@ local function focus_window(env, window_id)
     -- The plugin has no session to call it in; the CLI finds the window's.
     env.rex.exec({ env.rex_bin or "rex", "window", "focus", window_id })
   end
-end
-
--- The repo moved (or its old folder is gone): a session made in the old repo
--- folder resumes from the new one. Claude files transcripts by folder, so
--- copy the transcript to the new folder's project directory first.
-local function follow_move(p, env, rec)
-  if exists(rec.cwd .. "/.") then return true end
-  local cwd = RT.agent_cwd(p, env)
-  if not cwd then return nil, "the folder " .. rec.cwd .. " is gone" end
-  if rec.cli == "claude" then
-    local from = A.transcript_path(RT.claude_dir(env), "claude", rec.cwd, rec.sessionId)
-    local to = A.transcript_path(RT.claude_dir(env), "claude", cwd, rec.sessionId)
-    if from ~= to and not exists(to) then
-      exec(env, { "mkdir", "-p", A.dirname(to) })
-      local r = exec(env, { "cp", "-p", from, to })
-      if r.code ~= 0 then return nil, "couldn't copy the transcript to " .. to end
-    end
-  end
-  rec.movedFrom, rec.cwd = rec.cwd, cwd
-  return true
 end
 
 -- The shell line a tab runs: the agent with its identity in the environment,
@@ -323,19 +398,31 @@ function RT.tab_command(p, action, argv)
   return A.shell_join(line) .. '; exec "$SHELL" -l'
 end
 
--- Open the tab for a planned action, and record it.
+-- Open the tab for a planned action, and record it. The name and the cwd are
+-- recomputed here (prefix + role + n, and the repo folder), never taken from
+-- sessions.json.
 local function launch(p, env, action, live)
+  local rec = action.record
+  rec.name = A.name(p.decl.prefix, action.agent.role, action.n)
+  action.name = rec.name
+  local cwd = p.dir
   if action.kind == "resume" then
-    local ok, merr = follow_move(p, env, action.record)
-    if not ok then return nil, merr end
+    local t = RT.find_transcript(env, rec, cwd)
+    if not t then return nil, "the transcript of " .. tostring(rec.sessionId) .. " is gone" end
+    if t.moved_from then
+      exec(env, { "mkdir", "-p", "--", A.dirname(t.path) })
+      if exec(env, { "cp", "-p", "--", t.moved_from, t.path }).code ~= 0 then
+        return nil, "couldn't copy the transcript to " .. t.path
+      end
+      rec.movedFrom = rec.cwd
+    end
   end
-  local cwd = action.record.cwd
-  local add_dir = not A.inside(p.dir, cwd)
-  local argv, err = A.command(p.decl, action, p.dir, add_dir)
+  rec.cwd = cwd
+  local argv, err = A.command(p.decl, action, p.dir, false)
   if not argv then return nil, err end
   if not exists(cwd .. "/.") then return nil, "the folder " .. cwd .. " is gone" end
   -- A Claude pane whose agent exited: close its leftover shell first.
-  local old = action.record.block_id and live.blocks[action.record.block_id]
+  local old = rec.block_id and live.blocks[rec.block_id]
   if old then close_window(env, old.window_id) end
   -- Tests swap the agent for a stub (env.wrap_argv); the result still shows the real command.
   local run_argv = env.wrap_argv and env.wrap_argv(argv, action) or argv
@@ -352,7 +439,6 @@ local function launch(p, env, action, live)
   if type(w) ~= "table" or not w.window_id then
     return nil, "couldn't open a tab: " .. tostring(werr or "no window")
   end
-  local rec = action.record
   local now = RT.now()
   rec.window_id, rec.block_id = w.window_id, w.block_ids and w.block_ids[1]
   rec.lastOpenedAt, rec.openedTs = now.iso, now.ts
@@ -364,7 +450,7 @@ local function launch(p, env, action, live)
            note = action.note, command = A.shell_join(argv) }
 end
 
--- Plan one start (without launching): the action and the cwd it would use.
+-- Plan one start (without launching).
 local function plan_one(p, env, live, status_rows, role, opts)
   local row
   for _, r in ipairs(status_rows) do if r.agent.role == role then row = r end end
@@ -374,57 +460,95 @@ local function plan_one(p, env, live, status_rows, role, opts)
   return A.plan_start(p.decl, row, p.records, live, {
     n = opts.n, fresh = opts.fresh, now = RT.now(), cwd = cwd,
     new_id = function() return RT.new_id(env) end,
-    transcript_exists = function(rec) return RT.transcript_exists(env, rec) end,
+    transcript_exists = function(rec) return RT.find_transcript(env, rec, p.dir) ~= nil end,
   })
 end
 
--- The folder agents of this project run in: the repo, once Claude trusts
--- it. Recorded per session, so resuming always uses the folder the session
--- was made in (and its transcript folder under ~/.claude/projects).
+-- The folder agents of this project run in: the folder holding widgets.json,
+-- once Claude trusts that exact folder. Codex and Gemini roles wait for
+-- Claude's trust too, for now: one rule for every agent the repo declares.
 function RT.agent_cwd(p, env)
   local cwd = A.choose_cwd(p.dir, RT.trusted(env))
   if cwd then return cwd end
   return nil, "Claude Code doesn't trust " .. p.dir .. " yet, so an agent started there would stop at the "
-    .. "\"trust this folder\" prompt. Run claude once in " .. p.dir .. " (or a folder above it) and accept the prompt, then start again."
+    .. "\"trust this folder\" prompt. Run claude once in " .. p.dir .. " and accept the prompt, then start again."
 end
 
 ---------------------------------------------------------------------------
 -- Approval: a person sees the prompts before any agent starts
 ---------------------------------------------------------------------------
 
--- A fingerprint of what agents would run: each role's settings and the
--- contents of its prompt file. Any change needs a new approval.
-function RT.fingerprint(p, env)
-  local parts = {}
-  for _, a in ipairs(p.decl.agents) do
-    parts[#parts + 1] = table.concat({ a.role, a.cli, a.model or "", a.permissionMode or "", a.max, a.autostart,
-      a.reportsTo or "", p.decl.prefix, a.prompt_rel }, "|")
-    parts[#parts + 1] = read(a.prompt) or ""
-  end
-  local tmp = p.state_dir .. "/.fingerprint"
+-- Approvals live outside the repo, so a repo can't ship one and an agent in
+-- it can't rewrite one by editing repo files:
+--   ${XDG_STATE_HOME:-~/.local/state}/agentwidgets/approvals/<sha256 of the repo's real path>.json  (0600)
+-- env.state_home overrides the base folder (tests).
+local function sha256(env, text)
+  local tmp = (exec(env, { "mktemp" }).stdout or ""):gsub("%s+$", "")
+  if tmp == "" then return nil end
   local f = io.open(tmp, "w")
   if not f then return nil end
-  f:write(table.concat(parts, "\n\0\n"))
+  f:write(text)
   f:close()
-  local r = exec(env, { "sha256sum", tmp })
+  local r = exec(env, { "sha256sum", "--", tmp })
   os.remove(tmp)
   return (r.stdout or ""):match("^(%x+)")
+end
+
+function RT.real_dir(p, env)
+  if not p.real_dir then p.real_dir = RT.realpath(env, p.dir) or p.dir end
+  return p.real_dir
+end
+
+function RT.approval_path(p, env)
+  local base = env.state_home or os.getenv("XDG_STATE_HOME") or (env.home .. "/.local/state")
+  local key = sha256(env, RT.real_dir(p, env))
+  return key and (base .. "/agentwidgets/approvals/" .. key .. ".json") or nil
+end
+
+-- The prompt texts on disk now, read through their real paths.
+function RT.prompt_texts(p)
+  local texts = {}
+  for _, a in ipairs(p.decl.agents) do texts[a.role] = read(a.prompt_real or a.prompt) or "" end
+  return texts
+end
+
+-- The fingerprint of what would run: the repo's real path, each role's exact
+-- commands (start prompt, title, model... see A.fingerprint_material) and the
+-- prompt texts (texts, or what is on disk).
+function RT.fingerprint(p, env, texts)
+  return sha256(env, A.fingerprint_material(p.decl, RT.real_dir(p, env), texts or RT.prompt_texts(p)))
 end
 
 -- { approved = bool, fingerprint, approved_at, changed = bool (approved before, since changed) }
 function RT.approval(p, env)
   local fp = RT.fingerprint(p, env)
-  local ok, a = pcall(env.rex.json.decode, read(p.state_dir .. "/approved.json") or "")
+  local path = RT.approval_path(p, env)
+  local ok, a = pcall(env.rex.json.decode, (path and read(path)) or "")
   if not ok or type(a) ~= "table" then return { approved = false, fingerprint = fp } end
-  return { approved = fp ~= nil and a.fingerprint == fp, fingerprint = fp, approved_at = a.at,
-           changed = a.fingerprint ~= fp }
+  return { approved = fp ~= nil and a.fingerprint == fp and a.repo == RT.real_dir(p, env),
+           fingerprint = fp, approved_at = a.at, changed = a.fingerprint ~= fp }
 end
 
 -- Only the orchestrator pane calls this, from a person's key press.
-function RT.approve(p, env)
+-- shown_fp is the fingerprint of what the pane displayed; if the files on
+-- disk no longer match it, nothing is approved.
+function RT.approve(p, env, shown_fp)
+  if p.tracked then return nil, "git tracks files in " .. A.STATE_DIR .. "/; remove them from git first" end
   local fp = RT.fingerprint(p, env)
   if not fp then return nil, "couldn't fingerprint the prompts" end
-  write_atomic(p.state_dir .. "/approved.json", env.rex.json.encode({ fingerprint = fp, at = RT.now().iso }) .. "\n")
+  if shown_fp and shown_fp ~= fp then
+    return nil, "the prompts or settings changed on disk while you were reading them; nothing was approved. Review them again"
+  end
+  local path = RT.approval_path(p, env)
+  if not path then return nil, "couldn't work out where approvals are kept" end
+  exec(env, { "mkdir", "-p", "-m", "700", "--", A.dirname(path) })
+  local tmp = path .. ".tmp." .. RT.new_id(env)
+  local f = io.open(tmp, "w")
+  if not f then return nil, "couldn't write " .. path end
+  f:write(env.rex.json.encode({ fingerprint = fp, repo = RT.real_dir(p, env), at = RT.now().iso }), "\n")
+  f:close()
+  exec(env, { "chmod", "600", "--", tmp })
+  if not os.rename(tmp, path) then os.remove(tmp) return nil, "couldn't write " .. path end
   return true
 end
 
@@ -433,29 +557,31 @@ local function not_approved(p, a)
     .. "; review them in the Project orchestrator pane and press A (" .. p.json_path .. ")"
 end
 
+local function open_locked(p, env, opts)
+  RT.load_records(p, env)
+  local live = RT.live(env, p.records)
+  local action, err = plan_one(p, env, live, A.status(p.decl, p.records, live), opts.role, opts)
+  if not action then return nil, err end
+  if opts.dry_run then
+    action.name = A.name(p.decl.prefix, action.agent.role, action.n)
+    local argv = A.command(p.decl, action, p.dir, false)
+    return { kind = action.kind, role = action.agent.role, n = action.n, name = action.name,
+             session_id = action.record.sessionId, cwd = p.dir, note = action.note,
+             command = argv and A.shell_join(argv), dry_run = true }
+  end
+  local res, lerr = launch(p, env, action, live)
+  if res then RT.save_records(p, env) end
+  return res, lerr
+end
+
 -- Start or resume one instance. opts = { role, n?, fresh?, dry_run? }.
 function RT.open(p, env, opts)
+  if p.tracked then return nil, p.problems[#p.problems] end
   if not opts.dry_run then
     local ap = RT.approval(p, env)
     if not ap.approved then return nil, not_approved(p, ap) end
   end
-  local okl, lerr = RT.lock(p, env)
-  if not okl then return nil, lerr end
-  RT.load_records(p, env)
-  local live = RT.live(env, p.records)
-  local action, err = plan_one(p, env, live, A.status(p.decl, p.records, live), opts.role, opts)
-  local res
-  if action and opts.dry_run then
-    local argv = A.command(p.decl, action, p.dir, not A.inside(p.dir, action.record.cwd))
-    res = { kind = action.kind, role = action.agent.role, n = action.n, name = action.name,
-            session_id = action.record.sessionId, cwd = action.record.cwd, note = action.note,
-            command = argv and A.shell_join(argv), dry_run = true }
-  elseif action then
-    res, err = launch(p, env, action, live)
-    if res then RT.save_records(p, env) end
-  end
-  RT.unlock(p, env)
-  return res, err
+  return RT.with_lock(p, env, open_locked, p, env, opts)
 end
 
 -- Open every autostart instance that isn't running. Returns
@@ -464,7 +590,7 @@ function RT.autostart(p, env, opts)
   opts = opts or {}
   local out = { opened = {}, running = {}, problems = {} }
   for _, m in ipairs(p.problems) do out.problems[#out.problems + 1] = m end
-  if #p.decl.agents == 0 then return out end
+  if #p.decl.agents == 0 or p.tracked then return out end
   local live = RT.live(env, p.records)
   for _, row in ipairs(A.status(p.decl, p.records, live)) do
     for _, inst in ipairs(row.instances) do
@@ -488,17 +614,24 @@ function RT.autostart(p, env, opts)
   return out
 end
 
--- Stop an instance: close its tab. The record stays active, so the next
--- start resumes the same session.
+-- Stop an instance: close its tab, and wait (up to 5 s) until the tab and
+-- the agent's session are gone, so a start right after (restart) doesn't
+-- find it still running. The record stays active: the next start resumes.
 function RT.stop(p, env, role, n)
   RT.load_records(p, env)
   local rec = A.active_record(p.records, role, n or 1)
-  if not rec then return nil, "no session is recorded for " .. A.name(p.decl.prefix, role, n or 1) end
+  local name = A.name(p.decl.prefix, role, n or 1)
+  if not rec then return nil, "no session is recorded for " .. name end
   local live = RT.live(env, p.records)
   local blk = rec.block_id and live.blocks[rec.block_id]
-  if not blk then return nil, rec.name .. " has no open pane" end
+  if not blk then return nil, name .. " has no open pane" end
   close_window(env, blk.window_id)
-  return { role = role, n = n or 1, name = rec.name, session_id = rec.sessionId, closed = blk.window_id }
+  for _ = 1, 50 do
+    local l = RT.live(env, { rec })
+    if not l.blocks[rec.block_id] and not (rec.sessionId and l.sessions[rec.sessionId]) then break end
+    exec(env, { "sleep", "0.1" })
+  end
+  return { role = role, n = n or 1, name = name, session_id = rec.sessionId, closed = blk.window_id }
 end
 
 -- Focus an instance's tab.
@@ -508,7 +641,7 @@ function RT.focus(p, env, role, n)
   local blk = rec and rec.block_id and live.blocks[rec.block_id]
   if not blk then return nil, A.name(p.decl.prefix, role, n or 1) .. " has no open pane" end
   focus_window(env, blk.window_id)
-  return { name = rec.name, window_id = blk.window_id, block_id = rec.block_id }
+  return { name = A.name(p.decl.prefix, role, n or 1), window_id = blk.window_id, block_id = rec.block_id }
 end
 
 -- Reports from .agents/reports.jsonl.

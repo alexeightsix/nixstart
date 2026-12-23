@@ -112,7 +112,8 @@ function M.resolve(json_path, cfg, ctx)
       bad("permissionMode " .. tostring(a.permissionMode) .. " isn't a Claude permission mode")
     elseif a.reportsTo ~= nil and a.reportsTo ~= false and type(a.reportsTo) ~= "string" then
       bad("reportsTo must be a role name")
-    elseif a.model ~= nil and (type(a.model) ~= "string" or not a.model:match("^[%w%.%-_%[%]]+$")) then
+    -- A model name starts with a letter or digit, so it can never read as a flag.
+    elseif a.model ~= nil and (type(a.model) ~= "string" or not a.model:match("^[%w][%w%.%-_%[%]]*$")) then
       bad("model must be a model name")
     else
       local prompt = a.prompt:sub(1, 1) == "/" and M.normalize(a.prompt) or M.normalize(dir .. "/" .. a.prompt)
@@ -120,14 +121,20 @@ function M.resolve(json_path, cfg, ctx)
       local auto = 0
       if a.autostart == true then auto = 1
       elseif type(a.autostart) == "number" then auto = math.max(0, math.floor(a.autostart)) end
+      -- Confined by the real path too (ctx.realpath), so a symlink in the
+      -- repo can't point a prompt at, say, ~/.aws/credentials.
+      local real = ctx.realpath and ctx.realpath(prompt)
+      local real_dir = ctx.realpath and ctx.realpath(dir)
       if not M.inside(prompt, dir) then
         bad("prompt " .. a.prompt .. " is outside the repo")
       elseif ctx.exists and not ctx.exists(prompt) then
         bad("prompt " .. prompt .. " doesn't exist")
+      elseif ctx.realpath and not (real and real_dir and M.inside(real, real_dir)) then
+        bad("prompt " .. a.prompt .. " resolves outside the repo (" .. tostring(real) .. ")")
       else
         local agent = {
           role = a.role, title = type(a.title) == "string" and a.title or a.role,
-          prompt = prompt, prompt_rel = prompt:sub(#dir + 2),
+          prompt = prompt, prompt_rel = prompt:sub(#dir + 2), prompt_real = real or prompt,
           max = max, autostart = math.min(auto, max), cli = a.cli or "claude",
           model = a.model, permissionMode = a.permissionMode,
           reportsTo = type(a.reportsTo) == "string" and a.reportsTo or nil,
@@ -375,16 +382,15 @@ function M.valid_session_id(id)
   return type(id) == "string" and id:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") ~= nil
 end
 
--- argv for an action. repo is the repo root; add_dir is true when the agent
--- runs outside the repo and must be given it.
-function M.command(decl, action, repo, add_dir)
+-- argv for an action. repo is the folder holding widgets.json, which is also
+-- the cwd: agents get no other folder (no --add-dir), see M.choose_cwd.
+function M.command(decl, action, repo)
   local a, rec = action.agent, action.record
   local argv
   if a.cli == "claude" then
     argv = { "claude" }
     if a.permissionMode then argv[#argv + 1] = "--permission-mode"; argv[#argv + 1] = a.permissionMode end
-    if a.model then argv[#argv + 1] = "--model"; argv[#argv + 1] = a.model end
-    if add_dir then argv[#argv + 1] = "--add-dir"; argv[#argv + 1] = repo end
+    if a.model then argv[#argv + 1] = "--model=" .. a.model end   -- one argument: never a separate value
     argv[#argv + 1] = "-n"; argv[#argv + 1] = action.name
     if action.kind == "resume" then
       argv[#argv + 1] = "--resume"; argv[#argv + 1] = rec.sessionId
@@ -394,8 +400,7 @@ function M.command(decl, action, repo, add_dir)
     end
   elseif a.cli == "gemini" then
     argv = { "gemini" }
-    if a.model then argv[#argv + 1] = "--model"; argv[#argv + 1] = a.model end
-    if add_dir then argv[#argv + 1] = "--include-directories"; argv[#argv + 1] = repo end
+    if a.model then argv[#argv + 1] = "--model=" .. a.model end   -- one argument: never a separate value
     if action.kind == "resume" then
       argv[#argv + 1] = "--resume"; argv[#argv + 1] = rec.sessionId
     else
@@ -404,8 +409,7 @@ function M.command(decl, action, repo, add_dir)
     end
   elseif a.cli == "codex" then
     argv = { "codex" }
-    if a.model then argv[#argv + 1] = "--model"; argv[#argv + 1] = a.model end
-    if add_dir then argv[#argv + 1] = "--add-dir"; argv[#argv + 1] = repo end
+    if a.model then argv[#argv + 1] = "--model=" .. a.model end   -- one argument: never a separate value
     if action.kind == "resume" then
       argv[#argv + 1] = "resume"; argv[#argv + 1] = rec.sessionId
     else
@@ -417,6 +421,30 @@ function M.command(decl, action, repo, add_dir)
   return argv
 end
 
+
+-- What a person approves, as one string to hash: the repo's absolute folder,
+-- and for every role and instance the exact command a fresh start runs (so
+-- the start prompt, title, model, permission mode and names are all in it)
+-- and the prompt file's text. texts = { [role] = prompt text } — the text
+-- that was shown, or that is on disk now. The session ID is a placeholder:
+-- it is minted at start.
+M.SESSION_PLACEHOLDER = "00000000-0000-4000-8000-000000000000"
+
+function M.fingerprint_material(decl, dir, texts)
+  local parts = { "agentwidgets approval v2", "repo=" .. dir, "prefix=" .. (decl.prefix or "") }
+  for _, a in ipairs(decl.agents) do
+    parts[#parts + 1] = table.concat({ "role=" .. a.role, "max=" .. a.max, "autostart=" .. a.autostart,
+      "cli=" .. a.cli, "prompt=" .. a.prompt_rel }, "|")
+    for n = 1, a.max do
+      local action = { kind = "fresh", agent = a, n = n, name = M.name(decl.prefix, a.role, n),
+                       record = { sessionId = M.SESSION_PLACEHOLDER } }
+      local argv = M.command(decl, action, dir, false)
+      parts[#parts + 1] = "argv[" .. n .. "]=" .. (argv and M.shell_join(argv) or "?")
+    end
+    parts[#parts + 1] = "text=" .. tostring(texts[a.role] or "")
+  end
+  return table.concat(parts, "\n\0\n")
+end
 function M.shell_quote(s)
   s = tostring(s)
   if s:match("^[%w%-_%./=:@,+]+$") then return s end

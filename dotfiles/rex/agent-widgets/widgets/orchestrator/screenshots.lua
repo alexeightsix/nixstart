@@ -129,6 +129,9 @@ keys(t, "tab")
 wait_for(t, "archived")
 shot(t, "sessions", 12)
 
+-- The approval went to ~/.local/state (the pane reads it there); remove it.
+local ap = RT.approval_path(p, env)
+if ap then os.remove(ap) end
 for _, w in ipairs(windows) do rex.session.close_window{ window_id = w } end
 sh("rm -rf " .. tmp)
 return nil

@@ -141,6 +141,9 @@ session-start)
   if [ -n "${REX_BLOCK:-}" ] && command -v "$REX" >/dev/null 2>&1 &&
      "$REX" --timeout 3s block types 2>/dev/null | grep -q "$PLANNER"; then
     live=1
+    # In an agent's own tab ($AGENTWIDGETS_AGENT) this still opens the plan
+    # panes; agents-open.sh, which widgets-open.sh runs last, checks the same
+    # variable in shell and starts no agents.
     # Detached: opening panes can take seconds, and the hook's timeout would
     # otherwise kill the hook before the instructions below are printed.
     ( "$(dirname "$0")/widgets-open.sh" --quiet "$root" >/dev/null 2>&1 </dev/null & )

@@ -60,7 +60,10 @@ it) opens the pane, then runs `scripts/agents-open.sh`:
 
 1. **The first time, nothing starts.** The pane shows every prompt and the
    exact command each role runs, and waits for you to approve them with
-   <kbd>A</kbd>. Changing a prompt or a role's settings asks again.
+   <kbd>A</kbd>. What you approve is what was on screen: if a file changes
+   between showing it and your "y", nothing is approved and you review again.
+   Changing a prompt, a role's settings or title, or moving the repo asks
+   again.
 
    ![The prompts, waiting for approval](screenshots/needs-approval.png)
    ![Reviewing the prompts](screenshots/prompts.png)
@@ -84,11 +87,37 @@ open after its agent exited counts as `exited`, which isn't running. Codex and
 Gemini sessions aren't visible this way, so their tab being open means
 running.
 
-Starting refuses to go past `max`. It also refuses a name that belongs to
+Starting refuses to go past `max`, counting the role's recorded panes in
+every Rex session, not only yours. It also refuses a name that belongs to
 someone else: a live Claude session with that name, or a pane with that label,
 that this repo didn't record. It never adopts them, so set `agentNamePrefix`
-instead. Two openers at once take a lock (`.agents/lock`), so they can't
-both start the same role.
+instead. Two openers at once take a lock (`.agents/lock`, holding the
+owner's pid): a lock whose owner has exited is broken, a live owner's never
+is, and the lock is released on every return path.
+
+### What a repo can't do to you
+
+The repo is not trusted just because it declares agents:
+
+- **Approvals are kept outside it**, in
+  `${XDG_STATE_HOME:-~/.local/state}/agentwidgets/approvals/<sha256 of the folder's real path>.json`
+  (mode 0600), so a cloned repo can't ship one and editing repo files can't
+  forge one. The fingerprint covers the folder's real path, every command a
+  role would run (with its start prompt, title, model and names) and each
+  prompt's text.
+- **Nothing starts while git tracks anything in `.agents/`**: run
+  `git rm -r --cached .agents` first.
+- **Prompts are confined by their real path**: a symlink in the repo to a file
+  outside it (say `~/.aws/credentials`) is refused.
+- **Model names can't be flags**: they start with a letter or digit and are
+  passed as one `--model=NAME` argument.
+- **From `sessions.json`, only the session ID (a UUID) is used.** The name is
+  recomputed from the prefix, role and `n`, and the folder is always the
+  `widgets.json` folder.
+
+The limit: agents run as you, with a shell, so one that sets out to can write
+anywhere you can, approvals included. Approval guards against what a repo
+ships and what its files say, not against an agent you've already started.
 
 ## Sessions keep their context
 
@@ -101,27 +130,31 @@ Closing an agent's tab doesn't lose it. Each role instance (repo id + role +
   `reportsTo` is set, the session to SendMessage. It defers to the prompt file:
   where the role's prompt says otherwise (say, "send no messages"), the prompt wins.
 - **Later starts:** if that session's transcript is still on disk, the agent
-  resumes with `claude --resume <uuid> -n <name>` in **the same folder** it
-  started in. Claude files transcripts by folder
-  (`~/.claude/projects/<folder>/<uuid>.jsonl`), so the folder is recorded too.
+  resumes with `claude --resume <uuid> -n <name>` in the `widgets.json`
+  folder, where it started. Claude files transcripts by folder
+  (`~/.claude/projects/<folder>/<uuid>.jsonl`).
 - **Transcript gone:** it starts fresh, says so, and archives the old record.
   So does a recorded ID that isn't a UUID: only UUIDs reach `--resume`.
 - **Start fresh on purpose:** <kbd>R</kbd> archives the old session and starts
   a new one. Archived sessions stay listed under **sessions**, with their IDs,
   so any of them can be reopened with `claude --resume <id>` from their folder.
-- **Repo moved:** the repo id travels with it. A session made in the old
-  folder resumes from the new one, after its transcript is copied to the new
-  folder's transcript directory.
+- **Repo moved:** the repo id travels with it, but the move needs a new
+  approval (the path is in the fingerprint) and a trusted new folder. A
+  session made in the old folder resumes from the new one: its transcript is
+  copied over, if the transcript itself says it is that session, made in the
+  old folder.
 
 To go back to an agent by hand, from the repo: `claude --resume <id>` with the
 ID from the sessions view, `.agents/sessions.json` or
 `scripts/agents-open.sh --sessions`.
 
-**Trust:** agents run in the repo root, and only once Claude Code trusts it.
-Run `claude` there once and accept "trust this folder". Until then the pane
-and the opener say so and start nothing. Nothing here answers or sidesteps
-that prompt. It doesn't pass `--add-dir` from another folder or pre-grant the
-repo in settings: that's your decision.
+**Trust:** agents run in the folder that holds `widgets.json`, and only once
+Claude Code trusts that exact folder (a trusted parent doesn't count). Run
+`claude` there once and accept "trust this folder". Until then the pane and
+the opener say so and start nothing. Nothing here answers or sidesteps that
+prompt. It doesn't pass `--add-dir` from another folder or pre-grant the repo
+in settings: that's your decision. Codex and Gemini roles wait for Claude's
+trust too, for now: one rule for every agent a repo declares.
 
 **Codex and Gemini:** declared roles start with their CLI, which must be
 logged in. Gemini starts with `--session-id` and resumes with `--resume <id>`.
@@ -140,10 +173,10 @@ tracked file changes):
 | `.agents/sessions.json` | One record per role instance: `{role, n, name, cli, sessionId, cwd, createdAt, lastOpenedAt, state: active\|archived, note, block_id, window_id}`. |
 | `.agents/reports.jsonl` | The reports, one JSON object per line (below). |
 | `.agents/transcripts/` | Symlinks to each session's Claude transcript, so the context is reachable from the project. |
-| `.agents/approved.json` | The fingerprint of the prompts and settings you approved. |
 
-Everything is kept in the project, so it travels with the folder; nothing is
-written to the home folder. The transcripts themselves stay where Claude
+
+Everything is kept in the project, so it travels with the folder. The one
+exception is your approvals, kept outside it (above). The transcripts stay where Claude
 writes them, and `.agents/transcripts/` links to them. A `git clean -fdx`
 removes `.agents/`, and with it the session records. The transcripts survive
 under `~/.claude/projects`.

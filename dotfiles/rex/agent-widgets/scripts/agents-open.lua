@@ -20,10 +20,14 @@ local function arr(t) if #t == 0 then return rex.json.array and rex.json.array()
 local action = args.action or "autostart"
 local out
 
--- An agent's own SessionStart must not start agents: the opener runs only
--- from a person's session (or one that isn't a declared agent).
-if action == "autostart" and os.getenv("AGENTWIDGETS_AGENT") and not flag(args.force) then
-  print(rex.json.encode({ opened = arr({}), running = arr({}), problems = arr({}), skipped = "inside agent " .. os.getenv("AGENTWIDGETS_AGENT") }))
+-- An agent's own SessionStart must not start agents. The caller's shell
+-- knows ($AGENTWIDGETS_AGENT is set in every agent's tab); this script's
+-- environment needn't be the caller's (the plugin's is the Rex server's), so
+-- agents-open.sh checks it in shell and also passes
+-- it as inside_agent=NAME.
+local inside = type(args.inside_agent) == "string" and args.inside_agent ~= "" and args.inside_agent or nil
+if action == "autostart" and inside then
+  print(rex.json.encode({ opened = arr({}), running = arr({}), problems = arr({}), skipped = "inside agent " .. inside }))
   return nil
 end
 
