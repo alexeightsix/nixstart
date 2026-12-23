@@ -105,6 +105,20 @@ t.test("REX_SESSION picks the session", function()
   t.not_contains(r.stdout, "opened")
 end)
 
+t.test("--which prints the planner showing a file, and fails when none does", function()
+  local want
+  for _, p in ipairs(planners()) do if p.path == dir .. "/repo/PROJECT.md" then want = p end end
+  t.ok(want, "the root plan is open")
+  local argv = { "env", "-u", "REX_BLOCK", "REX=" .. wrapper, "REX_SESSION=" .. want.session_id,
+    "sh", rex.args.root .. "/scripts/widgets-open.sh", "--which", dir .. "/repo/PROJECT.md" }
+  local r = rex.exec(argv)
+  t.eq({ r.code, (r.stdout:gsub("%s+$", "")) }, { 0, want.block_id })
+  write(dir .. "/repo/OTHER.md", "# Other\n")
+  argv[#argv] = dir .. "/repo/OTHER.md"
+  r = rex.exec(argv)
+  t.eq({ r.code, r.stdout }, { 1, "" })
+end)
+
 -- Layout entries: their own session, panes by label.
 rex.exec{ "mkdir", "-p", dir .. "/layout" }
 write(dir .. "/layout/PROJECT.md", "# Layout\n- [ ] c\n")

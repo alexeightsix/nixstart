@@ -6,6 +6,7 @@
 #   scripts/widgets-open.sh --dry-run [DIR]    # print the plan as JSON; open nothing
 #   scripts/widgets-open.sh --quiet [DIR]      # no output unless something went wrong (for hooks)
 #   scripts/widgets-open.sh --session S [DIR]  # plan and open in session S
+#   scripts/widgets-open.sh --which PROJECT.md # print the ID of the planner showing it (exit 1: none)
 #
 # Skips .git, node_modules and similar folders, and widgets already open in
 # the session (a planner showing the same file, or another widget with the
@@ -28,14 +29,15 @@
 set -eu
 . "$(dirname "$0")/lib.sh"
 
-dry=0 quiet=0 file="" dir="" session=""
+dry=0 quiet=0 file="" dir="" session="" which=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1 ;;
     --quiet) quiet=1 ;;
+    --which) [ $# -ge 2 ] || { echo "error: --which needs a path" >&2; exit 2; }; shift; file=$1; which=1 ;;
     --file) [ $# -ge 2 ] || { echo "error: --file needs a path" >&2; exit 2; }; shift; file=$1 ;;
     --session) [ $# -ge 2 ] || { echo "error: --session needs a session" >&2; exit 2; }; shift; session=$1 ;;
-    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) dir=$1 ;;
   esac
@@ -92,6 +94,13 @@ if [ -z "$plan" ]; then
 fi
 # Lua encodes an empty list as {}; treat it as [].
 norm='def l: if type == "array" then . else [] end;'
+
+if [ $which -eq 1 ]; then
+  id=$(printf '%s\n' "$plan" | jq -r "$norm"' .skipped|l|.[0].block_id // empty')
+  [ -n "$id" ] || exit 1
+  printf '%s\n' "$id"
+  exit 0
+fi
 
 if [ $dry -eq 1 ]; then
   printf '%s\n' "$plan" | jq "$norm"' {open: (.open|l), skipped: (.skipped|l), layouts: [(.layouts|l)[] | .create |= l | .existing |= l], problems: (.problems|l), plan_files: (.plan_files|l)}'
