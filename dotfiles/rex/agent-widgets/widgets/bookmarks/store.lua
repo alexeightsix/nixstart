@@ -24,11 +24,15 @@ end
 
 local function dir_of(path) return path:match("^(.*)/[^/]*$") or "." end
 
+-- The folder is private (0700): bookmarks hold terminal text and agent
+-- transcript snippets, and selections.json whatever the user selected,
+-- either of which can contain secrets. `-m` applies only to a folder mkdir
+-- creates, so an existing one (say $HOME, for a custom path) is left alone.
 local function mkdir_p(dir)
   if rex and rex.exec then
-    rex.exec{ "mkdir", "-p", dir }
+    rex.exec{ "mkdir", "-p", "-m", "700", dir }
   else
-    os.execute("mkdir -p '" .. dir:gsub("'", "'\\''") .. "'")
+    os.execute("mkdir -p -m 700 '" .. dir:gsub("'", "'\\''") .. "'")
   end
 end
 

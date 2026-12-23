@@ -155,8 +155,14 @@ local function value_after(cmd, flags)
   end
 end
 
--- The session ID inside a resume command, per agent.
+-- The session ID inside a resume command, per agent. Only plain IDs: they
+-- are joined into transcript paths, so nothing with "/" or a leading "-".
+local session_from_command
 function M.session_from_command(agent, cmd)
+  local id = session_from_command(agent, cmd)
+  if type(id) == "string" and id:match("^[%w][%w%-_.]*$") then return id end
+end
+function session_from_command(agent, cmd)
   if type(cmd) ~= "table" then return nil end
   if agent == "claude" then
     return value_after(cmd, { "--resume", "-r", "--session-id" })
@@ -177,11 +183,23 @@ function M.detect_agent(info)
   info = info or {}
   local out = {}
   local records = info.records or {}
+  -- Any program in a terminal can print an OSC 7577 record, and a jump runs
+  -- the recorded command. So use only records Rex marked trusted (its trust
+  -- rules matched the reporting process), whose command starts with that
+  -- agent: never replay what `cat evil.txt` or a script planted.
+  local usable = {}
+  for _, r in ipairs(records) do
+    local cmd = r.command
+    if r.trusted == true and type(cmd) == "table" and type(cmd[1]) == "string"
+        and agent_of_name(r.program) and agent_of_name(cmd[1]) == agent_of_name(r.program) then
+      usable[#usable + 1] = r
+    end
+  end
   local rec
-  for _, r in ipairs(records) do if r.chosen then rec = r end end
-  rec = rec or records[1]
+  for _, r in ipairs(usable) do if r.chosen then rec = r end end
+  rec = rec or usable[1]
   if rec then
-    local a = agent_of_name(rec.program) or agent_of_name(rec.command and rec.command[1])
+    local a = agent_of_name(rec.program)
     if a then
       out.agent = a
       out.resume = rec.command
