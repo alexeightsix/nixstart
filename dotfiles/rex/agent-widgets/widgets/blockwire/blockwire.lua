@@ -1,11 +1,18 @@
--- blockwire workspace: M1 SPIKE (read-only). See docs/design/blockwire-workspace.md.
+-- blockwire workspace (M1: read-only, live). Design: docs/design/blockwire-workspace.md.
 --
--- Flavors: com.agentwidgets.blockwire.workspace  (the middle pane: Routes, then a pipeline)
---          com.agentwidgets.blockwire.tree       (the right pane: the project tree)
--- Both share one module-level hub per editor URL: one poller, one decoded
--- project and one "place" (route + block), so selecting in the tree focuses the
--- block in the canvas. Live updates: HEAD /api/project every `poll` seconds,
--- refetching only when X-Project-Version changes. Never writes to the editor.
+-- Flavors: com.agentwidgets.blockwire.workspace  the middle pane (label bw:canvas):
+--                                                 Routes, then a route's pipeline
+--          com.agentwidgets.blockwire.tree       the right pane (bw:tree): the project tree
+-- Every pane of one editor URL shares a module-level hub: one decoded project,
+-- one live connection and one place (route + block), so Enter in the tree moves
+-- the canvas there. All blocks of a plugin share one Lua state.
+--
+-- Live updates: one plugin-wide loop (rex.after) owns every process. Per hub it
+-- keeps `curl -N /api/cc/events` running (project-changed → refetch) and polls
+-- HEAD /api/project for X-Project-Version: every `poll` seconds while the stream
+-- is down, every 10 s as a safety net while it is up. Never writes to the editor.
+--
+-- See widgets/blockwire/README.md (people) and widgets/blockwire/AGENTS.md (agents).
 
 local here = (debug.getinfo(1, "S").source:match("^@?(.-)/[^/]+%.lua$") or "widgets/blockwire"):gsub("/", ".")
 local M = require(here .. ".model")
@@ -16,104 +23,211 @@ local S = {
   dim = tui.style{ dim = true },
   kind = tui.style{ fg = "cyan" },
   method = tui.style{ fg = "green", bold = true },
-  sel = tui.style{ reverse = true },
   warn = tui.style{ fg = "yellow" },
   err = tui.style{ fg = "red", bold = true },
+  ok = tui.style{ fg = "green" },
   box = tui.style{ fg = "blue" },
   boxsel = tui.style{ fg = "yellow", bold = true },
 }
 
 local DEFAULT_EDITOR = "http://127.0.0.1:7070"
+local FOREVER = 10 * 365 * 24 * 3600 -- rex.exec.start needs a timeout above zero
+local TICK = 0.25                    -- the loop's sleep between rounds
+local SAFETY_POLL = 10               -- seconds between HEAD checks while the stream is up
+local SHELL = "com.superlogical.terminal.shell"
+
+local function now() return rex.time and rex.time.now() or os.time() end
 
 ---------------------------------------------------------------------------
--- Hub: shared by every block of this plugin (one Lua process per plugin).
+-- Hubs: one per editor URL, shared by every pane of this plugin
 ---------------------------------------------------------------------------
 
 local hubs = {}
+local looping = false
 
 local function hub_for(editor)
   local h = hubs[editor]
   if h then return h end
-  h = { editor = editor, panes = {}, place = {}, status = "connecting", loads = 0 }
+  h = { editor = editor, panes = {}, place = {}, status = "connecting", loads = 0, polls = 0,
+        next_poll = 0, every = 1, views = {}, stream_retry_at = 0, stream_backoff = 0.5 }
   hubs[editor] = h
   return h
 end
 
+local function npanes(h)
+  local n = 0
+  for _ in pairs(h.panes) do n = n + 1 end
+  return n
+end
+
+-- Mark every pane of the hub for a redraw (a pane's own timer bumps state.rev).
 local function touch(h)
   for _, self in pairs(h.panes) do self.cache.dirty = true end
 end
 
-local function curl(args)
-  local argv = { "curl", "-s", "-m", "10" }
+local function emit_all(h, name, payload, flavor)
+  for _, self in pairs(h.panes) do
+    if not flavor or self.cache.flavor == flavor then self:emit(name, payload) end
+  end
+end
+
+local function curl(args, timeout)
+  local argv = { "curl", "-s", "-m", tostring(timeout or 5) }
   for _, a in ipairs(args) do argv[#argv + 1] = a end
   return rex.exec(argv)
 end
 
+-- Derived views, cached per project version (draw has a 250 ms budget).
+local function view(h, key, build)
+  local v = h.views[key]
+  if v == nil then v = build(); h.views[key] = v end
+  return v
+end
+
+local function pipeline_of(h, route)
+  if not (h.ix and route) then return {} end
+  return view(h, "pipe:" .. route, function() return M.pipeline(h.ix, route) end)
+end
+
+local function tree_of(h)
+  if not h.ix then return {} end
+  return view(h, "tree:" .. tostring(h.place.route), function() return M.tree(h.ix, h.place.route) end)
+end
+
 local function fetch(h)
-  local r = curl({ h.editor .. "/api/project" })
-  if not r or r.code ~= 0 then return false, "GET /api/project failed" end
+  local r = curl({ h.editor .. "/api/project" }, 15)
+  if not (r and r.ok) then return false, "GET /api/project failed" end
   local t0 = os.clock()
   local ok, p = pcall(rex.json.decode, r.stdout)
-  if not ok or type(p) ~= "table" then return false, "bad project JSON" end
+  if not ok or type(p) ~= "table" then return false, "the editor sent a project that isn't JSON" end
   local t1 = os.clock()
   h.ix = M.index(p)
   h.routes = M.routes(h.ix)
+  h.views = {}
   h.loads = h.loads + 1
+  h.name = p.name
   h.timing = string.format("%d KB · decode %d ms · index %d ms", math.floor(#r.stdout / 1024),
     math.floor((t1 - t0) * 1000), math.floor((os.clock() - t1) * 1000))
   return true
 end
 
-local function poll_once(h)
-  local r = curl({ "-I", h.editor .. "/api/project" })
-  local v = r and r.code == 0 and (r.stdout or ""):match("[Xx]%-[Pp]roject%-[Vv]ersion: *(%x+)")
+-- HEAD /api/project; refetch when the version changed (or a refetch is wanted).
+local function poll(h)
+  h.polls = h.polls + 1
+  local r = curl({ "-I", h.editor .. "/api/project" }, 5)
+  local v = r and r.ok and (r.stdout or ""):match("[Xx]%-[Pp]roject%-[Vv]ersion: *(%x+)")
   if not v then
-    h.status = "down"
+    if h.status ~= "down" then h.status = "down"; touch(h) end
     h.version = nil
-  elseif v ~= h.version then
-    local ok, err = fetch(h)
-    if ok then h.version = v; h.status = "live" else h.status = err end
+    return
   end
-  touch(h)
+  if v ~= h.version or h.want_fetch then
+    h.want_fetch = false
+    local ok, err = fetch(h)
+    if ok then
+      local first = h.version == nil
+      h.version, h.status = v, "live"
+      emit_all(h, "changed", { version = v, first = first }, "workspace")
+    else
+      h.status = err
+    end
+    touch(h)
+  elseif h.status ~= "live" then
+    h.status = "live"; touch(h)
+  end
 end
 
--- One poll loop for the whole plugin, serving every hub. Found in the spike: a
--- second rex.after loop started while another one is sleeping in rex.sleep
--- never ran (Rex 1.1.0-preview.2), so hubs must not each own a loop.
-local looping = false
-local function poll_loop()
+local function stop_stream(h)
+  if h.stream and h.stream.h then pcall(h.stream.h.kill, h.stream.h) end
+  h.stream = nil
+end
+
+-- Keep `curl -N /api/cc/events` running. Without ?page and without POST
+-- /api/cc/tools this connection is never the page that runs MCP calls.
+local function ensure_stream(h)
+  if h.stream and h.stream.h:running() then return end
+  if h.stream then -- it ended: back off before the next try
+    h.stream = nil
+    h.stream_retry_at = now() + h.stream_backoff
+    h.stream_backoff = math.min(10, h.stream_backoff * 2)
+    touch(h)
+    return
+  end
+  if now() < h.stream_retry_at or h.status == "down" then return end
+  local st = { parser = M.sse_parser(), connected = false, events = 0 }
+  local handle = rex.exec.start({ "curl", "-s", "-N", "--no-buffer", h.editor .. "/api/cc/events" }, {
+    timeout = FOREVER,
+    stderr = false,
+    stdout = function(chunk)
+      for _, ev in ipairs(st.parser:feed(chunk)) do
+        st.events = st.events + 1
+        if ev.event == "ready" then
+          st.connected = true
+          h.stream_backoff = 0.5
+          touch(h)
+        elseif ev.event == "project-changed" then
+          h.want_fetch = true
+          h.next_poll = 0
+          h.pushes = (h.pushes or 0) + 1
+        end
+      end
+    end,
+  })
+  if not handle then
+    h.stream_retry_at = now() + h.stream_backoff
+    h.stream_backoff = math.min(10, h.stream_backoff * 2)
+    return
+  end
+  st.h = handle
+  h.stream = st
+end
+
+local function streaming(h) return h.stream ~= nil and h.stream.connected end
+
+-- The one loop for the whole plugin (module-level rex.after callbacks run one
+-- at a time, so every hub is served from here). Processes it starts live as
+-- long as it runs; it ends when no pane is open, and that ends them too.
+local function loop()
   while true do
-    local any, every = false, 5
+    local any = false
     for _, h in pairs(hubs) do
       if next(h.panes) and not h.invalid then
         any = true
-        every = math.min(every, h.every or 1)
-        poll_once(h)
+        local t = now()
+        if h.want_fetch or t >= h.next_poll then
+          poll(h)
+          h.next_poll = now() + (streaming(h) and SAFETY_POLL or h.every)
+        end
+        ensure_stream(h)
+      elseif h.stream then
+        stop_stream(h)
       end
     end
     if not any then break end
-    rex.sleep(every)
+    rex.sleep(TICK)
   end
+  for _, h in pairs(hubs) do stop_stream(h) end
   looping = false
 end
 
-local function join(self)
+local function join(self, flavor)
+  self.cache.flavor = flavor
   local editor, err = M.editor_url(self.options.editor or DEFAULT_EDITOR)
+  local h
   if not editor then
-    -- Shown in the header; never polled (poll_loop skips invalid hubs).
-    local h = hub_for("invalid:" .. tostring(self.options.editor))
+    -- Shown on screen; never polled.
+    h = hub_for("invalid:" .. tostring(self.options.editor))
     h.invalid, h.status = true, err
-    h.panes[self.id] = self
-    self.cache.hub = h
-    return
+  else
+    h = hub_for(editor)
+    local every = tonumber(self.options.poll)
+    if every then h.every = math.max(0.5, every) end
   end
-  local h = hub_for(editor)
   h.panes[self.id] = self
   self.cache.hub = h
-  h.every = math.min(h.every or 5, math.max(0.5, tonumber(self.options.poll) or 1))
-  if not looping then
+  if not looping and not h.invalid then
     looping = true
-    rex.after(0, poll_loop)
+    rex.after(0, loop)
   end
   self:every(0.15, function()
     if self.cache.dirty then
@@ -125,29 +239,24 @@ end
 
 local function leave(self)
   local h = self.cache.hub
-  if h then h.panes[self.id] = nil end
+  if not h then return end
+  h.panes[self.id] = nil
+  if not next(h.panes) then stop_stream(h) end
+end
+
+local function stats()
+  local out = { loop = looping, hubs = {} }
+  for url, h in pairs(hubs) do
+    out.hubs[#out.hubs + 1] = { editor = url, panes = npanes(h), polls = h.polls, loads = h.loads,
+      pushes = h.pushes or 0, streaming = streaming(h), stream_running = h.stream ~= nil }
+  end
+  table.sort(out.hubs, function(a, b) return a.editor < b.editor end)
+  return out
 end
 
 ---------------------------------------------------------------------------
 -- Shared drawing helpers
 ---------------------------------------------------------------------------
-
-local function header(frame, h, left)
-  local top, body = frame:cut_top(1)
-  top:print(1, 1, S.title(left))
-  local badge
-  if h.status == "live" then badge = S.dim("● live · v" .. (h.version or ""):sub(1, 7))
-  elseif h.status == "down" then badge = S.err("✕ editor down")
-  else badge = S.warn(tostring(h.status)) end
-  top:print_right(1, badge)
-  return body
-end
-
-local function down_screen(frame, h)
-  frame:print(2, 2, S.err("blockwire editor not reachable at " .. h.editor))
-  frame:print(2, 4, "s  start it: ", S.dim("blockwire serve (in a bw:server tab; M1 TODO)"))
-  frame:print(2, 5, "r  retry")
-end
 
 local function clamp(i, n) if n == 0 then return 1 end return math.max(1, math.min(n, i)) end
 
@@ -157,33 +266,102 @@ local function trunc(s, w)
   return s:sub(1, math.max(0, w - 1)) .. "…"
 end
 
----------------------------------------------------------------------------
--- Canvas (middle): Routes list, then a route's pipeline as boxes.
----------------------------------------------------------------------------
-
-local function canvas_steps(h)
-  if not (h.ix and h.place.route) then return {} end
-  return M.pipeline(h.ix, h.place.route)
+local function badge(h)
+  if h.invalid then return S.err("✕ bad editor option") end
+  if h.status == "live" then
+    return S.dim((streaming(h) and "● live" or "○ polling") .. " · v" .. (h.version or ""):sub(1, 7))
+  elseif h.status == "down" then
+    return S.err("✕ editor down")
+  elseif h.status == "connecting" then
+    return S.dim("connecting…")
+  end
+  return S.warn(tostring(h.status))
 end
+
+local function header(frame, h, left)
+  local top, body = frame:cut_top(1)
+  top:print(1, 1, S.title(left))
+  top:print_right(1, badge(h))
+  return body
+end
+
+-- Down or not yet connected: only the down screen's own keys work (the
+-- global keys are inert, a review nit for M1).
+local function offline(h) return h.invalid or h.status ~= "live" or not h.ix end
+
+local function project_path(self)
+  local p = self.options.project
+  if type(p) ~= "string" or p == "" then return nil end
+  return p
+end
+
+local function dirname(p) return p:match("^(.*)/[^/]*$") or "." end
+
+-- The start command for the down screen, or nil, err.
+local function start_command(self)
+  local h = self.cache.hub
+  if h.invalid then return nil, h.status end
+  local project = project_path(self)
+  if not project then return nil, "no project option, so the server can't be started from here" end
+  local argv, err = M.serve_argv(self.options.serve, { project = project, addr = M.addr(h.editor) })
+  if not argv then return nil, err end
+  return { argv = argv, cwd = dirname(project) }
+end
+
+local function down_screen(self, frame, h)
+  if h.invalid then
+    frame:print(2, 2, S.err(tostring(h.status)))
+    return
+  end
+  if h.status == "connecting" then
+    frame:print(2, 2, S.dim("connecting to " .. h.editor .. "…"))
+    return
+  end
+  frame:print(2, 2, S.err("blockwire editor not reachable at " .. h.editor))
+  if self.cache.flavor ~= "workspace" then
+    frame:print(2, 4, S.dim("start it from the bw:canvas pane"))
+    return
+  end
+  local c = self.cache.confirm
+  if c then
+    frame:print(2, 4, "Start the editor in a new tab (bw:server)?")
+    frame:print(4, 6, S.title(trunc(M.quote_argv(c.argv), frame.width - 5)))
+    frame:print(4, 7, S.dim("in " .. trunc(c.cwd, frame.width - 8)))
+  elseif self.cache.start_error then
+    frame:print(2, 4, S.warn(trunc(self.cache.start_error, frame.width - 3)))
+    frame:print(2, 6, "r  ", S.dim("retry"))
+  elseif self.cache.started then
+    frame:print(2, 4, S.ok("started in bw:server: " .. trunc(self.cache.started, frame.width - 22)))
+    frame:print(2, 5, S.dim("waiting for it to answer…"))
+  else
+    frame:print(2, 4, "s  ", S.dim("start it (shows the command first)"))
+    frame:print(2, 5, "r  ", S.dim("retry"))
+  end
+end
+
+---------------------------------------------------------------------------
+-- Canvas (com.agentwidgets.blockwire.workspace)
+---------------------------------------------------------------------------
 
 local function draw_routes(self, frame, h)
   local rows = h.routes or {}
-  local items = {}
-  for i, r in ipairs(rows) do
-    items[i] = { S.method(r.method), r.path, S.dim(r.desc) }
+  if #rows == 0 then
+    frame:print(2, 2, S.dim("This project has no routes or schedules yet."))
+    return
   end
+  local items = {}
+  for i, r in ipairs(rows) do items[i] = { S.method(r.method), r.path, S.dim(r.desc) } end
   self.state.ri = clamp(self.state.ri or 1, #rows)
   frame:list{ items = items, columns = { 7, { max_width = 34 }, "auto" }, selected = self.state.ri }
 end
 
 local function draw_pipeline(self, frame, h)
-  local steps = canvas_steps(h)
-  local sel = h.place.block
+  local steps = pipeline_of(h, h.place.route)
   local si = 1
-  for i, s in ipairs(steps) do if s.id == sel then si = i end end
-  local BOX = 5 -- rows per step: 4 box rows + 1 arrow
+  for i, s in ipairs(steps) do if s.id == h.place.block then si = i end end
+  local BOX = 5 -- 4 box rows + 1 arrow
   local per = math.max(1, math.floor(frame.height / BOX))
-  local first = math.max(1, si - per + 1)
+  local first = 1
   if si > math.floor(per / 2) then first = math.max(1, math.min(si - math.floor(per / 2), #steps - per + 1)) end
   local w = math.min(frame.width - 4, 56)
   local x = math.max(1, math.floor((frame.width - w) / 2))
@@ -203,168 +381,246 @@ local function draw_pipeline(self, frame, h)
     frame:print(x + w - 1, y + 2, st("│"))
     frame:print(x, y + 3, st("└" .. string.rep("─", w - 2) .. "┘"))
     if i < #steps and y + 4 <= frame.height then frame:print(x + math.floor(w / 2), y + 4, S.dim("▼")) end
-    self.cache.hits[y] = s.id; self.cache.hits[y + 1] = s.id; self.cache.hits[y + 2] = s.id; self.cache.hits[y + 3] = s.id
     y = y + BOX
   end
 end
 
 local function canvas_draw(self, frame)
   local h = self.cache.hub
-  self.cache.hits = {}
   frame:fill()
-  local crumb = "my project"
-  if h.ix then crumb = h.ix.project.name or crumb end
-  local mode = self.state.mode or "routes"
+  local crumb = (h.ix and h.name) or "blockwire"
   local route = h.ix and h.place.route and h.ix.byid[h.place.route]
+  local mode = self.state.mode or "routes"
   if mode == "pipeline" and route then
     local c = route.config or {}
-    crumb = crumb .. " › " .. (c.method or route.kind) .. " " .. (c.path or route.name or "")
+    local what = route.kind == "schedule" and ("CRON " .. route.name) or ((c.method or "?") .. " " .. (c.path or ""))
+    crumb = crumb .. " › " .. what
   else
     crumb = crumb .. " › Routes"
   end
+  if offline(h) then crumb = "blockwire workspace" end
   local body = header(frame, h, crumb)
   local main, foot = body:cut_bottom(1)
-  if h.status == "down" then
-    down_screen(main, h)
-  elseif not h.ix then
-    main:print(2, 2, S.dim("loading…"))
-  elseif mode == "pipeline" and route then
-    draw_pipeline(self, main, h)
-  else
-    draw_routes(self, main, h)
+  if offline(h) then
+    down_screen(self, main, h)
+    foot:hints(self.cache.confirm and { { key = "enter", label = "run" }, { key = "esc", label = "cancel" } }
+      or (h.status == "down" and { { key = "s", label = "start" }, { key = "r", label = "retry" } } or {}))
+    return
   end
-  local hints = mode == "pipeline"
-    and { { key = "↑↓", label = "step" }, { key = "esc", label = "routes" }, { key = "r", label = "refresh" } }
-    or { { key = "↑↓", label = "move" }, { key = "enter", label = "open" }, { key = "r", label = "refresh" } }
+  if mode == "pipeline" and route then draw_pipeline(self, main, h) else draw_routes(self, main, h) end
+  local hints = (mode == "pipeline" and route)
+    and { { key = "↑↓", label = "step" }, { key = "esc", label = "routes" }, { key = "ctrl+r", label = "refresh" } }
+    or { { key = "↑↓", label = "move" }, { key = "enter", label = "open" }, { key = "ctrl+r", label = "refresh" } }
   local hb, info = foot:cut_right(math.min(math.floor(foot.width / 2), #(h.timing or "") + 1))
   hb:hints(hints)
   if h.timing then info:print_right(1, S.dim(h.timing)) end
 end
 
-local function canvas_move(self, d)
-  local h = self.cache.hub
-  if (self.state.mode or "routes") == "pipeline" then
-    local steps = canvas_steps(h)
-    local si = 1
-    for i, s in ipairs(steps) do if s.id == h.place.block then si = i end end
-    si = clamp(si + d, #steps)
-    if steps[si] then h.place.block = steps[si].id end
-  else
-    self.state.ri = clamp((self.state.ri or 1) + d, #(h.routes or {}))
-    local r = (h.routes or {})[self.state.ri]
-    if r then h.place.route = r.id end
+local function set_place(h, route, block, from)
+  h.place.route, h.place.block, h.place.from = route, block or route, from
+  h.place.seq = (h.place.seq or 0) + 1
+  -- Every other pane follows: canvases show the pipeline, trees light up the row.
+  local rows, want = nil, block or route
+  for _, p in pairs(h.panes) do
+    if p.cache.flavor == "workspace" then
+      if p.id ~= from then
+        p.state.mode = "pipeline"
+        for i, r in ipairs(h.routes or {}) do if r.id == route then p.state.ri = i end end
+      end
+      p:emit("selected", { route = route, block = want })
+    elseif p.cache.flavor == "tree" and p.id ~= from then
+      rows = rows or tree_of(h)
+      for i, r in ipairs(rows) do if r.id == want then p.state.ti = i end end
+    end
   end
   touch(h)
 end
 
-local function canvas_open(self)
+local function canvas_move(self, d)
   local h = self.cache.hub
-  local r = (h.routes or {})[self.state.ri or 1]
-  if not r then return end
-  h.place.route = r.id
-  h.place.block = r.id
-  self.state.mode = "pipeline"
-  touch(h)
+  if offline(h) then return end
+  if (self.state.mode or "routes") == "pipeline" then
+    local steps = pipeline_of(h, h.place.route)
+    local si = 1
+    for i, s in ipairs(steps) do if s.id == h.place.block then si = i end end
+    si = clamp(si + d, #steps)
+    if steps[si] then set_place(h, h.place.route, steps[si].id, self.id) end
+  else
+    self.state.ri = clamp((self.state.ri or 1) + d, #(h.routes or {}))
+    self.cache.dirty = true
+  end
+end
+
+local function canvas_enter(self)
+  local h = self.cache.hub
+  if self.cache.confirm then
+    -- Run the confirmed start command in a new tab (no shell: the argv as is).
+    local c = self.cache.confirm
+    self.cache.confirm = nil
+    local layout = rex.layout.block{ flavor = SHELL, options = { command = c.argv, cwd = c.cwd }, label = "bw:server" }
+    local w, err = rex.session.new_window{ focus = false, layout = layout }
+    if w then
+      self.cache.started = M.quote_argv(c.argv)
+      self.cache.start_error = nil
+      h.next_poll = 0
+      self:emit("opened", { intent = "server", block_id = w.block_ids and w.block_ids[1] or "" })
+    else
+      self.cache.start_error = "couldn't open the bw:server tab: " .. tostring(err)
+    end
+    self.cache.dirty = true
+    return
+  end
+  if offline(h) then return end
+  if (self.state.mode or "routes") == "routes" then
+    local r = (h.routes or {})[self.state.ri or 1]
+    if not r then return end
+    self.state.mode = "pipeline"
+    set_place(h, r.id, r.id, self.id)
+  end
+end
+
+local function canvas_escape(self)
+  local h = self.cache.hub
+  if self.cache.confirm then self.cache.confirm = nil; self.cache.dirty = true; return end
+  if offline(h) then return end
+  if self.state.mode == "pipeline" then self.state.mode = "routes"; self.cache.dirty = true end
+end
+
+-- `s` on the down screen: show the command first; Enter runs it.
+local function canvas_start(self)
+  local h = self.cache.hub
+  if h.status ~= "down" or h.invalid then return end
+  local c, err = start_command(self)
+  if not c then self.cache.start_error = err else self.cache.confirm = c; self.cache.start_error = nil end
+  self.cache.dirty = true
+end
+
+local function canvas_retry(self)
+  local h = self.cache.hub
+  if h.status ~= "down" or h.invalid then return end
+  self.cache.start_error = nil
+  h.next_poll = 0
+  self.cache.dirty = true
 end
 
 local function refresh(self)
   local h = self.cache.hub
-  h.version = nil
-  self.cache.dirty = true
+  if offline(h) then return end
+  h.want_fetch = true
+  h.next_poll = 0
 end
 
--- Follow the hub: a place set elsewhere (the tree) switches to that pipeline.
-local function canvas_follow(self)
+local function canvas_get(self)
   local h = self.cache.hub
-  if h.place.route and h.place.from == "tree" then
-    self.state.mode = "pipeline"
-    for i, r in ipairs(h.routes or {}) do if r.id == h.place.route then self.state.ri = i end end
-    h.place.from = nil
-  end
+  return { status = h.invalid and "invalid" or h.status, editor = h.editor, version = h.version,
+           project = h.name, streaming = streaming(h),
+           place = { route = h.place.route, block = h.place.block }, mode = self.state.mode or "routes",
+           routes = #(h.routes or {}), loads = h.loads, polls = h.polls, timing = h.timing,
+           confirm = self.cache.confirm and M.quote_argv(self.cache.confirm.argv) or nil,
+           plugin = stats() }
 end
+
+local function need_project(h)
+  if h.invalid then error(tostring(h.status), 0) end
+  if not h.ix then error("the editor at " .. h.editor .. " isn't loaded (" .. tostring(h.status) .. ")", 0) end
+end
+
+local function later(what) return function() error(what, 0) end end
 
 rex.block_type{
   name = "com.agentwidgets.blockwire.workspace",
-  title = "blockwire canvas",
-  description = "The middle pane of the blockwire workspace: a blockwire project's routes and the selected route's pipeline, live from the editor server (read-only spike). Use it to watch and navigate a blockwire app from the terminal.",
-  options = { editor = "string?", poll = "number?", title = "string?" },
+  title = "blockwire workspace",
+  description = "The middle pane of the blockwire workspace: a blockwire project's routes and each route's pipeline, live from the editor server (blockwire serve), read-only. Use it to watch and navigate a blockwire app from the terminal, beside com.agentwidgets.blockwire.tree.",
+  options = { project = "string?", editor = "string?", serve = "array?", follow_editor = "boolean?",
+              poll = "number?", title = "string?" },
   create = function(self)
     self.state.mode = self.state.mode or "routes"
-    self.cache.hits = {}
-    join(self)
+    join(self, "workspace")
   end,
   close = leave,
-  draw = function(self, frame) canvas_follow(self) canvas_draw(self, frame) end,
+  draw = canvas_draw,
   keys = {
     up = function(self) canvas_move(self, -1) end,
     down = function(self) canvas_move(self, 1) end,
     k = function(self) canvas_move(self, -1) end,
     j = function(self) canvas_move(self, 1) end,
-    enter = function(self) if (self.state.mode or "routes") == "routes" then canvas_open(self) end end,
-    escape = function(self) self.state.mode = "routes"; touch(self.cache.hub) end,
-    r = refresh,
-  },
-  on = {
-    mouse = function(self, e)
-      if e.kind ~= "press" or e.button ~= "left" then return end
-      local h = self.cache.hub
-      if (self.state.mode or "routes") == "pipeline" then
-        local id = self.cache.hits[(e.y or 0) - 1]
-        if id then h.place.block = id; touch(h) end
-      else
-        self.state.ri = clamp((e.y or 0) - 1, #(h.routes or {}))
-        canvas_open(self)
-      end
-    end,
+    enter = canvas_enter,
+    escape = canvas_escape,
+    s = canvas_start,
+    r = canvas_retry,
+    ["ctrl+r"] = refresh,
   },
   methods = {
-    get = {
-      description = "The canvas state: editor status, project version, place and mode.",
+    get = { description = "The pane's state: editor status, project version, the shared place, the mode, and the plugin's hubs.", args = {}, run = canvas_get },
+    select = {
+      description = "Go to a block: its route's pipeline, with the block selected. The route is found from the block.",
+      args = { block = "string" },
+      run = function(self, a)
+        local h = self.cache.hub
+        need_project(h)
+        local route = M.route_of(h.ix, a.block)
+        if not route then error("no route or schedule contains block " .. string.format("%q", a.block), 0) end
+        self.state.mode = "pipeline"
+        set_place(h, route, a.block, self.id)
+        return { route = route, block = a.block }
+      end,
+    },
+    place = {
+      description = "Read the shared place, or set it: a route (and optionally a block in its pipeline).",
+      args = { route = "string?", block = "string?" },
+      run = function(self, a)
+        local h = self.cache.hub
+        if a.route == nil and a.block == nil then return { route = h.place.route, block = h.place.block } end
+        need_project(h)
+        local route = a.route
+        if not route then route = M.route_of(h.ix, a.block) end
+        local rb = route and h.ix.byid[route]
+        if not (rb and (rb.kind == "route" or rb.kind == "schedule")) then
+          error("no route " .. string.format("%q", tostring(route)), 0)
+        end
+        if a.block and not h.ix.byid[a.block] then error("no block " .. string.format("%q", a.block), 0) end
+        self.state.mode = "pipeline"
+        set_place(h, route, a.block or route, self.id)
+        return { route = route, block = a.block or route }
+      end,
+    },
+    refresh = {
+      description = "Fetch the project again now.",
       args = {},
       run = function(self)
         local h = self.cache.hub
-        return { status = h.status, version = h.version, place = { route = h.place.route, block = h.place.block },
-                 mode = self.state.mode, routes = #(h.routes or {}), loads = h.loads, timing = h.timing }
+        if h.invalid then error(tostring(h.status), 0) end
+        h.want_fetch = true
+        h.next_poll = 0
+        return { status = h.status }
       end,
     },
-    select = {
-      description = "Go to a route (and optionally a block in its pipeline).",
-      args = { route = "string", block = "string?" },
-      run = function(self, a)
-        local h = self.cache.hub
-        if not (h.ix and h.ix.byid[a.route]) then error("no route " .. string.format("%q", a.route), 0) end
-        h.place.route = a.route
-        h.place.block = a.block or a.route
-        self.state.mode = "pipeline"
-        touch(h)
-        return { route = h.place.route, block = h.place.block }
-      end,
-    },
+    open = { description = "Open something for a block (code, tests, logs, agent, web). Not in M1.", args = { target = "string?", what = "string" }, run = later("open isn't available yet: it arrives in M2 (act-on-block keys)") },
+    start_agent = { description = "Start a standing role agent. Not in M1.", args = { role = "string" }, run = later("start_agent isn't available yet: it arrives in M4 (agents pane)") },
+    stop_agent = { description = "Stop a standing role agent. Not in M1.", args = { role = "string" }, run = later("stop_agent isn't available yet: it arrives in M4 (agents pane)") },
+    mark_reviewed = { description = "Mark a changed block reviewed. Not available yet.", args = { block = "string" }, run = later("editing from Rex waits for the editor's author header (decision D3)") },
+    set_review_status = { description = "Set a review item's status. Not available yet.", args = { block = "string", status = "string", comment = "string?" }, run = later("editing from Rex waits for the editor's author header (decision D3)") },
+  },
+  events = {
+    changed = { version = "string", first = "boolean" },
+    selected = { route = "string", block = "string" },
+    diagnostics = { count = "integer" },
+    opened = { intent = "string", block_id = "string" },
+    review_changed = { pending = "integer" },
   },
 }
 
 ---------------------------------------------------------------------------
--- Tree (right)
+-- Tree (com.agentwidgets.blockwire.tree)
 ---------------------------------------------------------------------------
-
-local function tree_rows(h)
-  if not h.ix then return {} end
-  return M.tree(h.ix, h.place.route)
-end
 
 local function tree_draw(self, frame)
   local h = self.cache.hub
   frame:fill()
   local body = header(frame, h, "Tree")
   local main, foot = body:cut_bottom(1)
-  if h.status == "down" then down_screen(main, h) return end
-  local rows = tree_rows(h)
-  -- follow the place: light up the selected block, or the route
-  local want = h.place.block or h.place.route
-  if want and self.cache.followed ~= want then
-    for i, r in ipairs(rows) do if r.id == want then self.state.ti = i end end
-    self.cache.followed = want
-  end
+  if offline(h) then down_screen(self, main, h) return end
+  local rows = tree_of(h)
   self.state.ti = clamp(self.state.ti or 1, #rows)
   local items = {}
   for i, r in ipairs(rows) do
@@ -372,40 +628,36 @@ local function tree_draw(self, frame)
     if r.kind == "group" then
       items[i] = { S.title(ind .. "▾ " .. r.label), "" }
     elseif r.kind == "route" or r.kind == "schedule" then
-      local open = r.id == h.place.route
-      items[i] = { ind .. (open and "▾ " or "▸ ") .. r.label, "" }
+      items[i] = { ind .. (r.id == h.place.route and "▾ " or "▸ ") .. r.label, "" }
     else
       items[i] = { ind .. "  " .. r.label, S.kind(r.kind) }
     end
   end
-  local l = main:list{ items = items, columns = { "auto", 8 }, selected = self.state.ti }
-  self.cache.top = l and l.top or 1
+  main:list{ items = items, columns = { "auto", 8 }, selected = self.state.ti }
   foot:hints{ { key = "↑↓", label = "move" }, { key = "enter", label = "go" } }
 end
 
 local function tree_go(self)
   local h = self.cache.hub
-  local r = tree_rows(h)[self.state.ti or 1]
+  if offline(h) then return end
+  local r = tree_of(h)[self.state.ti or 1]
   if not (r and r.route) then return end
-  h.place.route = r.route
-  h.place.block = r.id
-  h.place.from = "tree"
-  self.cache.followed = r.id
-  touch(h)
+  set_place(h, r.route, r.id, self.id)
 end
 
 local function tree_move(self, d)
-  self.state.ti = clamp((self.state.ti or 1) + d, #tree_rows(self.cache.hub))
-  self.cache.followed = nil
+  local h = self.cache.hub
+  if offline(h) then return end
+  self.state.ti = clamp((self.state.ti or 1) + d, #tree_of(h))
   self.cache.dirty = true
 end
 
 rex.block_type{
   name = "com.agentwidgets.blockwire.tree",
   title = "blockwire tree",
-  description = "The right pane of the blockwire workspace: the project as a tree (routes by path, the open route's steps, shared resources), synced with the canvas pane. Use it beside the blockwire canvas.",
+  description = "The right pane of the blockwire workspace: a blockwire project as a tree (routes by path, the open route's steps, shared resources), live and synced with the com.agentwidgets.blockwire.workspace pane. Use it beside that pane.",
   options = { editor = "string?", poll = "number?" },
-  create = function(self) join(self) end,
+  create = function(self) join(self, "tree") end,
   close = leave,
   draw = tree_draw,
   keys = {
@@ -414,22 +666,17 @@ rex.block_type{
     k = function(self) tree_move(self, -1) end,
     j = function(self) tree_move(self, 1) end,
     enter = tree_go,
-  },
-  on = {
-    mouse = function(self, e)
-      if e.kind ~= "press" or e.button ~= "left" then return end
-      self.state.ti = (self.cache.top or 1) + (e.y or 0) - 2
-      tree_go(self)
-    end,
+    ["ctrl+r"] = refresh,
   },
   methods = {
     get = {
-      description = "The tree state: the selected row and the shared place.",
+      description = "The tree's state: the selected row, the shared place and the editor status.",
       args = {},
       run = function(self)
         local h = self.cache.hub
-        local r = tree_rows(h)[self.state.ti or 1]
-        return { row = r and r.label, place = { route = h.place.route, block = h.place.block }, loads = h.loads }
+        local r = (not offline(h)) and tree_of(h)[self.state.ti or 1] or nil
+        return { status = h.invalid and "invalid" or h.status, row = r and r.label, row_id = r and r.id,
+                 place = { route = h.place.route, block = h.place.block }, loads = h.loads }
       end,
     },
   },

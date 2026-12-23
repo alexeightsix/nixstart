@@ -60,4 +60,76 @@ t.test("editor_url accepts only loopback http URLs", function()
   end
 end)
 
+
+t.test("addr gives host:port from an editor URL", function()
+  t.eq(M.addr("http://127.0.0.1:7070"), "127.0.0.1:7070")
+  t.eq(M.addr("http://localhost"), "localhost:80")
+  t.eq(M.addr("http://[::1]:7070"), "[::1]:7070")
+end)
+
+t.test("serve_argv substitutes {project} and {addr} per element", function()
+  local argv = assert(M.serve_argv(nil, { project = "/p/project.json", addr = "127.0.0.1:7070" }))
+  t.eq(table.concat(argv, "|"), "blockwire|serve|-project|/p/project.json|-addr|127.0.0.1:7070")
+  argv = assert(M.serve_argv({ "nix", "develop", "-c", "blockwire", "serve", "--project={project}" }, { project = "/x", addr = "a" }))
+  t.eq(argv[6], "--project=/x")
+end)
+
+t.test("serve_argv keeps a hostile project path as one argument", function()
+  local evil = "/tmp/my dir; rm -rf ~ $(id) `x` {addr}/project.json"
+  local argv = assert(M.serve_argv(nil, { project = evil, addr = "127.0.0.1:1" }))
+  t.eq(#argv, 6)
+  t.eq(argv[4], evil) -- {addr} inside a value isn't substituted again
+  t.eq(argv[1], "blockwire")
+  argv = assert(M.serve_argv({ "x", "{project}", "{other}" }, { project = "/a%20b%1/p.json", addr = "" }))
+  t.eq(argv[2], "/a%20b%1/p.json")
+  t.eq(argv[3], "{other}")
+end)
+
+t.test("serve_argv refuses anything but a list of strings", function()
+  for _, bad in ipairs({ "blockwire serve", {}, { cmd = "x" }, { "a", 2 }, { "" }, 42 }) do
+    local argv, err = M.serve_argv(bad, { project = "p", addr = "a" })
+    t.eq(argv, nil)
+    t.contains(err, "serve")
+  end
+end)
+
+t.test("quote_argv shows each argument the way a shell reads it back", function()
+  t.eq(M.quote_argv({ "blockwire", "serve", "-project", "/a b/p.json" }), "blockwire serve -project '/a b/p.json'")
+  t.eq(M.quote_argv({ "x", "it's", "" }), "x 'it'\\''s' ''")
+end)
+
+t.test("sse_parser joins chunks and splits events", function()
+  local p = M.sse_parser()
+  local evs = p:feed("event: rese")
+  t.eq(#evs, 0)
+  evs = p:feed("t\ndata: {}\n\n: ping\n\nevent: project-changed\r\ndata: \"abc\"\r\n\r\nevent: ready\n")
+  t.eq(#evs, 2)
+  t.eq(evs[1].event, "reset")
+  t.eq(evs[2].event, "project-changed")
+  t.eq(evs[2].data, "\"abc\"")
+  evs = p:feed("data: {}\n\n")
+  t.eq(evs[1].event, "ready")
+end)
+
+t.test("sse_parser joins multi-line data and cuts huge events", function()
+  local p = M.sse_parser()
+  local evs = p:feed("data: a\ndata: b\n\n")
+  t.eq(evs[1].event, "message")
+  t.eq(evs[1].data, "a\nb")
+  local big = string.rep("x", M.SSE_MAX + 10)
+  evs = p:feed("event: msg\ndata: " .. big .. "\n\nevent: ready\ndata: {}\n\n")
+  t.eq(evs[1].event, "msg")
+  t.eq(evs[1].truncated, true)
+  t.eq(evs[2].event, "ready")
+end)
+
+t.test("route_of finds a block's route", function()
+  local ix = M.index(P)
+  t.eq(M.route_of(ix, "r"), "r")
+  t.eq(M.route_of(ix, "o"), "r")
+  t.eq(M.route_of(ix, "l"), "r")
+  t.eq(M.route_of(ix, "db"), nil)
+  t.eq(M.route_of(ix, "nope"), nil)
+end)
+
 return t.finish()

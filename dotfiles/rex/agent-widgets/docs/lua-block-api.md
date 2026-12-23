@@ -310,3 +310,17 @@ expected text.
   blocks of a plugin share one Lua state.
 - **Integer division**: the runtime is Lua 5.1 (gopher-lua). There's no `//`,
   so use `math.floor(a / b)`.
+
+## More findings (blockwire workspace M1, December 23, 2026)
+
+- **Streams work beside a sleeping loop.** A `rex.exec.start` handle's
+  `stdout` callback keeps firing while the plugin-wide `rex.after` loop that
+  started it sits in `rex.sleep`. The blockwire widget follows an SSE stream
+  (`curl -N`) this way, and an event reaches the screen in under a second.
+- **Labelling a pane a plugin opens**: pass it in the layout,
+  `rex.session.new_window{ layout = rex.layout.block{ flavor = F, options = O, label = "x" } }`.
+  Setting `.label` on the value `rex.layout.block` returned is ignored.
+- **`close(self)` runs when the pane's window closes.** Kill the block's
+  processes there; the blockwire test checks that none are left.
+- In a `gsub` replacement **function**, the returned string is used as is.
+  Only a replacement **string** treats `%` specially.

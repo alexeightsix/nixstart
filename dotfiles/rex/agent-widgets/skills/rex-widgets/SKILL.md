@@ -26,6 +26,7 @@ plugins aren't installed. Tell the user once, and carry on without widgets.
 | Project planner | `com.agentwidgets.planner.planner` | A repo's `PROJECT.md` plan file, live: tasks by heading with statuses, and the agent sessions that worked on it. The file is the source of truth |
 | Project orchestrator | `com.agentwidgets.orchestrator.orchestrator` | A repo's standing agents (the `agents` in `widgets.json`): who runs, against `max`, their state and reports. Read and add reports; start or stop roles |
 | Compose logs | `com.agentwidgets.composelogs.composelogs` | Following a Docker Compose project's logs beside you, and reading them with `tail`. Read-only |
+| blockwire workspace | `com.agentwidgets.blockwire.workspace` (+ `.tree`) | A blockwire project live beside you, read-only: routes, a route's pipeline as boxes, and the project tree, synced. Point the user at a block with `select` while you edit through the editor's MCP |
 
 ### Checklist
 
@@ -124,6 +125,26 @@ are `set_filter`, `toggle_service`, `pause`, `resume`, `clear_logs`,
 `set_timestamps` and `rescan`. The events are `service_exited`,
 `service_restarted`, `error_logged` (throttled) and `status_changed`. Full
 guide: `widgets/composelogs/AGENTS.md`.
+
+### blockwire workspace
+
+```sh
+bw=$(rex block new com.agentwidgets.blockwire.workspace \
+  "{\"project\":\"$PWD/project.json\",\"editor\":\"http://127.0.0.1:7070\"}" \
+  -b "$REX_BLOCK" --split right --ratio 60 --focus=false --label bw:canvas)
+
+rex block call -b "$bw" select '{"block":"query2"}'   # show a block in its route's pipeline
+rex block call -b "$bw" get | jq '{status, place, streaming}'
+```
+
+It mirrors a running `blockwire serve` (loopback only) and never writes to
+it: edit through the editor's MCP, and the panes update within a second. Add
+the tree with `com.agentwidgets.blockwire.tree` and the same `editor`.
+Panes of one editor share the place: `place {route?, block?}` reads or sets
+it. The events are `changed {version, first}`, `selected {route, block}` and
+`opened {intent, block_id}`. If `get` says `down`, tell the user; the pane
+has a start key that shows the command first. Full guide:
+`widgets/blockwire/AGENTS.md`.
 
 ## Rules for every widget
 

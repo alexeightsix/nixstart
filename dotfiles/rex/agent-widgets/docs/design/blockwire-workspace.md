@@ -1,9 +1,9 @@
 # Design: the blockwire workspace widget
 
-Status: **plan** (December 23, 2026), revised after nixstart-reviewer's
-design review. Branch `feat/blockwire-workspace`. The layout entry, `requires`,
-the options and the flavor names are decided (§1, §2.4). M1 waits for the
-user's answers to D1–D6 (§9).
+Status: **M1 built** (December 23, 2026), on branch `feat/blockwire-m1` (§11).
+The design was approved after nixstart-reviewer's review and merged to main
+(`56bf071`). The layout entry, `requires`, the options and the flavor names
+are decided (§1, §2.4), and so are D1–D6 (§9).
 This widget mirrors the blockwire web editor in a Rex session: three panes laid
 out like the editor, live updates, keyboard and mouse, the review flow, the
 standing role agents, and project info such as Docker logs.
@@ -612,22 +612,25 @@ Every milestone follows the repo rules: tests, `README.md`, `AGENTS.md`, a
 5. Non-browser auth: keep "loopback, no Origin" working, or put a token file
    next to the project.
 
-## 9. Open decisions for the user
+## 9. Decisions (made by nixstart-pm on December 23, 2026)
 
-- **D1, agents pane**: build on agent-roles' switcher with one real `claude`
-  per role tab (proposed), *and* mirror the web sidebar's agents read-only, or
-  only one of the two?
-- **D2, follow**: should moving in Rex move an open web editor tab
-  (`options.follow_editor`)? Proposed: off by default, toggled with
-  <kbd>shift+f</kbd>.
-- **D3, attribution**: until the author header exists, should edits made in
-  Rex show as "agent" in the Work queue, or should Rex editing wait for the
-  header?
-- **D4, start server**: should a missing editor start automatically, or only
-  on the <kbd>s</kbd> key (proposed)?
-- **D5, merge order**: should `feat/work-queue` merge before M3? The review
-  flow targets its API, with today's `/api/review` as the fallback.
-- **D6, logs placement**: a split below the canvas (proposed) or its own tab?
+- **D1, agents pane: both.** Role tabs, each a real `claude` run by
+  agent-roles' orchestrator, plus a read-only mirror of the web sidebar's
+  agents (M4).
+- **D2, follow: off by default**, toggled with <kbd>shift+f</kbd>
+  (`options.follow_editor`), in M2.
+- **D3, attribution: editing from Rex waits** for the editor's author header
+  (`X-Blockwire-Author`). Until blockwire ships it, the M3 edits are out of
+  scope: Inspector edits, mark reviewed and review statuses. M1 and M2 are
+  read-only anyway. `mark_reviewed` and `set_review_status` exist and fail
+  with that reason.
+- **D4, start server: only on <kbd>s</kbd>**, after the command is shown.
+  Never automatically.
+- **D5, merge order: `feat/work-queue` merges before M3**, with
+  `/api/review` as the fallback.
+- **D6, logs: a split below the canvas.**
+- Codex and Gemini are out of scope entirely (a user decision). Plan and test
+  with Claude only.
 
 ## 10. M1 spike results (December 23, 2026)
 
@@ -667,3 +670,69 @@ advertised. To try it, add `{ name = "com.agentwidgets.blockwire", module =
 (keeping every other line). `scripts/screenshots.sh blockwire` needs that
 line, and `scripts/test.sh blockwire` (model tests) doesn't. M1 adds the
 entry back, with `version`, once its AGENTS.md and block tests exist.
+
+## 11. M1 results (December 23, 2026)
+
+Built on `feat/blockwire-m1`, against the contract in §1. planner's
+`feat/widgets-layout` (which implements `children` and `requires`) isn't
+merged yet, so the layout entry is untested end to end, and main gets merged
+in when it lands. The plugin is registered again in `plugins.lua` with
+`version = "1.0.0"`, now that it has AGENTS.md, README.md, the SKILL.md
+section and block tests (§10).
+
+Scope delivered:
+- `com.agentwidgets.blockwire.workspace`: Routes, then a route's pipeline as
+  boxes.
+- `com.agentwidgets.blockwire.tree`.
+- One shared hub per editor URL (place, decoded project, views cached per
+  version so `draw` stays cheap).
+- The live stream (`/api/cc/events`) with the HEAD fallback, run by one
+  plugin-wide loop.
+- The editor-down screen with <kbd>s</kbd> (shows the quoted argv and its
+  folder; <kbd>enter</kbd> runs it in a `bw:server` tab, <kbd>esc</kbd>
+  cancels) and <kbd>r</kbd>.
+- The stable method set and events from §4.1. The later ones fail with the
+  milestone or reason.
+
+The reviewer's two M1 nits:
+- **Global keys are inert while the editor is down or still connecting.**
+  Only the down screen's keys (<kbd>s</kbd>, <kbd>r</kbd>, and
+  <kbd>enter</kbd>/<kbd>esc</kbd> in the confirmation) do anything. There's a
+  block test for this.
+- **Refresh is <kbd>ctrl+r</kbd>**; <kbd>r</kbd> is retry on the down screen
+  only.
+
+Verify items, all checked by `widgets/blockwire/tests/block_test.lua`
+against a throwaway `blockwire serve` (`-no-dev -meili off`, a free port, a
+temp copy of `tests/fixtures/hello.json`; never :7070):
+- **The SSE reader and the sleeping poll loop coexist.** An MCP
+  `update_block` on the throwaway editor shows on the canvas in under 1 s, and
+  the hub's push counter proves it came over the stream. `rex.exec.start`
+  stdout callbacks fire while the loop is in `rex.sleep`, so no fallback was
+  needed.
+- **Closing panes stops polling.** Closing one of two panes keeps the other
+  live (a second edit still arrives). Closing the last one empties the hub:
+  the stream process is killed (no `curl …/api/cc/events` left), and its
+  poll counter stays the same for 2.5 s. An observer pane on another editor
+  URL reads the plugin's stats.
+- **The serve argv**: unit tests cover substitution per element in one pass,
+  so a `{addr}` inside the project path isn't expanded and `%` stays as is.
+  They also cover a path with spaces and `;` staying one argument, and the
+  refusal of anything that isn't a list of strings. The block test checks
+  the on-screen confirmation and a real start.
+
+Tests: `BLOCKWIRE=/path/to/blockwire scripts/test.sh blockwire` gives 15
+block tests and 13 model tests. Without a blockwire binary, the 8 live tests
+are skipped with a message. Screenshots in `widgets/blockwire/screenshots/`:
+`routes`, `pipeline`, `tree`, `synced`, `editor-down` and `start-confirm`.
+
+Found while building it (recorded in `docs/lua-block-api.md`):
+- A plugin labels a pane it opens with `rex.layout.block{ …, label = "bw:server" }`.
+  Setting `.label` on the returned layout afterwards is ignored.
+- A substitution bug: replacing `{project}` then `{addr}` in turn expanded an
+  `{addr}` that came in with the project path. It's fixed by a single-pass
+  `gsub`.
+
+Not in M1 (M2 and later): `/` filter and search, the address bar, the
+Inspector, Problems, mouse, `follow_editor`, the act-on-block keys, review,
+logs and agents.
