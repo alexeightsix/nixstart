@@ -1,6 +1,6 @@
 # Design: the blockwire workspace widget
 
-Status: **plan** (December 23, 2026). Branch `feat/blockwire-workspace`.
+Status: **plan** (December 23, 2026). Branch `feat/blockwire-workspace`. The layout entry and `requires` are decided (§1, §2.4). M1 waits for the user's answers to D1–D6 (§9) and a design review.
 This widget mirrors the blockwire web editor in a Rex session: three panes laid
 out like the editor, live updates, keyboard and mouse, the review flow, the
 standing role agents, and project info such as Docker logs.
@@ -36,7 +36,13 @@ The editor's project is about 520 KB. Everything else is a plan.
       "requires": {
         "com.agentwidgets.composelogs.composelogs": "^1",
         "com.agentwidgets.agentroles.switcher": "^1"
-      } }
+      },
+      "children": [
+        { "flavor": "com.agentwidgets.blockwire.workspace", "label": "bw:canvas" },
+        { "flavor": "com.agentwidgets.blockwire.tree", "label": "bw:tree", "split": "right", "ratio": 22, "anchor": "bw:canvas" },
+        { "flavor": "com.agentwidgets.agentroles.switcher", "label": "bw:agents", "split": "left", "ratio": 24, "anchor": "bw:canvas" },
+        { "flavor": "com.agentwidgets.composelogs.composelogs", "label": "bw:logs", "split": "below", "ratio": 30, "anchor": "bw:canvas", "options": { "title": "logs" } }
+      ] }
   ] }
 ```
 
@@ -49,7 +55,8 @@ The editor's project is about 520 KB. Everything else is a plan.
 | `serve` | `["blockwire","serve","-project","{project}","-addr","{addr}"]` | The command behind the "start it" key. A repo that runs blockwire through a flake writes `["nix","develop","-c","blockwire","serve",…]`. |
 | `panes` | `{agents:true, logs:true, tests:false}` | Which optional panes to open. The three core panes always open. |
 | `follow_editor` | `false` | When true, moving in the Rex tree also moves an open web tab (`navigate`). See decision D2. |
-| `requires` | as above | The package.json-style dependencies the planner opener resolves (schema owned by `planner`). The opener opens each required widget first, once, and embeds it as a pane. |
+| `requires` | as above | **Decided** (nixstart-pm, December 23, 2026): per entry, `{"flavor": "semver range"}` with `^`, `~` or an exact version. The planner opener resolves the dependencies, checks that they're installed, and opens each required widget once, as one of the `children`. |
+| `children` | as above | **Decided**: the panes of a layout entry, `[{flavor, label, split, ratio, anchor, options}]`. `anchor` is the label of the pane to split, and the first child opens as the session's first window. planner's opener implements this generically on branch `feat/widgets-layout`. |
 
 **When a required widget is missing**, or its version doesn't match: the opener
 skips that pane and reports it, and the workspace still opens. In the slot, the
@@ -78,12 +85,13 @@ this plugin.
    - `bw:logs`, split below the canvas at 30%.
    A pane the user closed comes back on the next open. A pane the user moved
    stays where it is, because only its label matters.
-4. **Who does it**: the generic "session + children" logic belongs in
-   `planner`'s opener (`scripts/widgets-open.sh` and `widgets-plan.lua`). This
-   widget supplies the child list. I proposed this shape to planner:
-   `{"session": …, "children": [{flavor, label, split, ratio, anchor}]}`. The
-   fallback, if planner prefers it, is a `layout` method on the workspace
-   block type that returns that list, and the opener runs it.
+4. **Who does it (decided)**: planner's opener (`scripts/widgets-open.sh` and
+   `widgets-plan.lua`) implements the declarative `session` plus `children`
+   entry generically, on the follow-up branch `feat/widgets-layout`. This
+   widget only declares its children in `widgets.json`, and there is **no**
+   `layout`-method fallback. A missing required widget skips its pane with a
+   message and never fails the entry. The opener should reuse the default
+   shell pane that `rex session new` creates (§10).
 5. **The editor isn't running**: every pane checks `GET {editor}/api/health`.
    If it fails, the canvas shows one clear message:
    `blockwire editor not reachable at 127.0.0.1:7070 (connection refused)`
@@ -325,9 +333,9 @@ methods and events as the WebSocket.
   - `url` → `xdg-open`.
   Opened panes are remembered in `self.state` and focused, not duplicated.
   Panes are created natively with `rex.session.new_window` / `new_split` /
-  `set_block_label`. M1 verifies that from a plugin, so the canvas block can
-  also **repair its own layout** (re-create missing `bw:*` panes) through an
-  `ensure_layout` method, without the opener.
+  `set_block_label`. M1 verifies that from a plugin, for the
+  panes the widget opens on demand (`workspace.open`). The session layout itself
+  belongs to the opener (§2.4).
 - **Standing agents**: the Rex orchestrator owns their lifecycle (their
   decision 2). The workspace reads `agents.roster` (today the `widgets.json`
   `agents` section plus `.agents/sessions.json`, read directly). It
@@ -347,7 +355,7 @@ methods and events as the WebSocket.
   names it was created with:
   - `get`, `select {block}`, `place {route?, block?}`, `open {target, what}`;
   - `start_agent {role}`, `stop_agent {role}`;
-  - `refresh`, `ensure_layout`;
+  - `refresh`;
   - `mark_reviewed {block}`, `set_review_status {block, status, comment?}`.
   **Events**: `changed {rev}`, `selected {route, block}`, `diagnostics
   {count}`, `opened {intent, block_id}`, and `review_changed {pending}`.
