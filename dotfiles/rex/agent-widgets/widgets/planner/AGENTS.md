@@ -22,11 +22,20 @@ When the session brief says the repo has plan files (from `widgets.json`):
    you discover as `[ ]` under the right heading.
 3. **Edit only the markers and task lines.** Leave prose, ordering and
    formatting alone: people read and edit this file too.
-4. **Either edit the file or call the methods.** Both write the same file. The
+4. **Done tasks stay visible.** Never delete or clear `[x]` lines. They are
+   the record of what was done.
+5. **Hand routine upkeep to a plan-keeper if you like.** Marking tasks doing
+   or done and adding tasks you found can go to a Haiku subagent: spawn it
+   with the Agent tool and model `haiku`, and tell it the plan file and
+   exactly what to change. Keep judgment calls (re-planning, splitting tasks)
+   yourself.
+6. **Either edit the file or call the methods.** Both write the same file. The
    methods are handy for exact edits ("check the task that starts with X")
    without re-reading the file.
-5. **Don't open a second pane for a plan.** `scripts/widgets-open.sh` skips
-   plans that are already open, and the session hook already ran it.
+7. **Don't open a second pane for a plan.** `scripts/widgets-open.sh` skips
+   plans that are already open, and the session hook already ran it. The
+   brief gives the pane's block ID; `scripts/widgets-open.sh --which PLAN.md`
+   prints it too.
 
 ## The format
 
@@ -48,6 +57,7 @@ fences are never tasks. Full details are in [README.md](README.md).
 scripts/widgets-open.sh                  # every widget the repo's widgets.json files declare
 scripts/widgets-open.sh --file PROJECT.md   # a plan with no widgets.json
 scripts/widgets-open.sh --dry-run        # print what it would open, as JSON
+scripts/widgets-open.sh --which PROJECT.md  # the block ID of the planner showing it
 ```
 
 or by hand, beside your pane:
@@ -74,7 +84,7 @@ the file first, so it never overwrites edits made on disk.
 | Method | Args | Does | Returns |
 | --- | --- | --- | --- |
 | `get` | | The whole plan | `{path, title, done, total, sections, statuses, counts, filter, error, items:[{id, index, text, status, done, section, line, depth}]}` |
-| `add` | `text` + optional `status`, `section`; or `items` (strings or `{text, status, section}`) | Adds tasks. With no section, after the last task. A missing section is created at the end. | The new items |
+| `add` | `text` + optional `status`, `section`; or `items` (strings or `{text, status, section}`) | Adds tasks. `section` is matched by its exact name; any other name creates that section at the end. With no section, after the last task. In a numbered list the task gets the next number. | The new items |
 | `check` / `uncheck` / `toggle` | task ref | Marks `[x]` / `[ ]` / flips | `{id, line, status}` |
 | `set_status` | task ref + `status` | `todo`, `doing`, `blocked` or `done` | `{id, line, status}` |
 | `edit` | task ref + `new_text` | Replaces the task's text | `{id, line, text}` |

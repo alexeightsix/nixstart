@@ -13,5 +13,5 @@
 package.path = rex.args.root .. "/?.lua;" .. package.path
 local P = require("scripts.lib.widgets_plan")
 
-print(rex.json.encode(P.plan{ dir = rex.args.dir, file = rex.args.file }))
+print(rex.json.encode(P.plan{ dir = rex.args.dir, file = rex.args.file, root = rex.args.root, rex = rex.args.rex }))
 return nil

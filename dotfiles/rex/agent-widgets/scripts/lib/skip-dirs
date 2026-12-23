@@ -1,0 +1,14 @@
+# Directories never searched for widgets.json. One name per line; read by
+# scripts/lib/widgets_json.lua and scripts/project-hook.sh.
+.git
+node_modules
+.direnv
+.venv
+venv
+target
+dist
+build
+result
+.cache
+vendor
+__pycache__

@@ -47,20 +47,90 @@ cwd=$(field .cwd)
 transcript=$(field .transcript_path)
 [ -n "$session_id" ] || exit 0
 
-# Plan files declared by widgets.json under DIR, one absolute path per line.
-# An optional second argument limits the search depth (find -maxdepth).
+# Quote a string for a POSIX shell: 'it'\''s'.
+shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+# find's arguments to skip the folders in scripts/lib/skip-dirs (the same
+# list the opener uses): \( -name A -o -name B ... \) -prune -o
+skip_args() {
+  first=1
+  printf '%s\n' '('
+  grep -v '^#' "$(dirname "$0")/lib/skip-dirs" | grep . | while IFS= read -r d; do
+    [ $first -eq 1 ] || printf '%s\n' -o
+    first=0
+    printf '%s\n%s\n' -name "$d"
+  done
+  printf '%s\n' ')' -prune -o
+}
+
+# The planner files a widgets.json declares, by the same rules the opener
+# applies (scripts/lib/widgets_json.lua resolve), so the brief never names a
+# plan that won't open: version 1 or none; a widgets list; a widget entry, or
+# a layout entry (children and no flavor, a plain session name, children
+# with unique labels, the first valid one winning); a planner with a
+# non-empty file, a known split and object options. What depends on the
+# server (offered flavors, open panes) can't be checked here.
+PLAN_FILTER='
+  def split_ok: .split == null or ([.split] | inside(["right", "left", "above", "below"]));
+  def opts_ok: .options == null or (.options | type) == "object";
+  def file_ok: (.file | type) == "string" and .file != "";
+  def pane_ok: (.flavor | type) == "string" and .flavor != "" and split_ok and opts_ok
+    and (.flavor != $p or file_ok);
+  if type == "object" and (.version == null or .version == 1) and (.widgets | type) == "array" then
+    .widgets[] | select(type == "object")
+    | if has("children") then
+        select((has("flavor") | not) and (.children | type) == "array" and (.children | length) > 0
+          and (.session == null or ((.session | type) == "string"
+            and (.session | test("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")))))
+        | reduce (.children[] | select(type == "object" and (.label | type) == "string" and .label != ""
+                                     and (has("children") | not) and pane_ok)) as $c
+            ({seen: {}, out: []}; if .seen[$c.label] then . else .seen[$c.label] = true | .out += [$c] end)
+        | .out[]
+      else select(pane_ok) end
+    | select(.flavor == $p) | .file
+  else empty end'
+
+# Plan files declared by widgets.json under ROOT, one absolute path per line:
+# planner entries and planner children of layout entries. A file that
+# resolves outside ROOT (../, an absolute path, a symlink out) is ignored, so
+# an untrusted repo can't make this hook write .project-log.jsonl or
+# .git/info/exclude next to any other file. An optional second argument
+# limits the search depth (find -maxdepth).
 find_plans() {
-  find "$1" ${2:+-maxdepth "$2"} \( -name .git -o -name node_modules -o -name .direnv -o -name .venv -o -name venv \
-    -o -name target -o -name dist -o -name build -o -name result -o -name .cache -o -name vendor \
-    -o -name __pycache__ \) -prune -o -type f -name widgets.json -print 2>/dev/null | awk -F/ '{ print NF "\t" $0 }' | sort -n -k1,1 -k2 | cut -f2- |
+  proot=$(cd "$1" && pwd -P) || return 0
+  # shellcheck disable=SC2046 # one find argument per line, none with spaces
+  set -f
+  IFS='
+'
+  find "$1" ${2:+-maxdepth "$2"} $(skip_args) -type f -name widgets.json -print 2>/dev/null |
+    awk -F/ '{ print NF "\t" $0 }' | sort -n -k1,1 -k2 | cut -f2- |
   while IFS= read -r wj; do
     d=$(dirname "$wj")
-    jq -r --arg p "$PLANNER" '.widgets[]? | select(type == "object" and .flavor == $p and (.file | type) == "string") | .file' "$wj" 2>/dev/null |
+    jq -r --arg p "$PLANNER" "$PLAN_FILTER" "$wj" 2>/dev/null |
     while IFS= read -r f; do
       case "$f" in /*) p=$f ;; *) p="$d/$f" ;; esac
-      [ -f "$p" ] && printf '%s/%s\n' "$(cd "$(dirname "$p")" && pwd -P)" "$(basename "$p")"
+      [ -f "$p" ] || continue
+      real="$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")"
+      # Through a symlinked file too: where it really points must be inside.
+      target=$(realpath -- "$p" 2>/dev/null || printf '%s' "$real")
+      case "$real" in "$proot"/*) ;; *) continue ;; esac
+      case "$target" in "$proot"/*) ;; *) continue ;; esac
+      printf '%s\n' "$real"
     done
   done | awk '!seen[$0]++'
+  unset IFS
+  set +f
+}
+
+# Planner panes already open in this session, as "PATH<TAB>BLOCK" lines.
+# A few quick calls (block ls, then get on each planner); no find, no rex do.
+open_planners() {
+  "$REX" --timeout 2s block ls -s "$REX_BLOCK" --json 2>/dev/null |
+    jq -r --arg p "$PLANNER" '.blocks[]? | select(.flavor == $p) | .block_id' 2>/dev/null |
+  while IFS= read -r b; do
+    path=$("$REX" --timeout 2s block call -s "$REX_BLOCK" -b "$b" get 2>/dev/null | jq -r '.path // empty' 2>/dev/null)
+    [ -n "$path" ] && printf '%s\t%s\n' "$path" "$b"
+  done
 }
 
 # Who started this session: the nearest ancestor process that is a Claude Code
@@ -99,6 +169,9 @@ exclude_log() {
 
 append() { # PLAN EVENT
   log="$(dirname "$1")/$LOG_NAME"
+  # A repo can commit the log as a symlink (to ~/.bashrc, say); never write
+  # through one, and only to a plain file or a new one.
+  if [ -L "$log" ] || { [ -e "$log" ] && [ ! -f "$log" ]; }; then return 0; fi
   exclude_log "$(dirname "$1")"
   jq -nc --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson ts "$(date +%s)" \
     --arg agent "$agent" --arg sid "$session_id" --arg name "${NAME_FROM_LOG-$(session_name)}" \
@@ -137,10 +210,11 @@ session-start)
   fi
   printf '%s\n' "$plans" | while IFS= read -r p; do append "$p" "$event"; done
 
-  live=""
+  live="" panes=""
   if [ -n "${REX_BLOCK:-}" ] && command -v "$REX" >/dev/null 2>&1 &&
      "$REX" --timeout 3s block types 2>/dev/null | grep -q "$PLANNER"; then
     live=1
+    panes=$(open_planners)
     # In an agent's own tab ($AGENTWIDGETS_AGENT) this still opens the plan
     # panes; agents-open.sh, which widgets-open.sh runs last, checks the same
     # variable in shell and starts no agents.
@@ -162,7 +236,17 @@ session-start)
   # full spec is the TODO(v2) block at the top of widgets/planner/planner.lua.
 
   echo "This repo has plan files, declared in widgets.json:"
-  printf '%s\n' "$plans" | sed 's/^/- /'
+  TAB=$(printf '\t')
+  printf '%s\n' "$plans" | while IFS= read -r p; do
+    b=$(printf '%s\n' "$panes" | awk -F "$TAB" -v p="$p" '$1 == p { print $2; exit }')
+    if [ -n "$b" ]; then
+      echo "- $p (planner pane: $b)"
+    elif [ -n "$live" ]; then
+      echo "- $p (planner pane opening now; its ID: $(shq "$(dirname "$0")/widgets-open.sh") --which $(shq "$p"))"
+    else
+      echo "- $p"
+    fi
+  done
   cat <<EOF
 
 Always work from them:
@@ -172,15 +256,21 @@ Always work from them:
    \`- [x]\` when done, \`- [!]\` when blocked, and add new tasks as \`- [ ]\`
    lines under the right heading. Edit only those markers and lines; leave the
    rest of the file as it is.
-3. Who worked on a plan before you is in .project-log.jsonl beside it (one
+3. Done tasks stay visible: never delete or clear \`- [x]\` lines. They are the
+   record of what was done.
+4. For routine upkeep (marking tasks doing or done, adding tasks you found),
+   you can hand the edit to a Haiku subagent as plan-keeper: spawn it with the
+   Agent tool and model haiku, and tell it the plan file and exactly what to
+   change. Keep judgment calls (re-planning, splitting tasks) yourself.
+5. Who worked on a plan before you is in .project-log.jsonl beside it (one
    JSON object per line, newest last).
 EOF
   if [ -n "$live" ]; then
     cat <<EOF
-4. The Project planner pane beside you shows each plan live: your edits to the
+6. The Project planner pane beside you shows each plan live: your edits to the
    file appear in it at once, and the user's clicks in it write the file. You
    can also use its methods (rex block call -b BLOCK get / set_status / check /
-   add / get_log); see the rex-widgets skill.
+   add / get_log), with the block ID above; see the rex-widgets skill.
 EOF
   fi
   ;;

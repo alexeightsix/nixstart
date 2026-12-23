@@ -98,15 +98,19 @@ the plan files that the repo's `widgets.json` files declare. Read each one
 before you start, and keep it updated as you work: mark the task you start
 `- [~]`, mark it `- [x]` when done and `- [!]` when blocked, and add new tasks
 as `- [ ]` lines under the right heading. Edit only those markers and lines.
-The planner pane beside you shows the file live. The hook has already opened
-it, so don't open another.
+Done tasks stay visible: never delete or clear `- [x]` lines. Routine upkeep
+(marking tasks, adding ones you found) can go to a Haiku subagent as
+plan-keeper: spawn it with the Agent tool and model `haiku`, with the plan file
+and exactly what to change. The planner pane beside you shows the file live.
+The hook has already opened it and the brief gives its block ID (or run
+`scripts/widgets-open.sh --which PLAN.md`), so don't open another.
 
 ```sh
 scripts/widgets-open.sh              # open the panes widgets.json declares (skips open ones)
 rex block call -b "$plan" get        # {path, title, sections, counts, items:[{id,index,text,status,section,line}]}
 rex block call -b "$plan" set_status '{"text":"Write the parser","status":"doing"}'
 rex block call -b "$plan" check '{"text":"write the parser"}'
-rex block call -b "$plan" add '{"text":"Handle CRLF","section":"Build"}'
+rex block call -b "$plan" add '{"text":"Handle CRLF","section":"Build"}'   # exact section name; others are created
 rex block call -b "$plan" get_log    # who worked on the plan before you, newest first
 ```
 
@@ -117,7 +121,8 @@ are `changed {done,total,source}`, `completed {total}` and
 `resumed {session_id,agent}`. A bare `PROJECT.md` with no `widgets.json` isn't
 opened automatically; `scripts/widgets-open.sh --file PROJECT.md` opens it. The
 full guide is `widgets/planner/AGENTS.md`, and `widgets/planner/README.md`
-documents `widgets.json` and the session log.
+documents `widgets.json` (widget entries, layout entries with `session` and
+`children`, and `requires`) and the session log.
 
 ### Project orchestrator
 
