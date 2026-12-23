@@ -83,17 +83,38 @@ end
 -- first block with each label. A `rex do` script can't list another
 -- session's blocks (session.list_blocks returns nothing; Rex 1.1.0-preview.2),
 -- so with rex_bin (the rex CLI, as widgets-open.sh runs it) it asks the CLI.
+--
+-- Returns { [label] = { block_id, flavor, count } } (count: how many blocks
+-- share the label), or nil and an error when the panes can't be listed. A
+-- failed listing must never look like "no panes", or every child would be
+-- created again.
 function P.labels(session_id, rex_bin)
   local out = {}
   local listed
   if rex_bin and rex_bin ~= "" then
     local r = rex.exec{ rex_bin, "block", "ls", "-s", session_id, "--json" }
-    listed = r and r.code == 0 and rex.json.decode(r.stdout) or {}
+    if not r or r.code ~= 0 then
+      return nil, "couldn't list the panes of session " .. session_id .. ": "
+        .. ((r and (r.stderr ~= "" and r.stderr or r.stdout)) or "rex failed"):gsub("%s+$", "")
+    end
+    local ok, decoded = pcall(rex.json.decode, r.stdout)
+    if not ok or type(decoded) ~= "table" then
+      return nil, "couldn't read the panes of session " .. session_id .. " (rex block ls printed no JSON)"
+    end
+    listed = decoded
   else
-    listed = rex.call("session.list_blocks", { session_id = session_id }) or {}
+    listed = rex.call("session.list_blocks", { session_id = session_id })
+    if type(listed) ~= "table" then return nil, "couldn't list the panes of session " .. session_id end
+  end
+  if listed.blocks ~= nil and type(listed.blocks) ~= "table" then
+    return nil, "couldn't read the panes of session " .. session_id
   end
   for _, b in ipairs(listed.blocks or {}) do
-    if b.label and b.label ~= "" and not out[b.label] then out[b.label] = b.block_id end
+    if type(b) == "table" and b.label and b.label ~= "" then
+      local e = out[b.label]
+      if e then e.count = e.count + 1
+      else out[b.label] = { block_id = b.block_id, flavor = b.flavor, count = 1 } end
+    end
   end
   return out
 end
@@ -155,9 +176,15 @@ function P.plan(args)
   local layouts_out = {}
   for _, l in ipairs(layouts) do
     local lsid = P.find_session(l.session)
-    local create, existing, lprob = W.layout_steps(l, lsid and P.labels(lsid, args.rex) or {})
-    for _, p in ipairs(lprob) do problems[#problems + 1] = p end
-    layouts_out[#layouts_out + 1] = { session = l.session, session_id = lsid, create = create, existing = existing, source = l.source }
+    local labels, lerr = {}, nil
+    if lsid then labels, lerr = P.labels(lsid, args.rex) end
+    if not labels then
+      problems[#problems + 1] = l.source .. ": layout " .. l.session .. " skipped: " .. tostring(lerr)
+    else
+      local create, existing, lprob = W.layout_steps(l, labels)
+      for _, p in ipairs(lprob) do problems[#problems + 1] = p end
+      layouts_out[#layouts_out + 1] = { session = l.session, session_id = lsid, create = create, existing = existing, source = l.source }
+    end
   end
 
   return {

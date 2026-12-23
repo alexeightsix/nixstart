@@ -509,7 +509,10 @@ function M.dedupe(widgets, open)
 end
 
 -- Which children of a layout to create, given the labels already in its
--- session ({ [label] = block_id }). Each child to create gets `anchor_id`
+-- session ({ [label] = { block_id, flavor, count } }, or { [label] = block_id }).
+-- A pane is the child only if it has the child's flavor too: a label held by
+-- another flavor, or by several panes, is reported and that child skipped
+-- (never created twice, never matched to the wrong pane). Each child to create gets `anchor_id`
 -- (an open block), or `anchor` (a label created earlier in the list), or
 -- `first = true` (no anchor: it opens as the session's first window, or a new
 -- tab). A child anchored on a label that is neither open nor created earlier
@@ -517,16 +520,29 @@ end
 function M.layout_steps(layout, labels)
   local create, existing, problems = {}, {}, {}
   local will = {}
+  local function open_pane(label)
+    local e = labels[label]
+    if e == nil then return nil end
+    if type(e) == "string" then return { block_id = e, count = 1 } end
+    return e
+  end
   for _, c in ipairs(layout.children) do
-    if labels[c.label] then
-      existing[#existing + 1] = { label = c.label, block_id = labels[c.label] }
+    local e = open_pane(c.label)
+    if e and (e.count or 1) > 1 then
+      problems[#problems + 1] = layout.source .. ": child " .. c.label .. ": " .. e.count
+        .. " panes in session " .. tostring(layout.session) .. " have that label; skipped (give them different labels)"
+    elseif e and e.flavor and e.flavor ~= c.flavor then
+      problems[#problems + 1] = layout.source .. ": child " .. c.label .. ": the pane with that label is a "
+        .. e.flavor .. ", not a " .. c.flavor .. "; skipped (rename one of them)"
+    elseif e then
+      existing[#existing + 1] = { label = c.label, block_id = e.block_id }
     else
       local step = {}
       for k, v in pairs(c) do step[k] = v end
       if c.anchor == nil then
         step.first = true
-      elseif labels[c.anchor] then
-        step.anchor_id = labels[c.anchor]
+      elseif open_pane(c.anchor) and (open_pane(c.anchor).count or 1) == 1 then
+        step.anchor_id = open_pane(c.anchor).block_id
       elseif will[c.anchor] then
         step.anchor = c.anchor
       else

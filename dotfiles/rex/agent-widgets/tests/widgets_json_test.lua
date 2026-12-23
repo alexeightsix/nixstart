@@ -333,6 +333,42 @@ t.test("layout_steps creates only missing labels, anchored on open or earlier pa
   t.eq({ #create, create[1].label, create[1].anchor_id }, { 1, "t", "block:1" }, "a closed pane comes back")
 end)
 
+t.test("layout_steps matches flavor and label, and reports label collisions", function()
+  local l = { source = "w.json", session = "s", children = {
+    { flavor = "a.a.a", label = "c" }, { flavor = "b.b.b", label = "t", anchor = "c" }, { flavor = "b.b.b", label = "dup", anchor = "c" } } }
+  local create, existing, problems = W.layout_steps(l, {
+    c = { block_id = "block:1", flavor = "a.a.a", count = 1 },
+    t = { block_id = "block:2", flavor = "x.x.x", count = 1 },
+    dup = { block_id = "block:3", flavor = "b.b.b", count = 2 },
+  })
+  t.eq(#create, 0, "a taken or ambiguous label is never created again")
+  t.eq(existing, { { label = "c", block_id = "block:1" } })
+  t.eq(#problems, 2)
+  t.contains(problems[1], "child t: the pane with that label is a x.x.x, not a b.b.b; skipped")
+  t.contains(problems[2], "child dup: 2 panes in session s have that label; skipped")
+end)
+
+t.test("P.labels fails closed: a failed or unreadable listing is an error, not \"no panes\"", function()
+  local tmp = rex.exec{ "mktemp", "-d" }.stdout:gsub("%s+$", "")
+  local function script(name, body)
+    local p = tmp .. "/" .. name
+    local f = assert(io.open(p, "w")); f:write("#!/bin/sh\n" .. body .. "\n"); f:close()
+    rex.exec{ "chmod", "755", p }
+    return p
+  end
+  local labels, err = P.labels("session:x", script("fail", "echo boom >&2; exit 3"))
+  t.eq(labels, nil)
+  t.contains(err, "couldn't list the panes of session session:x: boom")
+  labels, err = P.labels("session:x", script("garbage", "echo 'not json'"))
+  t.eq(labels, nil)
+  t.contains(err, "printed no JSON")
+  labels, err = P.labels("session:x", script("badshape", "echo '{\"blocks\":7}'"))
+  t.eq(labels, nil)
+  labels = P.labels("session:x", script("ok", [[echo '{"blocks":[{"block_id":"block:1","label":"a","flavor":"f.f.f"},{"block_id":"block:2","label":"a","flavor":"f.f.f"}]}']]))
+  t.eq(labels, { a = { block_id = "block:1", flavor = "f.f.f", count = 2 } })
+  rex.exec{ "rm", "-rf", tmp }
+end)
+
 t.test("plan_files covers planners in layouts too", function()
   local r = W.resolve("/r/widgets.json", LAYOUT, vctx)
   t.eq(W.plan_files(r.widgets, r.layouts), { "/r/PROJECT.md" })

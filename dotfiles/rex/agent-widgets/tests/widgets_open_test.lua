@@ -218,6 +218,18 @@ t.test("a pane the user closed comes back, anchored on the open ones", function(
   t.eq(select(2, layout_blocks()), { "lt:plan", "lt:todo" })
 end)
 
+t.test("when the layout session's panes can't be listed, the layout is skipped, not rebuilt", function()
+  -- A rex that fails only `block ls`: everything else goes to the test server.
+  local flaky = dir .. "/flaky-rex"
+  write(flaky, "#!/bin/sh\n[ \"$1 $2\" = 'block ls' ] && { echo 'listing failed' >&2; exit 1; }\nexec '" .. wrapper .. "' \"$@\"\n", "755")
+  local before = select(2, layout_blocks())
+  local r = rex.exec{ "env", "-u", "REX_BLOCK", "-u", "REX_SESSION", "REX=" .. flaky,
+    "sh", rex.args.root .. "/scripts/widgets-open.sh", dir .. "/layout" }
+  t.contains(r.stderr, "layout wl-layout skipped: couldn't list the panes of session")
+  t.not_contains(r.stdout, "opened")
+  t.eq(select(2, layout_blocks()), before, "no pane was created again")
+end)
+
 t.test("--dry-run lists the layout's steps and opens nothing", function()
   local argv = { "env", "-u", "REX_BLOCK", "-u", "REX_SESSION", "REX=" .. wrapper, "sh", rex.args.root .. "/scripts/widgets-open.sh", "--dry-run", dir .. "/layout" }
   local r = rex.exec(argv)
