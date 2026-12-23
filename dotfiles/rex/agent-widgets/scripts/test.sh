@@ -11,8 +11,8 @@ need_rex
 start_server
 
 failed=0
-for dir in "$ROOT"/widgets/*/; do
-  name=$(basename "$dir")
+for dir in "$ROOT"/widgets/*/ "$ROOT"/; do
+  name=$(basename "$dir"); [ "$dir" = "$ROOT/" ] && name=common
   [ $# -gt 0 ] && [ "$name" != "$1" ] && continue
   for test in "$dir"tests/*_test.lua; do
     [ -e "$test" ] || continue
