@@ -77,6 +77,8 @@ if [ -z "$session" ]; then
     if [ -n "$file" ]; then base=$(dirname "$file"); else base=$dir; fi
     base=$(git -C "$base" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$base")
     name=$(basename "$base")
+    # `rex new NAME` would read a name starting with "-" as a flag.
+    case $name in [A-Za-z0-9]*) ;; *) name=widgets ;; esac
     session=$("$REX" ls --json 2>/dev/null | jq -r --arg n "$name" \
       '[.sessions[] | select(.label == $n)][0].session_id // empty' 2>/dev/null) || session=""
     if [ -z "$session" ]; then

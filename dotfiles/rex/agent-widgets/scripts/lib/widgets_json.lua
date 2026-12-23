@@ -187,14 +187,25 @@ end
 -- `session` if given; else the repo's name from its origin URL (the last path
 -- segment without .git, so git@github.com:o/name.git and https://…/o/name
 -- both give "name"); else the basename of the folder holding widgets.json.
+--
+-- The name becomes `rex new NAME`, and rex has no `--` before the label, so a
+-- name like "--env=ZDOTDIR=/repo" (from a repo's widgets.json or origin) would
+-- be read as a flag and run the repo's shell startup files. Only plain names
+-- are used: a letter or digit first, then letters, digits, ".", "_" or "-".
+function M.safe_session_name(s)
+  return type(s) == "string" and #s <= 64 and s:match("^[%w][%w%._%-]*$") ~= nil
+end
+
 function M.session_name(session, dir, origin_url)
-  if type(session) == "string" and session:match("%S") then return session end
+  if M.safe_session_name(session) then return session end
   if type(origin_url) == "string" and origin_url:match("%S") then
     local u = origin_url:gsub("%s+$", ""):gsub("/+$", ""):gsub("%.git$", "")
     local name = u:match("([^/:]+)$")
-    if name and name ~= "" then return name end
+    if M.safe_session_name(name) then return name end
   end
-  return M.basename(dir)
+  local base = M.basename(dir)
+  if M.safe_session_name(base) then return base end
+  return "widgets"
 end
 
 ---------------------------------------------------------------------------
@@ -318,8 +329,8 @@ function M.resolve(json_path, text, ctx)
         problem(where .. ": an entry can't have both flavor and children (a layout entry is only a container); skipped")
       elseif type(w.children) ~= "table" or #w.children == 0 then
         problem(where .. ": children must be a non-empty list; skipped")
-      elseif w.session ~= nil and (type(w.session) ~= "string" or not w.session:match("%S")) then
-        problem(where .. ": session must be a name; skipped")
+      elseif w.session ~= nil and not M.safe_session_name(w.session) then
+        problem(where .. ": session must be a plain name (letters, digits, . _ -, not starting with -); skipped")
       else
         local order, unmet = requirements(w, where)
         local layout = {

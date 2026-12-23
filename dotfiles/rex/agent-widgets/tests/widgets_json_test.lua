@@ -250,7 +250,7 @@ t.test("a layout entry is only a container: flavor plus children is refused, and
   t.eq({ #r.layouts, #r.widgets, #r.problems }, { 0, 0, 3 })
   t.contains(r.problems[1], "can't have both flavor and children")
   t.contains(r.problems[2], "children must be a non-empty list")
-  t.contains(r.problems[3], "session must be a name")
+  t.contains(r.problems[3], "session must be a plain name")
 end)
 
 t.test("session names: session, else the origin repo name, else the folder", function()
@@ -259,6 +259,14 @@ t.test("session names: session, else the origin repo name, else the folder", fun
   t.eq(W.session_name(nil, "/r/app", "https://github.com/o/name"), "name")
   t.eq(W.session_name(nil, "/r/app", "https://github.com/o/name.git/\n"), "name")
   t.eq(W.session_name(nil, "/r/my-app", nil), "my-app")
+  -- Names that rex new would read as a flag are never used.
+  t.eq(W.session_name("--env=ZDOTDIR=/r/app", "/r/app", nil), "app")
+  t.eq(W.session_name(nil, "/r/app", "git@host:o/--env=X.git"), "app")
+  t.eq(W.session_name(nil, "/r/-x", nil), "widgets")
+  t.eq(W.session_name("a\nb", "/r/app", nil), "app")
+  local bad = W.resolve("/r/app/widgets.json", '{"widgets":[{"session":"--env=ZDOTDIR=.","children":[{"flavor":"' .. CHECKLIST .. '","label":"a"}]}]}', { decode = rex.json.decode })
+  t.eq(#bad.layouts, 0)
+  t.contains(bad.problems[1], "plain name")
   local r = W.resolve("/r/my-app/widgets.json", '{"widgets":[{"children":[{"flavor":"' .. CHECKLIST .. '","label":"a"}]}]}',
     { decode = rex.json.decode, origin = function(d) return d == "/r/my-app" and "git@host:team/shop.git" or nil end })
   t.eq(r.layouts[1].session, "shop")

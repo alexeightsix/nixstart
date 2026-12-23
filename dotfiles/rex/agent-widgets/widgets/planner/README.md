@@ -117,7 +117,7 @@ refused with a message.
 
 | Field | Meaning |
 | --- | --- |
-| `session` | The Rex session to open the panes in. Default: the repo's name from `git remote get-url origin` (the last path segment without `.git`), else the name of the folder holding `widgets.json`. The opener reuses the session with that label, or creates it. |
+| `session` | The Rex session to open the panes in. Default: the repo's name from `git remote get-url origin` (the last path segment without `.git`), else the name of the folder holding `widgets.json`. The opener reuses the session with that label, or creates it. It must be a plain name (a letter or digit first, then letters, digits, `.`, `_` or `-`, at most 64): an entry with any other `session` is skipped, and a derived name that isn't plain falls back to the next one, then `widgets`. |
 | `children` | The panes: each is a widget entry (`flavor`, `label`, `file`, `options`, `split`, `ratio`) plus `anchor`, the label of the pane to split. Every child needs a unique `label`, because panes are found by label. The first child (no `anchor`) opens as the session's first window, in place of the shell pane a new session starts with. |
 | `requires` | As for widget entries. A child whose widget is missing is skipped; a required widget that no child shows gets its own pane, below the first child. |
 
