@@ -31,7 +31,7 @@ M.SPLITS = { right = true, left = true, above = true, below = true }
 -- FILE_REQUIRED  flavors that are skipped without a `file`.
 -- FILE_DEFAULT   a `file` (relative to widgets.json) used when the entry has none.
 -- DIR_OPTION     the block option that gets the widgets.json folder (absolute),
---                unless the entry's options already set it.
+--                unless the entry's options set it (then it must be inside the repo).
 M.FILE_OPTION = { [M.PLANNER] = "path" }
 M.FILE_REQUIRED = { [M.PLANNER] = true }
 M.FILE_DEFAULT = {}
@@ -233,20 +233,24 @@ local function make_pane(w, dir, ctx, where)
     split = w.split, ratio = tonumber(w.ratio), options = options,
     anchor = type(w.anchor) == "string" and w.anchor or nil,
   }
+  local root = ctx.root or dir
+  -- Never point a widget (or the session log the hook writes beside a plan)
+  -- outside the repo: an untrusted repo could name any writable file. With a
+  -- realpath, a path that can't be resolved counts as outside (fail closed).
+  local function outside(path)
+    if not M.inside(path, root) then return true end
+    if ctx.realpath then
+      local rp, rr = ctx.realpath(path), ctx.realpath(root)
+      if not (rp and rr) or not M.inside(rp, rr) then return true end
+    end
+    return false
+  end
   local file = w.file
   if file == nil then file = M.FILE_DEFAULT[w.flavor] end
   if file ~= nil then
     if type(file) ~= "string" or file == "" then return nil, where .. ": file must be a path; skipped" end
     pane.path = M.join(dir, file)
-    -- Never point a widget (or the session log the hook writes beside a plan)
-    -- outside the repo: an untrusted repo could name any writable file.
-    local root = ctx.root or dir
-    local outside = not M.inside(pane.path, root)
-    if not outside and ctx.realpath then
-      local rp, rr = ctx.realpath(pane.path), ctx.realpath(root)
-      if rp and rr and not M.inside(rp, rr) then outside = true end
-    end
-    if outside then return nil, where .. ": " .. pane.path .. " is outside the repo (" .. root .. "); skipped" end
+    if outside(pane.path) then return nil, where .. ": " .. pane.path .. " is outside the repo (" .. root .. "); skipped" end
     if ctx.exists and not ctx.exists(pane.path) then return nil, where .. ": " .. pane.path .. " doesn't exist; skipped" end
   elseif M.FILE_REQUIRED[w.flavor] then
     return nil, where .. ": " .. w.flavor .. " needs a file; skipped"
@@ -254,7 +258,19 @@ local function make_pane(w, dir, ctx, where)
   local opt = M.FILE_OPTION[w.flavor]
   if opt and pane.path then options[opt] = pane.path end
   local dopt = M.DIR_OPTION[w.flavor]
-  if dopt and options[dopt] == nil then options[dopt] = dir end
+  if dopt then
+    if options[dopt] == nil then
+      options[dopt] = dir
+    else
+      -- A folder the entry sets itself is held to the same rule as `file`
+      -- (wtf keeps its cache under `root`, compose logs reads `dir`).
+      local v = options[dopt]
+      if type(v) ~= "string" or v == "" then return nil, where .. ": options." .. dopt .. " must be a folder; skipped" end
+      v = M.join(dir, v)
+      if outside(v) then return nil, where .. ": options." .. dopt .. " " .. v .. " is outside the repo (" .. root .. "); skipped" end
+      options[dopt] = v
+    end
+  end
   return pane
 end
 

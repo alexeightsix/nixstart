@@ -134,7 +134,9 @@ function P.plan(args)
       local root = run{ "git", "-C", jdir, "rev-parse", "--show-toplevel" } or dir
       local res = W.resolve(jf, read(jf) or "", {
         decode = rex.json.decode, flavors = flavors, versions = versions, exists = exists, root = root,
-        realpath = function(p) return run{ "realpath", "-m", "--", p } end,
+        -- GNU realpath -m resolves paths that don't exist yet; BSD realpath
+        -- (macOS) has no -m, so fall back to plain realpath. Nil = outside.
+        realpath = function(p) return run{ "realpath", "-m", "--", p } or run{ "realpath", "--", p } end,
         origin = function(d) return run{ "git", "-C", d, "remote", "get-url", "origin" } end,
       })
       for _, w in ipairs(res.widgets) do widgets[#widgets + 1] = w end

@@ -141,6 +141,9 @@ exclude_log() {
 
 append() { # PLAN EVENT
   log="$(dirname "$1")/$LOG_NAME"
+  # A repo can commit the log as a symlink (to ~/.bashrc, say); never write
+  # through one, and only to a plain file or a new one.
+  if [ -L "$log" ] || { [ -e "$log" ] && [ ! -f "$log" ]; }; then return 0; fi
   exclude_log "$(dirname "$1")"
   jq -nc --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson ts "$(date +%s)" \
     --arg agent "$agent" --arg sid "$session_id" --arg name "${NAME_FROM_LOG-$(session_name)}" \

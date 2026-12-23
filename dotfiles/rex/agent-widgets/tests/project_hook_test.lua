@@ -66,6 +66,21 @@ t.test("plans outside the repo, through ../, an absolute path or a symlink, are 
   t.not_contains(r.stdout, "linked.md")
 end)
 
+t.test("a log the repo ships as a symlink is never written through", function()
+  local victim = outside .. "/victim"
+  write(victim, "keep\n")
+  local app_log, root_log = read(repo .. "/app/.project-log.jsonl"), read(repo .. "/.project-log.jsonl")
+  sh("rm -f '" .. repo .. "/app/.project-log.jsonl'")
+  sh("ln -s '" .. victim .. "' '" .. repo .. "/app/.project-log.jsonl'")
+  local r2 = hook("session-start", { session_id = "22222222-test", cwd = repo, source = "startup" })
+  t.eq(r2.code, 0, r2.stderr)
+  t.eq(read(victim), "keep\n", "the symlink's target is untouched")
+  -- Put both logs back as they were, for the tests below.
+  sh("rm -f '" .. repo .. "/app/.project-log.jsonl'")
+  if app_log then write(repo .. "/app/.project-log.jsonl", app_log) end
+  if root_log then write(repo .. "/.project-log.jsonl", root_log) end
+end)
+
 t.test("skip-dirs folders are never searched", function()
   t.ok(not exists(repo .. "/node_modules/pkg/.project-log.jsonl"))
   t.not_contains(r.stdout, "node_modules")

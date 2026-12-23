@@ -80,14 +80,14 @@ t.test("FILE_DEFAULT, DIR_OPTION and an optional FILE_OPTION let other widgets p
   files["/r/widgets.json"], files["/r/compose.yml"] = true, true
   local r = W.resolve("/r/widgets.json", [[{ "widgets": [
     { "flavor": "com.example.logs.logs", "label": "logs" },
-    { "flavor": "com.example.logs.logs", "file": "compose.yml", "options": { "dir": "/elsewhere" } },
+    { "flavor": "com.example.logs.logs", "file": "compose.yml", "options": { "dir": "sub" } },
     { "flavor": "com.example.self.self" } ] }]], { decode = rex.json.decode, exists = ctx.exists })
   W.FILE_OPTION[F], W.DIR_OPTION[F], W.FILE_OPTION[G], W.FILE_DEFAULT[G], W.FILE_REQUIRED[G] = nil, nil, nil, nil, nil
   files["/r/widgets.json"], files["/r/compose.yml"] = nil, nil
   t.eq(r.problems, {})
   t.eq(r.widgets[1].options, { dir = "/r" }, "no file is fine; dir is the widgets.json folder")
   t.eq(r.widgets[1].path, nil)
-  t.eq(r.widgets[2].options, { dir = "/elsewhere", compose = "/r/compose.yml" }, "an explicit dir wins")
+  t.eq(r.widgets[2].options, { dir = "/r/sub", compose = "/r/compose.yml" }, "an explicit dir inside the repo wins")
   t.eq(r.widgets[3].options, { path = "/r/widgets.json" }, "file defaults to widgets.json")
 end)
 
@@ -158,6 +158,22 @@ t.test("the wtf widget gets the widgets.json folder as root", function()
   local r = W.resolve("/r/widgets.json", '{"widgets":[{"flavor":"com.agentwidgets.wtf.wtf","label":"wtf","options":{"fathom":true}}]}',
     { decode = rex.json.decode })
   t.eq(r.widgets[1].options, { fathom = true, root = "/r" })
+  -- A root the entry sets itself must stay in the repo too.
+  local mk = function(root) return '{"widgets":[{"flavor":"com.agentwidgets.wtf.wtf","options":{"root":"' .. root .. '"}}]}' end
+  local ok = W.resolve("/r/widgets.json", mk("sub"), { decode = rex.json.decode, root = "/r" })
+  t.eq(ok.widgets[1].options.root, "/r/sub")
+  for _, bad in ipairs({ "/home/u", "../..", "" }) do
+    local b = W.resolve("/r/widgets.json", mk(bad), { decode = rex.json.decode, root = "/r" })
+    t.eq(#b.widgets, 0, bad)
+    t.contains(b.problems[1], "options.root", bad)
+  end
+end)
+
+t.test("a path realpath can't resolve counts as outside (fail closed)", function()
+  local r = W.resolve("/r/widgets.json", '{"widgets":[{"flavor":"com.agentwidgets.planner.planner","file":"PROJECT.md"}]}',
+    { decode = rex.json.decode, root = "/r", realpath = function() return nil end })
+  t.eq(#r.widgets, 0)
+  t.contains(r.problems[1], "is outside the repo")
 end)
 
 t.test("semver: ^, ~, exact, partial versions and *", function()
