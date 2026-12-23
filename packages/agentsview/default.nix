@@ -1,6 +1,6 @@
 # agentsview (kenn-io/agentsview): browses, searches and costs the sessions of
 # every coding agent on the machine, with a web UI. Upstream serves it on
-# 127.0.0.1:8080; here it is 8090 (home/dev/agents.nix, hosts/vm/tools.nix),
+# 127.0.0.1:8080; here it is 8090 (home/dev/agents.nix, hosts/vm/usage-tools.nix),
 # because the VM already has something on 8080.
 #
 # Upstream's prebuilt Linux binary, not a buildGoModule source build, because

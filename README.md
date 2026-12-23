@@ -31,7 +31,7 @@ sudo nixos-rebuild switch --flake .#laptop
 that runs Windows. The Rust apps are built on it, and the laptop's hourly backup
 of `~/dev` (`packages/backup-dev`) lands there in `/mnt/backup/hosts/laptop/dev/`.
 It has SSH, Tailscale, Docker, a Rex server (as `vm`), Rust,
-make, Bun, Node, rsync, a plain Neovim, and agentsview (served on 127.0.0.1:8090) and claude-monitor for agent spend (`hosts/vm/tools.nix`), the laptop's zsh setup
+make, Bun, Node, rsync, a plain Neovim, and agentsview (served on 127.0.0.1:8090) and claude-monitor for agent spend (`hosts/vm/tools.nix`, `hosts/vm/usage-tools.nix`), the laptop's zsh setup
 (`hosts/vm/zsh.nix`), and it runs the
 `brief` bot (`hosts/vm/brief.nix`) with the Claude Code, git and uv that needs.
 
@@ -172,7 +172,7 @@ these, for keeping track of what agents spend:
   and weekly limits, with a forecast. Run `claude-monitor`, or open it from
   the launcher.
 
-The VM has both too, and the same service (`hosts/vm/tools.nix`).
+The VM has both too, and the same service (`hosts/vm/usage-tools.nix`).
 
 ## Skills
 
