@@ -18,10 +18,16 @@
 
 -- The checklist model sits in ../checklist, whatever prefix this repo is
 -- loaded under (widgets.* here, agentwidgets.widgets.* when installed).
--- An absolute path means a test loaded us through package.path (root/?.lua).
-local dir = debug.getinfo(1, "S").source:match("^@?(.-)/[^/]+%.lua$") or "widgets/planner"
-if dir:sub(1, 1) == "/" then dir = dir:match("([^/]+/[^/]+)$") end
-local CL = require((dir:gsub("planner$", "checklist"):gsub("/", ".")) .. ".model")
+-- require passes our module name as `...`, so use it. Our source path is
+-- absolute when installed, which loses the prefix.
+local name = select(1, ...)
+local cl_name
+if type(name) == "string" and name:match("planner%.model$") then
+  cl_name = name:gsub("planner%.model$", "checklist.model")
+else
+  cl_name = "widgets.checklist.model"
+end
+local CL = require(cl_name)
 
 local M = {}
 
