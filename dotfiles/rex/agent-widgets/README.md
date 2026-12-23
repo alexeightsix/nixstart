@@ -13,6 +13,15 @@ with `rex block call`.
 | --- | --- | --- |
 | [Checklist](widgets/checklist/) | A list with checkboxes and a progress bar. Agents post their plan and check off steps as they go. | [People](widgets/checklist/README.md) · [Agents](widgets/checklist/AGENTS.md) |
 | [WTF](widgets/wtf/) | Context on any Linear ticket: comments and history, linked PRs with reviews and checks, matching Fathom meeting excerpts, and a cited brief. Read-only. | [People](widgets/wtf/README.md) · [Agents](widgets/wtf/AGENTS.md) |
+| [Bookmarks](widgets/bookmarks/) | Global bookmarks of places in terminals, such as something an agent said. Jumps back to the pane, or resumes the closed Claude Code, Codex or Gemini session beside the bookmarked message. | [People](widgets/bookmarks/README.md) · [Agents](widgets/bookmarks/AGENTS.md) |
+| [Project planner](widgets/planner/) | A live view of a `PROJECT.md` plan file, which stays the source of truth, plus the agent sessions that worked on it. Resume any of them in a new tab. | [People](widgets/planner/README.md) · [Agents](widgets/planner/AGENTS.md) |
+| [Project orchestrator](widgets/orchestrator/) | A repo's standing agents from `widgets.json` (orchestrator, reviewers, integrator...), each a Claude session in its own tab: running count against `max`, state and last report, with keys to start, focus, restart and stop them. Closed tabs resume with their context. | [People](widgets/orchestrator/README.md) · [Agents](widgets/orchestrator/AGENTS.md) |
+| [Compose logs](widgets/composelogs/) | The logs of a Docker Compose project, coloured per service, with levels highlighted, JSON on one line, filters and service status. Agents read them with `tail`. | [People](widgets/composelogs/README.md) · [Agents](widgets/composelogs/AGENTS.md) |
+
+A `widgets.json` in any folder declares the widgets that open for it:
+`scripts/widgets-open.sh` opens them beside your pane, and the Claude Code
+session hook opens them at session start and tells the agent to keep the
+declared plans updated. The format is in [the planner's README](widgets/planner/README.md#widgetsjson-which-widgets-open-for-a-folder).
 
 ## Requirements
 
@@ -39,6 +48,11 @@ This links the repo into your Rex config, adds one `require` line to
   a checklist when a task has steps.
 - **`rex-widget-authoring`** teaches agents to build new widgets the way this
   repo does.
+
+The bookmarks widget also binds two keys, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>
+(bookmark) and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> (open or close
+the list). [widgets/bookmarks/README.md](widgets/bookmarks/README.md#keys-and-how-to-change-them)
+says how to change or remove them.
 
 `scripts/install.sh --uninstall` removes all of it. Rex's own agent skill
 (`rex skill setup`) is separate, and worth installing too: it teaches agents
@@ -74,7 +88,7 @@ records the Lua block API, which Superlogical hasn't documented yet.
 init.lua, plugins.lua     the Rex config that declares every widget
 widgets/NAME/             one widget: code, tests, screenshots, docs
 skills/                   agent skills, installed by scripts/install.sh
-tests/lib/                test helpers shared by all widgets
-scripts/                  install, test, screenshots
+tests/                    widgets.json tests; lib/ holds helpers shared by all widgets
+scripts/                  install, test, screenshots, widgets-open, the session hooks
 docs/                     the Lua block API notes
 ```

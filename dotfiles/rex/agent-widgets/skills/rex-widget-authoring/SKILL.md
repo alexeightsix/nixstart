@@ -102,8 +102,36 @@ scripts/test.sh, screenshots.sh, install.sh
   fields and bad types, and its Lua errors. Look for `plugin=com.agentwidgets.NAME`.
   `rex server status` shows the plugin's last error, and a failing `draw` shows
   its traceback on the block's screen.
+- **Attach before `session.view`** from a plugin: call `session.attach`, which
+  returns the view. Bind keys and define actions in `init.lua`, not in the
+  plugin, and listen with `rex.on` in the plugin, not in `init.lua`.
+- **Long-running commands** (`docker logs -f`, tails, watchers) die when the
+  callback that started them returns, and waiting is refused inside `pcall`.
+  Run them from one plugin-wide `rex.after` loop that polls `h:running()`;
+  see "Running commands" in reference.md and `widgets/composelogs`.
+- **`draw` gets 250 ms.** Three slow draws in a row stop the block.
 - **`rex.tui` exists only inside plugins**, not in `rex do` scripts. Keep view
   code in `NAME.lua`.
+- **Calls that wait fail inside `pcall`.** `rex.exec`, `rex.call`,
+  `rex.session.new_window` and `self:input` raise "cannot wait here: inside
+  pcall". Don't wrap them in `pcall` for error handling. Return `nil, err`
+  instead, or `pcall` only the part that does plain Lua and file I/O.
+- **Plugins can use files and timers.** `io.open` and `os.time` work.
+  `io.popen` doesn't (use `rex.exec{ argv }`, which returns
+  `{ ok, code, stdout, stderr }` and takes no `cwd`). `self:every(s, fn)` in
+  `create` polls something, such as a file, and a change to `self.state` in
+  the callback redraws the block.
+
+## Widgets that show a file: widgets.json
+
+If your widget shows a file (as the planner shows `PROJECT.md`), let
+`widgets.json` open it. Add the flavor to `scripts/lib/widgets_json.lua`:
+`FILE_OPTION` names the option that gets the absolute `file`, `FILE_REQUIRED`
+skips entries without one, `FILE_DEFAULT` sets a default file, and
+`DIR_OPTION` passes the `widgets.json` folder. Give the block a `get` method
+that returns `path`, so `scripts/widgets-open.sh` doesn't open the same file
+twice. Add a case to `tests/widgets_json_test.lua`. The format is documented
+in `widgets/planner/README.md`.
 
 ## Dev loop
 

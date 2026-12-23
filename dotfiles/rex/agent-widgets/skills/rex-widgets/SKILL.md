@@ -1,6 +1,6 @@
 ---
 name: rex-widgets
-description: Show the user live widgets in Rex panes, such as a checklist of the steps you are working through, and update them as you go. Use when you run inside Rex (REX_BLOCK is set) and a task has several steps the user would like to watch, or the user asks for a checklist, todo list, or plan in a pane. Covers creating a widget with `rex block new`, changing it with `rex block call`, and reading what the user changed.
+description: Show the user live widgets in Rex panes, such as a checklist of the steps you are working through, and update them as you go. Use when you run inside Rex (REX_BLOCK is set) and a task has several steps the user would like to watch, or the user asks for a checklist, todo list, or plan in a pane, and whenever the repo has PROJECT.md plan files declared in widgets.json (read them first and keep them updated). Covers creating a widget with `rex block new`, changing it with `rex block call`, and reading what the user changed.
 ---
 
 # Rex widgets
@@ -24,6 +24,10 @@ plugins aren't installed. Tell the user once, and carry on without widgets.
 | --- | --- | --- |
 | Checklist | `com.agentwidgets.checklist.checklist` | A project or task checklist: steps in a plan, a release or review checklist, things the user must do. Each item has a status, and the user can filter by it |
 | WTF | `com.agentwidgets.wtf.wtf` | Getting up to speed on a Linear ticket: its comments and history, linked GitHub PRs, matching Fathom meetings, and a cited brief. Read-only; cached in `.agents/wtf` |
+| Bookmarks | `com.agentwidgets.bookmarks.bookmarks` | Saving a passage in a terminal (yours or, when asked, another pane) to come back to, and jumping back to it later, even after the pane closed |
+| Project planner | `com.agentwidgets.planner.planner` | A repo's `PROJECT.md` plan file, live: tasks by heading with statuses, and the agent sessions that worked on it. The file is the source of truth |
+| Project orchestrator | `com.agentwidgets.orchestrator.orchestrator` | A repo's standing agents (the `agents` in `widgets.json`): who runs, against `max`, their state and reports. Read and add reports; start or stop roles |
+| Compose logs | `com.agentwidgets.composelogs.composelogs` | Following a Docker Compose project's logs beside you, and reading them with `tail`. Read-only |
 
 ### Checklist
 
@@ -65,6 +69,101 @@ is free, while a gather runs headless Claude and `gh`. The other methods are
 `get`, `set_filter` (`scope` open/mine/all, `query`) and `show` (`tab`). The
 events are `selected {ticket}`, `gathered {ticket, ok, message}` and
 `listed {count, ok, message}`. The full guide is `widgets/wtf/AGENTS.md`.
+
+### Bookmarks
+
+Bookmarks are global (one list in `~/.local/state/agentwidgets/bookmarks.jsonl`),
+so you don't need a pane open to add one:
+
+```sh
+~/.config/rex/agentwidgets/scripts/bookmark.sh -t "exact text from your screen" -n "why it matters" -g "tag1 tag2"
+~/.config/rex/agentwidgets/scripts/bookmark.sh list agent:claude   # JSON lines, newest first
+```
+
+Each bookmark records the pane, folder and coding agent session (Claude Code,
+Codex, Gemini), so `jump` focuses the pane, or resumes the session in a new
+tab if it was closed. With a pane open (`rex block new
+com.agentwidgets.bookmarks.bookmarks '{}' -b "$REX_BLOCK" --focus=false`), the
+methods are `add` (`block_id`, `text?`, `note?`, `tags?`), `list` (`query?`:
+words, `tag:x`, `agent:x`, `repo:x`), `get`, `jump`, `edit`, `remove`,
+`set_filter` and `show`. Name a bookmark by id, or by `#N`, the Nth of the
+last `list` result; a bare number is an id prefix. The events are `changed {count}` and
+`jumped {id,mode}`. `jump` changes what the user sees: only on request. The full
+guide is `widgets/bookmarks/AGENTS.md`.
+
+### Project planner
+
+**When a repo has plan files, always work from them.** The session brief lists
+the plan files that the repo's `widgets.json` files declare. Read each one
+before you start, and keep it updated as you work: mark the task you start
+`- [~]`, mark it `- [x]` when done and `- [!]` when blocked, and add new tasks
+as `- [ ]` lines under the right heading. Edit only those markers and lines.
+The planner pane beside you shows the file live. The hook has already opened
+it, so don't open another.
+
+```sh
+scripts/widgets-open.sh              # open the panes widgets.json declares (skips open ones)
+rex block call -b "$plan" get        # {path, title, sections, counts, items:[{id,index,text,status,section,line}]}
+rex block call -b "$plan" set_status '{"text":"Write the parser","status":"doing"}'
+rex block call -b "$plan" check '{"text":"write the parser"}'
+rex block call -b "$plan" add '{"text":"Handle CRLF","section":"Build"}'
+rex block call -b "$plan" get_log    # who worked on the plan before you, newest first
+```
+
+Editing the file directly works just as well: the pane polls it every second.
+The methods are `get`, `add`, `check`, `uncheck`, `toggle`, `set_status`,
+`edit`, `remove`, `set_filter`, `reload`, `get_log` and `resume`. The events
+are `changed {done,total,source}`, `completed {total}` and
+`resumed {session_id,agent}`. A bare `PROJECT.md` with no `widgets.json` isn't
+opened automatically; `scripts/widgets-open.sh --file PROJECT.md` opens it. The
+full guide is `widgets/planner/AGENTS.md`, and `widgets/planner/README.md`
+documents `widgets.json` and the session log.
+
+### Project orchestrator
+
+**When a repo's `widgets.json` declares `agents`, they are standing roles**
+(an orchestrator, reviewers, an integrator...), each a Claude session in a tab
+named `agent: <name>`. The Project orchestrator pane shows them. The opener
+starts the `autostart` roles once a person has approved their prompts in the
+pane; never start them another way, and never more than a role's `max`.
+
+```sh
+rex block call -b "$orch" get                            # roles: running/max, instances, state, last report
+rex block call -b "$orch" start '{"role":"reviewer"}'    # resumes its session if it has one
+rex block call -b "$orch" reports '{"role":"reviewer"}'  # from .agents/reports.jsonl
+rex block call -b "$orch" report '{"role":"orchestrator","kind":"status","text":"..."}'
+scripts/agents-open.sh --status                          # the same, from a shell
+```
+
+If you are one of those agents, append your reports to `.agents/reports.jsonl`
+and send them to the role you report to. The methods are `get`, `start`,
+`stop`, `restart`, `reports`, `sessions`, `report` and `refresh`. The events
+are `changed {running,roles}`, `report {role,kind,text,session}`,
+`started {role,name,kind,session_id}` and `stopped {role,name}`. There is no
+method to approve prompts: only the person can. The full guide is
+`widgets/orchestrator/AGENTS.md`, and `widgets/orchestrator/README.md` covers
+the design.
+
+### Compose logs
+
+```sh
+logs=$(rex block new com.agentwidgets.composelogs.composelogs "{\"dir\":\"$PWD\"}" \
+  -b "$REX_BLOCK" --split below --ratio 40 --focus=false --label logs)
+
+rex block call -b "$logs" tail '{"service":"api","grep":"error","lines":20}'   # {text, count}: recent lines as plain text
+rex block call -b "$logs" get                                                 # project, status, services [{name,status,...}], counts
+```
+
+It follows every container of the compose project found in `dir` (or
+`compose`, `project` or `containers`), and reattaches after restarts. It is
+read-only: it never starts or stops containers. A `widgets.json` entry
+`{ "flavor": "com.agentwidgets.composelogs.composelogs", "label": "logs" }`
+opens it for that folder, so check `rex block ls` before opening another. If
+nothing is found, `get` returns `problem` with what to set. The other methods
+are `set_filter`, `toggle_service`, `pause`, `resume`, `clear_logs`,
+`set_timestamps` and `rescan`. The events are `service_exited`,
+`service_restarted`, `error_logged` (throttled) and `status_changed`. Full
+guide: `widgets/composelogs/AGENTS.md`.
 
 ## Rules for every widget
 
