@@ -68,33 +68,81 @@ file has no `# ` heading.
 ## widgets.json: which widgets open for a folder
 
 Any folder in a repo, at any depth, can hold a `widgets.json` that declares the
-Rex widgets for it. For now the planner is the only widget type it is used for.
+Rex widgets for it. It has two kinds of entry: a **widget entry** opens one
+pane beside you, and a **layout entry** opens a whole session of panes.
 
 ```json
 {
   "version": 1,
   "widgets": [
     { "flavor": "com.agentwidgets.planner.planner", "file": "PROJECT.md",
-      "label": "plan", "split": "right", "ratio": 35 }
+      "label": "plan", "split": "right", "ratio": 35 },
+
+    { "session": "my-app",
+      "requires": { "com.agentwidgets.composelogs.composelogs": "^1" },
+      "children": [
+        { "flavor": "com.agentwidgets.blockwire.workspace", "label": "bw:canvas" },
+        { "flavor": "com.agentwidgets.planner.planner", "label": "bw:plan", "file": "PROJECT.md",
+          "split": "right", "ratio": 22, "anchor": "bw:canvas" },
+        { "flavor": "com.agentwidgets.composelogs.composelogs", "label": "bw:logs",
+          "split": "below", "ratio": 30, "anchor": "bw:canvas" }
+      ] }
   ]
 }
 ```
 
+**Widget entries**
+
 | Field | Meaning |
 | --- | --- |
-| `version` | `1`. Optional. Other versions are refused with a message. |
-| `widgets[].flavor` | Required. A flavor from `rex block types`. Flavors the server doesn't offer are skipped with a message, and the rest still open. |
-| `widgets[].file` | The file the widget shows, relative to this `widgets.json`. Required for the planner, and a missing file is skipped with a message. |
-| `widgets[].label` | Pane label. |
-| `widgets[].split`, `ratio` | Where the pane goes: `right`, `left`, `above` or `below`, and its share in percent. By default the first widget goes right of your pane at 35% and the rest stack below it. |
-| `widgets[].options` | Extra block options, passed through. |
+| `version` | `1`. Optional. Other versions are refused with a message. Everything below is part of version 1. |
+| `flavor` | Required. A flavor from `rex block types`. A flavor the server doesn't offer is skipped with a message and an install hint, and the rest still open. |
+| `file` | The file the widget shows, relative to this `widgets.json`. Required for the planner, and a missing file is skipped with a message. **It must stay inside the repo** (the git toplevel, else the folder searched): `../` that leaves it, an absolute path outside it, or a symlink pointing out of it is refused. |
+| `label` | Pane label. |
+| `split`, `ratio` | Where the pane goes: `right`, `left`, `above` or `below`, and its share in percent. By default the first widget goes right of your pane at 35% and the rest stack below it. |
+| `options` | The widget's settings, passed to the block as its options. All of a widget's settings go here; there are no extra top-level keys. |
+| `requires` | Widgets this one needs, `{"flavor": "range"}`. See below. |
+
+A few widgets also get an option filled in from the entry, as one line each in
+`scripts/lib/widgets_json.lua`:
+
+| Widget | Option | Value |
+| --- | --- | --- |
+| Project planner | `path` | the resolved `file` (absolute) |
+| WTF (`com.agentwidgets.wtf.wtf`) | `root` | the folder holding `widgets.json`, unless `options.root` is set |
+
+**Layout entries** have `children` and **no `flavor`** of their own: a layout
+is only a container and never opens a pane itself. An entry with both is
+refused with a message.
+
+| Field | Meaning |
+| --- | --- |
+| `session` | The Rex session to open the panes in. Default: the repo's name from `git remote get-url origin` (the last path segment without `.git`), else the name of the folder holding `widgets.json`. The opener reuses the session with that label, or creates it. |
+| `children` | The panes: each is a widget entry (`flavor`, `label`, `file`, `options`, `split`, `ratio`) plus `anchor`, the label of the pane to split. Every child needs a unique `label`, because panes are found by label. The first child (no `anchor`) opens as the session's first window, in place of the shell pane a new session starts with. |
+| `requires` | As for widget entries. A child whose widget is missing is skipped; a required widget that no child shows gets its own pane, below the first child. |
+
+Opening a layout twice creates nothing new: the opener lists the session's
+panes by label and creates only the missing ones, anchored on the panes that
+exist. A pane the user closed comes back on the next open. A pane the user
+moved stays where it is, since only its label matters. A child anchored on a
+label that is neither open nor created earlier is skipped with a message.
+
+**`requires`** maps a flavor to a version range: `^1.2` (same major
+version, at least 1.2), `~1.2` (1.2.x), an exact `1.2.3` (or `1.2` for any
+1.2.x), or `*` (any version). A widget's version is the `version` field
+of its entry in `plugins.lua`'s widgets table, because Rex exposes no
+plugin version. A widget with no version there only satisfies `*`. A required
+widget opens first, once per `widgets.json`, as its own pane. If it is
+missing or its version doesn't match, only its pane is skipped, with an
+install hint in the problems. The entry that needs it still opens.
 
 Other top-level keys are ignored, so other tools can keep their settings in
 the same file.
 
 `scripts/widgets-open.sh` and the Claude Code session hook both look for
-`widgets.json` files, skipping `.git`, `node_modules`, `.direnv`, `.venv`,
-`target`, `dist`, `build`, `result`, `vendor` and similar. They open each
+`widgets.json` files, skipping the folders listed in `scripts/lib/skip-dirs`
+(`.git`, `node_modules`, `.direnv`, `.venv`, `target`, `dist`, `build`,
+`result`, `vendor` and similar). They open each
 declared widget unless it is already open in the session: a planner that
 already shows the same file, or another widget with the same flavor and label.
 Run the opener as often as you like.

@@ -16,10 +16,11 @@
 -- See widgets/planner/README.md (people) and widgets/planner/AGENTS.md (agents).
 --
 -- TODO(v2): show a plan even when the Rex server has no planner flavor.
---   Today scripts/widgets-brief.sh only says "the planner pane shows them live"
+--   Today scripts/project-hook.sh only says "the planner pane shows them live"
 --   when `rex block types` lists com.agentwidgets.planner.planner. In v2, when
---   the session's repo has PROJECT.md file(s) but the flavor is missing, the
---   brief tells the agent to make the pane itself, trying in this order:
+--   the repo's widgets.json declares plan file(s) (or any widget) whose flavor
+--   the server lacks, the brief tells the agent to make the pane itself,
+--   trying in this order:
 --   1. The server has Lua block types (`rex block types` lists any
 --      com.agentwidgets.* flavor, or `rex version`/`rex server status` is
 --      1.1.0-preview.2+) but not this plugin: register it. Find the source in

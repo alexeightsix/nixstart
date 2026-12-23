@@ -116,6 +116,13 @@ ambiguous: multiple sessions are available" when there are several. A script
 that plans in one step and opens in another must pass the same `-s` to both.
 Seen with 1.1.0-preview.2 on December 23, 2026.
 
+**A `rex do` script can't list another session's blocks.** `rex.call("session.list_blocks", { session_id = OTHER })`
+returns nothing (`nil`), while the same call for the script's own session
+works. `session.list` lists every session. Ask the CLI instead:
+`rex.exec{ "rex", "block", "ls", "-s", OTHER, "--json" }`. Also, `rex.args`
+decodes a value that is a JSON object (`opts='{"a":1}'`) into a table.
+Checked with 1.1.0-preview.2 on December 23, 2026.
+
 Inside a long-running `rex do` script, `rex.call("session.list_blocks", ...)`
 didn't show blocks that *another process* had just created in that session,
 while `rex block ls -s` from the CLI did. A fresh `rex do` run sees them. Blocks

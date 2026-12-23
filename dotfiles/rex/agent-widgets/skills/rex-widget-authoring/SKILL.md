@@ -40,9 +40,15 @@ scripts/test.sh, screenshots.sh, install.sh
 
 ## Steps
 
-1. **Name it.** Use plugin `com.agentwidgets.NAME` and flavor
-   `com.agentwidgets.NAME.NAME`. Add `{ name = ..., module = "widgets.NAME.NAME" }`
-   to the `widgets` table in `plugins.lua`.
+1. **Name it and version it.** Use plugin `com.agentwidgets.NAME` and flavor
+   `com.agentwidgets.NAME.NAME`. Add
+   `{ name = ..., module = "widgets.NAME.NAME", version = "1.0.0" }` to the
+   `widgets` table in `plugins.lua`. `version` is the widget's semver, which
+   widgets.json `requires` ranges are checked against: Rex exposes no plugin
+   version, so the opener reads this table. Bump the major version when you
+   break options, methods or events, the minor version for additions, and the
+   patch version for fixes. A widget without a version only satisfies a
+   requires of `"*"`.
 2. **Write `model.lua` first.** Plain functions over a state table, with no `rex`.
    Methods and keys stay thin wrappers, and the logic gets unit tests.
 3. **Write `NAME.lua`.** Load the model relative to the file, so the widget also
@@ -124,6 +130,11 @@ skips entries without one, `FILE_DEFAULT` sets a default file, and
 that returns `path`, so `scripts/widgets-open.sh` doesn't open the same file
 twice. Add a case to `tests/widgets_json_test.lua`. The format is documented
 in `widgets/planner/README.md`.
+
+All of a widget's settings come from the entry's `options`: widgets.json has
+no extra top-level keys per widget. A widget can be a child of a layout entry
+(`{session, children, requires}`), where panes are found by `label`, so it
+needs nothing extra for that.
 
 ## Dev loop
 
