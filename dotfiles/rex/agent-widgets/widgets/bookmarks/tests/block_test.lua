@@ -305,6 +305,15 @@ t.test("a write waits for another writer's lock", function()
   call(b, "remove", { id = bm.id })
 end)
 
+t.test("a lock left without its time (a writer died after mkdir) goes stale too", function()
+  local lock = S.path() .. ".lock"
+  assert(rex.exec{ "mkdir", lock }.code == 0)
+  assert(rex.exec{ "touch", "-d", "@" .. tostring(os.time() - 60), lock }.code == 0)
+  local bm = call(b, "add", { block_id = tid, text = "line 6", note = "after a dead lock" })
+  t.eq(call(b, "get", { id = bm.id }).note, "after a dead lock")
+  call(b, "remove", { id = bm.id })
+end)
+
 t.test("the pane notices an edit that keeps the file's size", function()
   local bm = call(b, "add", { block_id = tid, text = "line 7", note = "aaaa" })
   screen_with(b, "aaaa")

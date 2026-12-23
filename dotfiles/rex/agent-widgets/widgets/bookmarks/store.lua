@@ -99,6 +99,13 @@ local function lock(path)
     local f = io.open(dir .. "/at", "r")
     local at = f and tonumber(f:read("*l") or "") or nil
     if f then f:close() end
+    if not at then
+      -- No "at" yet: a writer between its mkdir and writing "at" (wait), or
+      -- one that died there. The folder's own time tells them apart, so such
+      -- a lock goes stale too instead of blocking every writer for good.
+      local st = rex.exec{ "stat", "-c", "%Y", dir }
+      at = type(st) == "table" and st.code == 0 and tonumber((st.stdout or ""):match("%d+")) or nil
+    end
     if at and os.time() - at > LOCK_STALE then
       rex.exec{ "rm", "-rf", dir }
     elseif os.time() > deadline then
