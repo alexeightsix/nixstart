@@ -445,7 +445,11 @@ function M.resolve(json_path, text, ctx)
               pane.source, pane.required_by = json_path, "layout " .. layout.session
               labels[pane.label] = true
               layout.children[#layout.children + 1] = pane
-            elseif not pane then
+            elseif pane then
+              -- Never drop a required pane silently.
+              problem(where .. ": required " .. f .. " would open as \"" .. pane.label
+                .. "\", but a child already has that label; skipped (rename the child, or add " .. f .. " as a child)")
+            else
               problem(err)
             end
           end

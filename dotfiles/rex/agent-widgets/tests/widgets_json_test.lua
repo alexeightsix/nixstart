@@ -267,6 +267,14 @@ local LAYOUT = [[{ "version": 1, "widgets": [
       { "flavor": "com.agentwidgets.planner.planner", "file": "docs/plan.md" },
       { "flavor": "com.agentwidgets.planner.planner", "label": "bw:plan", "file": "docs/plan.md" } ] } ] }]]
 
+t.test("a required pane whose label a child already uses is reported, not dropped silently", function()
+  local r = W.resolve("/r/widgets.json", [[{ "widgets": [ { "session": "s",
+    "requires": { "com.example.logs.logs": "*" },
+    "children": [ { "flavor": "com.agentwidgets.planner.planner", "label": "logs", "file": "PROJECT.md" } ] } ] }]], vctx)
+  local all = table.concat(r.problems, "\n")
+  t.contains(all, "required com.example.logs.logs would open as \"logs\", but a child already has that label")
+end)
+
 t.test("a layout entry: children by label, requires checked, a missing widget skips only its pane", function()
   local r = W.resolve("/r/widgets.json", LAYOUT, vctx)
   t.eq(#r.widgets, 0, "layout children don't open beside you")
