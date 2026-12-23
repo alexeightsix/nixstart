@@ -259,6 +259,15 @@ t.test("set_filter checks names and patterns", function()
   t.contains(select(2, m.set_filter(b, v, { hide = "api" })), "list")
 end)
 
+t.test("compile_search catches patterns broken after their first item, and never raises", function()
+  t.contains(select(2, m.compile_search("/err%/")), "bad pattern")
+  t.contains(select(2, m.compile_search("/x(/")), "bad pattern")
+  -- Whatever slips through the check counts as no match instead of raising.
+  local f = assert(m.compile_search("/zq%/"))
+  t.eq(f("api | zq error"), false)
+  t.eq(assert(m.compile_search("/er+/"))("api | error"), true)
+end)
+
 t.test("pausing holds the view while lines arrive; follow jumps to the end", function()
   local b, v = buf_with({ { service = "a", text = "1" }, { service = "a", text = "2" } })
   m.pause(b, v)

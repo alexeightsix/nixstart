@@ -620,8 +620,10 @@ local function info_for(self)
   return {
     mode = info.mode, project = info.project,
     -- path: only a compose file the block was given (widgets.json "file"),
-    -- so the opener matches entries without a file by flavor and label.
-    path = self.options.compose and info.path or nil, compose_file = info.path,
+    -- so the opener matches entries without a file by flavor and label. The
+    -- option itself, not info.path: that is nil while resolving, and the
+    -- opener would open a duplicate pane then.
+    path = self.options.compose, compose_file = info.path,
     dir = info.dir or self.options.dir,
     status = info.status, docker_error = info.docker_error,
     problem = info.problem and table.concat(M.help_lines(info.problem), "\n") or nil,
@@ -724,7 +726,7 @@ function M.declare()
         run = function(self, a) self.state.timestamps = a.on == true return { timestamps = self.state.timestamps } end,
       },
       rescan = {
-        description = "Look for the compose project again (after fixing the compose file or creating it). Returns get's result.",
+        description = "Look for the compose project again (after fixing the compose file or creating it). Returns { started = true }; call get for the result.",
         run = function(self)
           stop_all(self)
           self.cache.buf = M.new_buffer(self.options)

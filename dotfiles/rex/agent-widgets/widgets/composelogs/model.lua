@@ -517,9 +517,18 @@ function M.compile_search(search)
   if search == "" then return nil end
   local pat = search:match("^/(.+)/$")
   if pat then
-    local ok = pcall(string.find, "", pat)
-    if not ok then return nil, "bad pattern " .. pat end
-    return function(s) return s:find(pat) ~= nil end
+    -- Lua parses a pattern lazily, so a check against "" misses a broken piece
+    -- after the first item ("err%", "x("). Try a few subjects, and keep the
+    -- matcher safe anyway: an error on a real line counts as no match, so a
+    -- bad search can never break draw or the plugin loop.
+    for _, subject in ipairs({ "", "a", "aaaaaaaa", "err x( %" }) do
+      local ok = pcall(string.find, subject, pat)
+      if not ok then return nil, "bad pattern " .. pat end
+    end
+    return function(s)
+      local ok, hit = pcall(string.find, s, pat)
+      return ok and hit ~= nil
+    end
   end
   local needle = search:lower()
   return function(s) return s:lower():find(needle, 1, true) ~= nil end

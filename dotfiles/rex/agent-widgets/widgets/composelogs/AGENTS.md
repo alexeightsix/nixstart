@@ -79,7 +79,7 @@ first. `grep` is a case-insensitive substring, or a Lua pattern in slashes.
 
 | Method | Args | Returns |
 | --- | --- | --- |
-| `get` | | `mode`, `project`, `path` (the compose file it was given, else null), `compose_file` (the one in use, given or found), `dir`, `status` (`resolving`, `running`, `not running`, `docker`, `problem`), `problem`, `docker_error`, `counts {running, exited, restarting, other}`, `services [{name, index, status, exit_code, shown, containers}]`, `lines`, `dropped`, `paused`, `timestamps`, `search`, `filter` |
+| `get` | | `mode`, `project`, `path` (the compose file it was given, else null), `compose_file` (the one in use, given or found), `dir`, `status` (`resolving`, `starting`, `running`, `not running`, `docker`, `problem`), `problem`, `docker_error`, `counts {running, exited, restarting, other}`, `services [{name, index, status, exit_code, shown, containers}]`, `lines`, `dropped`, `paused`, `timestamps`, `search`, `filter` |
 | `tail` | `service?`, `lines?` (50), `grep?`, `timestamps?` (true) | `{ text, count }` |
 | `set_filter` | `services?` (names to show; `[]` = all), `hide?`, `search?` (`""` clears) | `{ services, hidden, search }` |
 | `toggle_service` | `service?` or `index?` | `{ service, shown }` |
@@ -104,9 +104,7 @@ clear message.
 
 ```lua
 -- rex do: wait for a crash
-local ev = rex.wait("block_event", function(e)
-  return e.block_id == LOGS and e.name == "service_exited"
-end, 600)
+local ev = rex.wait("com.agentwidgets.composelogs.service_exited", { block_id = LOGS }, 600)
 ```
 
 ## Good habits
