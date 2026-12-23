@@ -171,6 +171,22 @@ t.test("plan with file= opens a bare PROJECT.md explicitly", function()
   t.contains(p.problems[1], "doesn't exist")
 end)
 
+t.test("compose logs entries get dir, and compose when file is given", function()
+  files["/r/widgets.json"], files["/r/docker-compose.yml"] = true, true
+  local r = W.resolve("/r/widgets.json", [[{ "version": 1, "widgets": [
+    { "flavor": "com.agentwidgets.composelogs.composelogs", "label": "logs" },
+    { "flavor": "com.agentwidgets.composelogs.composelogs", "label": "api", "file": "docker-compose.yml",
+      "options": { "services": ["api"] } },
+    { "flavor": "com.agentwidgets.composelogs.composelogs", "label": "other", "options": { "project": "shop" } } ] }]],
+    { decode = rex.json.decode, exists = ctx.exists })
+  files["/r/widgets.json"], files["/r/docker-compose.yml"] = nil, nil
+  t.eq(r.problems, {})
+  t.eq(r.widgets[1].options, { dir = "/r" })
+  t.eq(r.widgets[2].options, { dir = "/r", compose = "/r/docker-compose.yml", services = { "api" } })
+  t.eq(r.widgets[2].path, "/r/docker-compose.yml")
+  t.eq(r.widgets[3].options, { dir = "/r", project = "shop" })
+end)
+
 for _, w in ipairs(windows) do rex.session.close_window{ window_id = w } end
 rex.exec{ "rm", "-rf", dir }
 return t.finish()

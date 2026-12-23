@@ -14,6 +14,7 @@ end
 local widgets = {
   { name = "com.agentwidgets.checklist", module = "widgets.checklist.checklist" },
   { name = "com.agentwidgets.planner", module = "widgets.planner.planner" },
+  { name = "com.agentwidgets.composelogs", module = "widgets.composelogs.composelogs", version = "1.0.0" },
 }
 
 for _, w in ipairs(widgets) do
