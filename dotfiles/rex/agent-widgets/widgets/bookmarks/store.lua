@@ -86,6 +86,35 @@ end
 -- older than LOCK_STALE seconds is from a writer that died, and is broken.
 local LOCK_STALE, LOCK_WAIT = 10, 5
 
+-- How long ago a lock was taken: its "at" file, or else the folder's own time
+-- (a writer between its mkdir and writing "at", or one that died there).
+local function lock_age(dir)
+  local f = io.open(dir .. "/at", "r")
+  local at = f and tonumber(f:read("*l") or "") or nil
+  if f then f:close() end
+  if not at then
+    local st = rex.exec{ "stat", "-c", "%Y", dir }
+    at = type(st) == "table" and st.code == 0 and tonumber((st.stdout or ""):match("%d+")) or nil
+  end
+  return at and os.time() - at or nil
+end
+
+-- Break a stale lock. Two writers can both see it stale; removing it in
+-- place could then remove the fresh lock the other just took. So move it
+-- aside first (a rename is atomic: only one writer gets it), then check the
+-- moved lock again. If it is fresh after all, put it back.
+function S._break_stale(dir)
+  local moved = dir .. ".stale." .. tostring(os.time()) .. "." .. tostring(math.random(0, 0xffffff))
+  if not os.rename(dir, moved) then return false end
+  local age = lock_age(moved)
+  if age == nil or age > LOCK_STALE then
+    rex.exec{ "rm", "-rf", moved }
+    return true
+  end
+  if not os.rename(moved, dir) then rex.exec{ "rm", "-rf", moved } end
+  return false
+end
+
 local function lock(path)
   local dir = path .. ".lock"
   local deadline = os.time() + LOCK_WAIT
@@ -96,18 +125,9 @@ local function lock(path)
       if f then f:write(tostring(os.time())) f:close() end
       return dir
     end
-    local f = io.open(dir .. "/at", "r")
-    local at = f and tonumber(f:read("*l") or "") or nil
-    if f then f:close() end
-    if not at then
-      -- No "at" yet: a writer between its mkdir and writing "at" (wait), or
-      -- one that died there. The folder's own time tells them apart, so such
-      -- a lock goes stale too instead of blocking every writer for good.
-      local st = rex.exec{ "stat", "-c", "%Y", dir }
-      at = type(st) == "table" and st.code == 0 and tonumber((st.stdout or ""):match("%d+")) or nil
-    end
-    if at and os.time() - at > LOCK_STALE then
-      rex.exec{ "rm", "-rf", dir }
+    local age = lock_age(dir)
+    if age and age > LOCK_STALE then
+      S._break_stale(dir)
     elseif os.time() > deadline then
       return nil, "the bookmarks file is locked by another writer (" .. dir .. ")"
     else
@@ -118,13 +138,25 @@ end
 
 local function unlock(dir) rex.exec{ "rm", "-rf", dir } end
 
+-- Write the whole file through a temporary file and a rename. Returns true,
+-- or nil and an error, and leaves the file as it was on failure. It never
+-- raises: S.update must release its lock whatever happens. (pcall is fine
+-- here: nothing in it calls the Rex API.)
 local function write_all(list, bad, path)
   local tmp = path .. ".tmp" .. tostring(os.time()) .. tostring(math.random(0, 0xffff))
-  local f = assert(io.open(tmp, "w"))
-  for _, line in ipairs(bad or {}) do f:write(line, "\n") end
-  for _, bm in ipairs(list) do f:write(rex.json.encode(bm), "\n") end
+  local f, err = io.open(tmp, "w")
+  if not f then return nil, "can't write " .. tmp .. ": " .. tostring(err) end
+  local ok, werr = pcall(function()
+    for _, line in ipairs(bad or {}) do assert(f:write(line, "\n")) end
+    for _, bm in ipairs(list) do assert(f:write(rex.json.encode(bm), "\n")) end
+  end)
   f:close()
-  assert(os.rename(tmp, path))
+  if ok then ok, werr = os.rename(tmp, path) end
+  if not ok then
+    os.remove(tmp)
+    return nil, "can't write " .. path .. ": " .. tostring(werr)
+  end
+  return true
 end
 
 function S.append(bm, path)
@@ -156,7 +188,11 @@ function S.update(fn, path)
   local list, bad = S.load(path)
   local result, ferr = fn(list)
   if result ~= nil then
-    write_all(list, bad, path)
+    local ok, werr = write_all(list, bad, path)
+    if not ok then
+      unlock(l)
+      return nil, werr
+    end
     bump_gen(path)
   end
   unlock(l)
