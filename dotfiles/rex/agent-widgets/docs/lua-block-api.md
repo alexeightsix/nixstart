@@ -110,6 +110,19 @@ From `rex do` scripts, `rex.exec`, `rex.call("session.list_blocks", { session_id
 `rex.call("block_creator.list", ...)` work too. `rex.args` parses
 `key=value` arguments, and numbers arrive as numbers.
 
+**`rex do` without `-s` runs in a new session of its own**, and `rex block new`
+without `-s` picks a session itself, or fails with "block target default is
+ambiguous: multiple sessions are available" when there are several. A script
+that plans in one step and opens in another must pass the same `-s` to both.
+Seen with 1.1.0-preview.2 on December 23, 2026.
+
+Inside a long-running `rex do` script, `rex.call("session.list_blocks", ...)`
+didn't show blocks that *another process* had just created in that session,
+while `rex block ls -s` from the CLI did. A fresh `rex do` run sees them. Blocks
+the script creates itself show up at once. `rex.block(id)` reaches only blocks
+in the script's own session. Seen once, in tests/widgets_open_test.lua, with
+1.1.0-preview.2 on December 23, 2026. Not checked further.
+
 ## Drawing: `frame`
 
 `frame` is a `rex.tui.frame` userdata with `frame.width` and `frame.height`.
@@ -215,3 +228,19 @@ styled HTML, and `b:resize{ columns = 60, rows = 12 }`.
 asked for one, and `capture` is blank. Tests call `resize` first. The
 screen updates a moment after a change, so poll `format` until it shows the
 expected text.
+
+## More findings (blockwire workspace spike, December 23, 2026)
+
+- **Mouse**: `on = { mouse = function(self, e) end }` receives `{ button =
+  "left", kind = "press", mods = "", x = 5, y = 2 }`. The `x` and `y` are
+  1-based cells of the block. `keys.mouse` and `on.click` are rejected with a
+  warning. A test can send an SGR mouse sequence as text: `rex block call -b B
+  input '{"parts":[{"text":"\u001b[<0;5;2M"}]}'`.
+- **Processes**: `rex.exec(argv)` returns `{ ok, code, stdout, stderr }`, and
+  `curl` works from a plugin. Call it from a `rex.after` coroutine.
+- **One sleeping loop per plugin**: a second `rex.after` coroutine started
+  while another one loops with `rex.sleep` never ran. Run one plugin-wide loop
+  that serves every block, and keep shared state in module-level tables. All
+  blocks of a plugin share one Lua state.
+- **Integer division**: the runtime is Lua 5.1 (gopher-lua). There's no `//`,
+  so use `math.floor(a / b)`.
