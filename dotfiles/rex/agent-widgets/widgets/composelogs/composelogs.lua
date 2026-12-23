@@ -357,6 +357,9 @@ local function on_line(self, f, line, cont)
     if f.last_entry then M.extend(f.last_entry, line) redraw(self) end
     return
   end
+  -- A new line: until it becomes an entry, its continuations have nothing to
+  -- extend (not the entry before it, if this one is skipped or a CLI message).
+  f.last_entry = nil
   local ts, text = M.parse_docker_line(line)
   if not ts then
     -- Not a container line: a message from the docker CLI itself.
