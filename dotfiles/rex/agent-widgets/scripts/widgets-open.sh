@@ -5,26 +5,30 @@
 #   scripts/widgets-open.sh --file PROJECT.md  # one planner pane for a bare plan file
 #   scripts/widgets-open.sh --dry-run [DIR]    # print the plan as JSON; open nothing
 #   scripts/widgets-open.sh --quiet [DIR]      # no output unless something went wrong (for hooks)
+#   scripts/widgets-open.sh --session S [DIR]  # plan and open in session S
 #
 # Skips .git, node_modules and similar folders, and widgets already open in
-# this session (a planner showing the same file, or another widget with the
-# same flavor and label). Panes open beside $REX_BLOCK without taking focus:
-# the first to the right (35%), the rest stacked below it. An entry's own
-# "split" and "ratio" win. Outside Rex (no REX_BLOCK) they open beside the
-# focused block of the default session.
+# the session (a planner showing the same file, or another widget with the
+# same flavor and label). The session is --session, else $REX_BLOCK's, else
+# $REX_SESSION, else the first one the server lists. Panes open beside
+# $REX_BLOCK without taking focus: the first to the right (35%), the rest
+# stacked below it. An entry's own "split" and "ratio" win. Without
+# REX_BLOCK they open beside the session's focused block. Exits 1 if a pane
+# failed to open.
 #
 # A bare PROJECT.md with no widgets.json is not opened automatically; use
 # --file for it. widgets.json is documented in widgets/planner/README.md.
 set -eu
 . "$(dirname "$0")/lib.sh"
 
-dry=0 quiet=0 file="" dir=""
+dry=0 quiet=0 file="" dir="" session=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1 ;;
     --quiet) quiet=1 ;;
     --file) shift; file=$1 ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --session) shift; session=$1 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) dir=$1 ;;
   esac
@@ -47,11 +51,27 @@ else
   dir=$(cd "$dir" && pwd -P)
 fi
 
-session_args=""
-[ -n "${REX_BLOCK:-}" ] && session_args="-s $REX_BLOCK"
+# One session for both steps. Planning (which sees what is already open) and
+# opening must look at the same session, or a second run opens everything
+# again: `rex do` without -s runs in a new session of its own, and
+# `rex block new` without -s picks another one or refuses when there are
+# several. So: --session, else $REX_BLOCK's session, else $REX_SESSION, else
+# the first session the server lists, else a new one named "widgets".
+if [ -z "$session" ]; then
+  if [ -n "${REX_BLOCK:-}" ]; then
+    session=$REX_BLOCK
+  elif [ -n "${REX_SESSION:-}" ]; then
+    session=$REX_SESSION
+  else
+    session=$("$REX" ls --json 2>/dev/null | jq -r '.sessions[0].session_id // empty' 2>/dev/null) || session=""
+    if [ -z "$session" ]; then
+      session=$("$REX" new widgets --json 2>/dev/null | jq -r '.session_id // empty' 2>/dev/null) || session=""
+    fi
+  fi
+fi
+[ -n "$session" ] || { echo "error: no Rex session to open widgets in (is the Rex server running?)" >&2; exit 1; }
 
-# shellcheck disable=SC2086
-plan=$("$REX" --timeout 8s do $session_args "$ROOT/scripts/widgets-plan.lua" root="$ROOT" dir="$dir" file="$file" 2>&1 \
+plan=$("$REX" --timeout 8s do -s "$session" "$ROOT/scripts/widgets-plan.lua" root="$ROOT" dir="$dir" file="$file" 2>&1 \
   | grep '^{"' | head -1) || true
 if [ -z "$plan" ]; then
   echo "error: couldn't plan the widgets (is the Rex server running?)" >&2
@@ -71,24 +91,34 @@ if [ $quiet -eq 0 ]; then
 fi
 
 anchor=${REX_BLOCK:-}
-n=0
-printf '%s\n' "$plan" | jq -c "$norm"' .open|l|.[]' | while IFS= read -r w; do
+n=0 failed=0
+# A here-document, not a pipe, so the loop runs in this shell and $failed survives it.
+while IFS= read -r w; do
+  [ -n "$w" ] || continue
   flavor=$(printf '%s' "$w" | jq -r .flavor)
   options=$(printf '%s' "$w" | jq -c '.options // {}')
   label=$(printf '%s' "$w" | jq -r '.label // empty')
   if [ $n -eq 0 ]; then dsplit=right dratio=35; else dsplit=below dratio=50; fi
   split=$(printf '%s' "$w" | jq -r --arg d "$dsplit" '.split // $d')
   ratio=$(printf '%s' "$w" | jq -r --arg d "$dratio" '.ratio // $d')
-  set -- block new "$flavor" "$options" --focus=false
+  set -- block new -s "$session" "$flavor" "$options" --focus=false
   [ -n "$label" ] && set -- "$@" --label "$label"
   if [ -n "$anchor" ]; then
     set -- "$@" -b "$anchor" --split "$split" --ratio "$ratio"
   fi
-  if id=$("$REX" "$@" 2>&1); then
+  if [ -z "$anchor" ] && [ "$("$REX" window ls -s "$session" --json 2>/dev/null | jq '.windows | length' 2>/dev/null)" = 0 ]; then
+    # Nothing to split: open the first widget as the session's first tab.
+    set -- do -s "$session" "$ROOT/scripts/widgets-new-window.lua" flavor="$flavor" options="$options" label="$label"
+  fi
+  if id=$("$REX" "$@" 2>&1 | grep -v '^null$'); then
     anchor=$id
     n=$((n + 1))
     [ $quiet -eq 1 ] || echo "opened   $(printf '%s' "$w" | jq -r '.path // .label // .flavor') in $id"
   else
     echo "failed   $flavor: $id" >&2
+    failed=1
   fi
-done
+done <<EOF
+$(printf '%s\n' "$plan" | jq -c "$norm"' .open|l|.[]')
+EOF
+exit $failed

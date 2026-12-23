@@ -99,6 +99,13 @@ declared widget unless it is already open in the session: a planner that
 already shows the same file, or another widget with the same flavor and label.
 Run the opener as often as you like.
 
+It plans and opens in **one session**, so a second run finds what the first
+opened: `--session S`, else the session of `$REX_BLOCK` (your pane), else
+`$REX_SESSION`, else the first session the server lists. Panes open beside
+`$REX_BLOCK`. Without it they open beside the session's focused block, or as
+the session's first tab if it has no windows. The script exits 1 if any pane
+failed to open.
+
 **A bare `PROJECT.md` with no `widgets.json` is not opened automatically.**
 That is deliberate: `PROJECT.md` is a common file name, and a pane popping up in
 every repo that happens to have one would be noise. Opt in with a
