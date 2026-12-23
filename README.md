@@ -174,6 +174,25 @@ these, for keeping track of what agents spend:
 
 The VM has both too, and the same service (`hosts/vm/usage-tools.nix`).
 
+Claude Code is nixpkgs' package behind `packages/claude-code`, on the laptop
+(through `overlays.nix`) and on the VM (`hosts/vm/tools.nix`). nixpkgs' wrapper
+puts alsa-lib on `LD_LIBRARY_PATH` and exports it, so every process an agent
+started inherited it. A child built on an older glibc then died with
+"GLIBC_2.43 not found", for example Chromium from a project dev shell on an
+older nixpkgs. `packages/claude-code` keeps alsa-lib for claude itself and
+gives its children the caller's `LD_LIBRARY_PATH`.
+
+After deploying a change to Claude Code, check this from inside an agent (a
+Bash tool call in a Claude Code session, not a plain shell):
+
+```sh
+echo "${LD_LIBRARY_PATH-unset}"   # not alsa-lib; whatever the shell had
+chromium --headless --dump-dom about:blank
+```
+
+The second command must print `<html><head></head><body></body></html>`. Use
+the Chromium the agents use, such as the one in a project's dev shell.
+
 ## Skills
 
 Instructions for coding agents (Claude Code) working on this config:

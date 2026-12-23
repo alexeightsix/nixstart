@@ -3,6 +3,9 @@
 { pkgs, lib, rex, ... }:
 let
   rexPkg = rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
+  # Claude Code without its alsa-lib LD_LIBRARY_PATH leaking into the processes
+  # it starts (packages/claude-code). The laptop gets the same via overlays.nix.
+  claude-code = pkgs.callPackage ../../packages/claude-code { };
 in {
   # agentsview and claude-monitor, and agentsview's service. A module of its
   # own so /etc/nixos can import it too.
@@ -11,13 +14,13 @@ in {
   # The Hyper-V console logs in as vm: the way in when the network is down.
   services.getty.autologinUser = "vm";
 
-  environment.systemPackages = [ rexPkg ] ++ (with pkgs; [
+  environment.systemPackages = [ rexPkg claude-code ] ++ (with pkgs; [
     rsync # the laptop's backup runs it here
     rustc cargo gcc # gcc: Rust links with it
     gnumake
     bun nodejs # npm comes with nodejs
     neovim # no config
-    claude-code git uv # for brief (brief.nix): its summaries, and working on it
+    git uv # for brief (brief.nix), with claude-code above: its summaries, and working on it
   ]);
 
   nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "claude-code";
