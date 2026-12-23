@@ -170,19 +170,13 @@ function M.transcript_path(claude_dir, cli, cwd, session_id)
   return claude_dir .. "/projects/" .. M.claude_slug(cwd) .. "/" .. session_id .. ".jsonl"
 end
 
--- Claude Code trusts a folder when it, or a folder above it, has its trust
--- prompt accepted (projects[path].hasTrustDialogAccepted in ~/.claude.json).
+-- Claude Code trusts a folder when its trust prompt was accepted there
+-- (projects[path].hasTrustDialogAccepted in ~/.claude.json). Only the exact
+-- folder counts: a repo inside a trusted folder still asks (checked with
+-- Claude Code on 2026-12-23), so nothing is assumed from parents.
 --   trusted: { [path] = true }
 function M.is_trusted(dir, trusted)
-  local d = dir
-  while d and d ~= "" do
-    if trusted[d] then return true end
-    if d == "/" then break end
-    local up = M.dirname(d)
-    if up == d or up == "." then break end
-    d = up == "" and "/" or up
-  end
-  return false
+  return trusted[dir] == true
 end
 
 -- Which folder agents run in: the repo root, and only once a person has

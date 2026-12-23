@@ -131,8 +131,8 @@ local function draw_reports(state, f)
   local y = 1
   for i = first, math.min(#shown, first + h - 1) do
     local r = shown[i]
-    local x = f:print(1, y, S.dim(string.format("%-11s ", M.short_time(r.time, today()))))
-    x = f:print(x, y, fit(r.session, 18), " ")
+    local x = f:print(1, y, S.dim(M.short_time(r.time, today()) .. " "))
+    x = f:print(x, y, string.format("%-16s ", fit(r.session, 16)))
     x = f:print(x, y, color(KIND_COLOR[r.kind] or "cyan")(string.format("%-8s", r.kind)))
     f:print(x, y, fit(r.text, f.width - x))
     y = y + 1
@@ -150,7 +150,7 @@ local function draw_sessions(state, f)
     if y > f.height then break end
     local s = list[i]
     local st = s.state == "archived" and S.dim("archived") or S.ok("active  ")
-    local x = f:print(1, y, fit(s.name, 20), " ", st, " ", S.dim((s.sessionId or "—"):sub(1, 8)), " ")
+    local x = f:print(1, y, string.format("%-16s ", fit(s.name, 16)), st, " ", S.dim((s.sessionId or "—"):sub(1, 8)), " ")
     f:print(x, y, S.dim(fit((s.lastOpenedAt or s.createdAt or ""):sub(1, 16) .. (s.note and ("  " .. s.note) or ""), f.width - x)))
     y = y + 1
   end
@@ -243,7 +243,8 @@ local function env_for(self)
     env = { rex = rex, home = os.getenv("HOME") or "", rex_bin = os.getenv("REX") or "rex" }
     self.cache.env = env
   end
-  if not env.session_id then env.session_id = RT.session_of_block(env, self.id) end
+  -- No session_id: a plugin's connection isn't attached to a Rex session, so
+  -- RT checks recorded blocks by ID, and new tabs open in the block's session.
   return env
 end
 
@@ -276,7 +277,7 @@ end
 local function snapshot(self, force)
   local p, env = project(self, force)
   RT.load_records(p, env)
-  local live = RT.live(env)
+  local live = RT.live(env, p.records)
   local roles = {}
   for _, row in ipairs(RT.status(p, env, live)) do
     local a = row.agent
@@ -491,7 +492,7 @@ rex.block_type{
         refresh(self)
         local s = self.state.snap
         return { repo = s.repo, repo_id = s.repo_id, approved = s.approved, problems = s.problems, roles = s.roles,
-                 last_reports = M.last_reports(self.state), path = self.state.path }
+                 last_reports = M.last_reports(self.state), path = self.state.path, session_id = env_for(self).session_id }
       end),
     start = method("Start (or resume) one instance of a role: the first one not running, or instance n. fresh=true archives its old session and starts a new one. Refused past the role's max, when the prompts aren't approved, or when the name is taken. Returns { kind: resume|fresh, name, session_id, cwd, window_id, note }.",
       { role = "string", n = "integer?", fresh = "boolean?" }, function(self, a)

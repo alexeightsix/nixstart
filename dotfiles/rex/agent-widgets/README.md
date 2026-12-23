@@ -13,6 +13,7 @@ with `rex block call`.
 | --- | --- | --- |
 | [Checklist](widgets/checklist/) | A list with checkboxes and a progress bar. Agents post their plan and check off steps as they go. | [People](widgets/checklist/README.md) · [Agents](widgets/checklist/AGENTS.md) |
 | [Project planner](widgets/planner/) | A live view of a `PROJECT.md` plan file, which stays the source of truth, plus the agent sessions that worked on it. Resume any of them in a new tab. | [People](widgets/planner/README.md) · [Agents](widgets/planner/AGENTS.md) |
+| [Project orchestrator](widgets/orchestrator/) | A repo's standing agents from `widgets.json` (orchestrator, reviewers, integrator...), each a Claude session in its own tab: running count against `max`, state and last report, with keys to start, focus, restart and stop them. Closed tabs resume with their context. | [People](widgets/orchestrator/README.md) · [Agents](widgets/orchestrator/AGENTS.md) |
 
 A `widgets.json` in any folder declares the widgets that open for it:
 `scripts/widgets-open.sh` opens them beside your pane, and the Claude Code

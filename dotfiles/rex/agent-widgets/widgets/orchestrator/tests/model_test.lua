@@ -100,4 +100,19 @@ t.test("cap_reports keeps the newest; new_reports finds what arrived", function(
   t.eq(M.new_reports(nil, small, 3), {})
 end)
 
+
+t.test("docs don't drift: every method and event is in AGENTS.md, every method in the README", function()
+  local function slurp(p) local f = assert(io.open(rex.args.root .. "/" .. p)); local s = f:read("*a"); f:close(); return s end
+  local src = slurp("widgets/orchestrator/orchestrator.lua")
+  local agents, readme = slurp("widgets/orchestrator/AGENTS.md"), slurp("widgets/orchestrator/README.md")
+  local n = 0
+  for name in src:gmatch("\n    ([%w_]+) = method%(") do
+    n = n + 1
+    t.contains(agents, "| `" .. name .. "` |", "AGENTS.md methods table")
+    t.contains(readme, "`" .. name .. "`", "README")
+  end
+  t.ok(n >= 8, "found the methods")
+  local events = src:match("\n  events = (%b{})")
+  for name in events:gmatch("\n    ([%w_]+) = {") do t.contains(agents, "| `" .. name .. "` |", "AGENTS.md events table") end
+end)
 return t.finish()

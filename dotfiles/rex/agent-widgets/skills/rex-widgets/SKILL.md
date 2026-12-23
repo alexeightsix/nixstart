@@ -24,6 +24,7 @@ plugins aren't installed. Tell the user once, and carry on without widgets.
 | --- | --- | --- |
 | Checklist | `com.agentwidgets.checklist.checklist` | A project or task checklist: steps in a plan, a release or review checklist, things the user must do. Each item has a status, and the user can filter by it |
 | Project planner | `com.agentwidgets.planner.planner` | A repo's `PROJECT.md` plan file, live: tasks by heading with statuses, and the agent sessions that worked on it. The file is the source of truth |
+| Project orchestrator | `com.agentwidgets.orchestrator.orchestrator` | A repo's standing agents (the `agents` in `widgets.json`): who runs, against `max`, their state and reports. Read and add reports; start or stop roles |
 
 ### Checklist
 
@@ -76,6 +77,31 @@ are `changed {done,total,source}`, `completed {total}` and
 opened automatically; `scripts/widgets-open.sh --file PROJECT.md` opens it. The
 full guide is `widgets/planner/AGENTS.md`, and `widgets/planner/README.md`
 documents `widgets.json` and the session log.
+
+### Project orchestrator
+
+**When a repo's `widgets.json` declares `agents`, they are standing roles**
+(an orchestrator, reviewers, an integrator...), each a Claude session in a tab
+named `agent: <name>`. The Project orchestrator pane shows them. The opener
+starts the `autostart` roles once a person has approved their prompts in the
+pane; never start them another way, and never more than a role's `max`.
+
+```sh
+rex block call -b "$orch" get                            # roles: running/max, instances, state, last report
+rex block call -b "$orch" start '{"role":"reviewer"}'    # resumes its session if it has one
+rex block call -b "$orch" reports '{"role":"reviewer"}'  # from .agents/reports.jsonl
+rex block call -b "$orch" report '{"role":"orchestrator","kind":"status","text":"..."}'
+scripts/agents-open.sh --status                          # the same, from a shell
+```
+
+If you are one of those agents, append your reports to `.agents/reports.jsonl`
+and send them to the role you report to. The methods are `get`, `start`,
+`stop`, `restart`, `reports`, `sessions`, `report` and `refresh`. The events
+are `changed {running,roles}`, `report {role,kind,text,session}`,
+`started {role,name,kind,session_id}` and `stopped {role,name}`. There is no
+method to approve prompts: only the person can. The full guide is
+`widgets/orchestrator/AGENTS.md`, and `widgets/orchestrator/README.md` covers
+the design.
 
 ## Rules for every widget
 

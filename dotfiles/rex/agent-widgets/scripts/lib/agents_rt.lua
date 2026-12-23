@@ -210,7 +210,11 @@ function RT.session_of_block(env, block_id)
   return nil
 end
 
-function RT.live(env)
+-- What runs now. With env.session_id (scripts run with `rex do`), every
+-- block in that Rex session, so a same-named pane that isn't ours is seen.
+-- Without it (the orchestrator plugin, whose connection isn't attached to a
+-- session), each recorded block is checked by ID.
+function RT.live(env, records)
   local live = { sessions = {}, names = {}, blocks = {}, labels = {}, now = os.time() }
   for _, s in ipairs(RT.claude_sessions(env)) do
     live.sessions[s.session_id] = s
@@ -221,6 +225,12 @@ function RT.live(env)
     for _, b in ipairs(l.blocks or {}) do
       live.blocks[b.block_id] = { label = b.label, window_id = b.window_id }
       if b.label then live.labels[b.label] = b.block_id end
+    end
+  else
+    for _, r in ipairs(records or {}) do
+      if r.block_id and r.state ~= "archived" and env.rex.block(r.block_id) then
+        live.blocks[r.block_id] = { label = "agent: " .. tostring(r.name), window_id = r.window_id }
+      end
     end
   end
   return live
@@ -252,7 +262,7 @@ end
 ---------------------------------------------------------------------------
 
 function RT.status(p, env, live)
-  return A.status(p.decl, p.records, live or RT.live(env))
+  return A.status(p.decl, p.records, live or RT.live(env, p.records))
 end
 
 local function link_transcript(p, env, rec)
@@ -262,11 +272,21 @@ local function link_transcript(p, env, rec)
 end
 
 local function close_window(env, window_id)
-  if window_id then env.rex.call("session.close_window", { session_id = env.session_id, window_id = window_id }) end
+  if not window_id then return end
+  if env.session_id then
+    env.rex.call("session.close_window", { session_id = env.session_id, window_id = window_id })
+  else
+    env.rex.session.close_window{ window_id = window_id }
+  end
 end
 
 local function focus_window(env, window_id)
-  env.rex.call("session.focus_window", { session_id = env.session_id, window_id = window_id })
+  if env.session_id then
+    env.rex.call("session.focus_window", { session_id = env.session_id, window_id = window_id })
+  else
+    -- The plugin has no session to call it in; the CLI finds the window's.
+    env.rex.exec({ env.rex_bin or "rex", "window", "focus", window_id })
+  end
 end
 
 -- The repo moved (or its old folder is gone): a session made in the old repo
@@ -422,7 +442,7 @@ function RT.open(p, env, opts)
   local okl, lerr = RT.lock(p, env)
   if not okl then return nil, lerr end
   RT.load_records(p, env)
-  local live = RT.live(env)
+  local live = RT.live(env, p.records)
   local action, err = plan_one(p, env, live, A.status(p.decl, p.records, live), opts.role, opts)
   local res
   if action and opts.dry_run then
@@ -445,7 +465,7 @@ function RT.autostart(p, env, opts)
   local out = { opened = {}, running = {}, problems = {} }
   for _, m in ipairs(p.problems) do out.problems[#out.problems + 1] = m end
   if #p.decl.agents == 0 then return out end
-  local live = RT.live(env)
+  local live = RT.live(env, p.records)
   for _, row in ipairs(A.status(p.decl, p.records, live)) do
     for _, inst in ipairs(row.instances) do
       if inst.running then out.running[#out.running + 1] = inst.name end
@@ -474,7 +494,7 @@ function RT.stop(p, env, role, n)
   RT.load_records(p, env)
   local rec = A.active_record(p.records, role, n or 1)
   if not rec then return nil, "no session is recorded for " .. A.name(p.decl.prefix, role, n or 1) end
-  local live = RT.live(env)
+  local live = RT.live(env, p.records)
   local blk = rec.block_id and live.blocks[rec.block_id]
   if not blk then return nil, rec.name .. " has no open pane" end
   close_window(env, blk.window_id)
@@ -484,7 +504,7 @@ end
 -- Focus an instance's tab.
 function RT.focus(p, env, role, n)
   local rec = A.active_record(p.records, role, n or 1)
-  local live = RT.live(env)
+  local live = RT.live(env, p.records)
   local blk = rec and rec.block_id and live.blocks[rec.block_id]
   if not blk then return nil, A.name(p.decl.prefix, role, n or 1) .. " has no open pane" end
   focus_window(env, blk.window_id)

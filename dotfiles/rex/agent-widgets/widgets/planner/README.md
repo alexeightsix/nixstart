@@ -92,6 +92,10 @@ Rex widgets for it. For now the planner is the only widget type it is used for.
 Other top-level keys are ignored, so other tools can keep their settings in
 the same file.
 
+The `agents` list and `agentNamePrefix` declare a repo's standing agents, and
+`com.agentwidgets.orchestrator.orchestrator` (no `file` needed) shows them; see
+[the orchestrator's README](../orchestrator/README.md#declaring-agents).
+
 `scripts/widgets-open.sh` and the Claude Code session hook both look for
 `widgets.json` files, skipping `.git`, `node_modules`, `.direnv`, `.venv`,
 `target`, `dist`, `build`, `result`, `vendor` and similar. They open each

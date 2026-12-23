@@ -70,11 +70,12 @@ t.test("names, tab labels and Claude's transcript folders", function()
   t.eq(A.transcript_path("/h/.claude", "codex", "/r", "abc"), nil)
 end)
 
-t.test("trust is inherited from a parent folder; an untrusted repo gets no cwd", function()
+t.test("only the exact folder counts as trusted; an untrusted repo gets no cwd", function()
   local trusted = { ["/home/vm/dev"] = true }
-  t.ok(A.is_trusted("/home/vm/dev/x/y", trusted))
+  t.ok(A.is_trusted("/home/vm/dev", trusted))
+  t.ok(not A.is_trusted("/home/vm/dev/x", trusted), "a parent's trust isn't inherited")
   t.ok(not A.is_trusted("/tmp/x", trusted))
-  t.eq(A.choose_cwd("/home/vm/dev/repo", trusted), "/home/vm/dev/repo")
+  t.eq(A.choose_cwd("/home/vm/dev", trusted), "/home/vm/dev")
   t.eq(A.choose_cwd("/tmp/repo", trusted), nil)
 end)
 
@@ -248,7 +249,7 @@ write(repo .. "/widgets.json", rex.json.encode(cfg({
   { role = "orchestrator", prompt = "agents/o.md", autostart = true },
   { role = "reviewer", prompt = "agents/r.md", max = 2, autostart = true, reportsTo = "orchestrator" },
 }, { agentNamePrefix = "t-" })))
-write(tmp .. "/claude.json", rex.json.encode({ projects = { [tmp] = { hasTrustDialogAccepted = true } } }))
+write(tmp .. "/claude.json", rex.json.encode({ projects = { [tmp .. "/repo"] = { hasTrustDialogAccepted = true }, [tmp .. "/moved"] = { hasTrustDialogAccepted = true } } }))
 
 local launched = {}
 local env = {
@@ -383,7 +384,7 @@ t.test("an untrusted repo refuses to start and says how to trust it", function()
   local p3 = RT.project(repo .. "/widgets.json", env)
   local _, err = RT.open(p3, env, { role = "orchestrator", fresh = true })
   t.contains(err, "doesn't trust")
-  write(tmp .. "/claude.json", rex.json.encode({ projects = { [tmp] = { hasTrustDialogAccepted = true } } }))
+  write(tmp .. "/claude.json", rex.json.encode({ projects = { [tmp .. "/repo"] = { hasTrustDialogAccepted = true }, [tmp .. "/moved"] = { hasTrustDialogAccepted = true } } }))
 end)
 
 t.test("reports append and read back", function()

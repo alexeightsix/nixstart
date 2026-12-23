@@ -130,6 +130,29 @@ t.test("sessions is empty before anything starts", function()
   t.eq(#s.sessions, 0)
 end)
 
+t.test("a recorded agent pane counts as running; stop closes it and keeps the session", function()
+  local label = "agent: bt-reviewer"
+  local w = assert(rex.session.new_window{ focus = false, window_label = label, layout = rex.layout.block{
+    flavor = "com.superlogical.terminal.shell", label = label, options = { command = { "sleep", "600" }, cwd = tmp } } })
+  local sessions = { version = 1, sessions = { { role = "reviewer", n = 1, name = "bt-reviewer", cli = "claude",
+    sessionId = "11111111-2222-4333-8444-555555555555", cwd = repo, state = "active", openedTs = os.time(),
+    block_id = w.block_ids[1], window_id = w.window_id, createdAt = "2026-12-23T10:00:00Z", lastOpenedAt = "2026-12-23T10:00:00Z" } } }
+  write(repo .. "/.agents/sessions.json", rex.json.encode(sessions))
+  call(b, "refresh")
+  screen_with(b, "1/3")
+  local g = call(b, "get")
+  t.eq({ g.roles[2].running, g.roles[2].instances[1].state }, { 1, "starting" })
+  local r = call(b, "stop", { role = "reviewer" })
+  t.eq(r.name, "bt-reviewer")
+  local deadline = os.time() + 4
+  repeat rex.sleep(0.1) until rex.block(w.block_ids[1]) == nil or os.time() > deadline
+  t.eq(rex.block(w.block_ids[1]), nil, "the pane is closed")
+  screen_with(b, "0/3")
+  t.eq(call(b, "sessions").sessions[1].state, "active", "the session stays, to resume")
+  write(repo .. "/.agents/sessions.json", rex.json.encode({ version = 1, sessions = {} }))
+  call(b, "refresh")
+end)
+
 t.test("tab cycles views; p shows the prompts with each role's settings", function()
   key(b, "tab")
   screen_with(b, "[reports]")
