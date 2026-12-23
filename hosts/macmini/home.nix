@@ -1,5 +1,5 @@
-# home-manager for the Mac user: Rex's terminfo and config, git from shared/,
-# and Raycast script commands for the tools Vicinae launched on Linux/Windows.
+# home-manager for the Mac user: Rex's terminfo and config, git and Neovim
+# from shared/.
 { inputs, ... }:
 {
   imports = [ inputs.rex.homeManagerModules.default ];
@@ -19,20 +19,6 @@
 
   # Neovim config from shared/, like the ~/.config/nvim junction on Windows.
   xdg.configFile."nvim".source = ../../shared/nvim;
-
-  # Raycast > Settings > Extensions > Script Commands > Add Directory:
-  # ~/.config/raycast/scripts. Then "last set" opens the newest Live set.
-  xdg.configFile."raycast/scripts/ableton-last-set.sh" = {
-    executable = true;
-    text = ''
-      #!/bin/bash
-      # @raycast.schemaVersion 1
-      # @raycast.title Ableton Last Set
-      # @raycast.mode silent
-      # @raycast.packageName Music
-      exec /run/current-system/sw/bin/ableton-last-set
-    '';
-  };
 
   home.stateVersion = "26.11";
 }

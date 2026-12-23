@@ -46,13 +46,15 @@ What the studio PC has and how it's wired, as recorded in past chats. Install st
 
 ## Projects
 
+- **demo1** (`Desktop\dev\demo1\demo1 Project`, 1.42 GB, Dec 17–20, 2026): the newest and biggest project, 46 guitar takes plus Guitar FX recordings; `demo1 takes split.als` was the last set open. It exists only in `Desktop\dev`.
+- **`Desktop\dev` (Dec 20, 2026, 2.5 GB)** gathers every project for a Google Drive upload that was never confirmed: beat3 Dry, demo1, LiveGuitar (the original crashing `beat3.als`), FreeBass, Clips, Live Recordings and a User Library copy. The Mac migration copies from here: see [`mac/README.md`](../../../mac/README.md#0-before-leaving-windows).
 - **beat3** (`beat3.als`): GUITARS group (5 R / 6 L), 3 INT BRK, 7 BASS, DRUMS; TONEX on guitars and bass. Crashes on Ctrl+Alt+M and has TONEX noise (see Troubleshooting).
 - **beat3 Dry**: `Documents\Codex\2026-11-12\if-i\outputs\beat3 Dry Project\beat3 Dry.als`, a copy without effects (SSD5 kept), plus `withBell.als` and `withBell rebuilt.als`. The withBell song became **Mango Chili** (cover art: `Documents\Codex\2026-12-06\x20-mango-and-chili\outputs\mango-chili-covers.zip`).
 - **Moon Marauder** (`moon.als`, same folder): guitar `Moon Marauder.mp3`, 95 BPM, 3:27, two guitar tracks (the second is the same file two bars later), Drums with SSD5 + Drum Buss. Sections: A 1, B 9, C 17, D 25, Break 41, C 42, D 50, A 67, B 75 (A vs B least certain).
 - **moon fill trimmed** (`moon fill trimmed.als`, same folder): the current Moon Marauder set (Dec 16, 2026), 40 bars plus a guitar fade, with Drums, Guitar and Cheap Bass (off). **moon fill trimmed - short cymbals.als** is a copy with every crash and hi-hat note shortened to 1/32, plus the level and master-chain work. Test masters are in `Downloads\level-check` (`moon marauder master 4.mp3` is the last: −10.3 LUFS, peak −0.87 dB).
 - Other Moon copies made Dec 12, 2026 by editing the `.als` directly: `moon velocity.als` (re-velocitized), `moon takes.als` / `moon takes loop.als` (165 drum takes), `moon fills.als` (Combo 1–20), `moon fill rec.als`, `moon fill loop.als`, `moon roll.als` (3-stroke roll at 28.4).
 - **Playability check (Dec 16):** Moon Marauder's drums have hits a drummer couldn't play (three or four limbs at 2.4.3, 16.1.1, 16.4.1–2 and in the outro crashes; crowded ruffs in bars 17–24 and 32). Nothing was changed.
-- Older: Pro Tools sessions "Punk Rock Guitar" and "Guitar Preset"; a guitar MP3 at `Documents\Codex\2026-10-25\cont\outputs\Untitled.mp3`; TONEX guitar-track instructions at `Documents\Codex\2026-11-05\make\outputs\Ableton_Guitar_TONEX_Instructions.md`.
+- Older: Pro Tools sessions "Punk Rock Guitar" and "Guitar Preset"; a guitar MP3 at `Documents\Codex\2026-10-25\cont\outputs\punk rock riff #1.mp3` (was `Untitled.mp3`); TONEX guitar-track instructions at `Documents\Codex\2026-11-05\make\outputs\Ableton_Guitar_TONEX_Instructions.md`.
 
 ## Custom tools
 
@@ -76,7 +78,7 @@ What the studio PC has and how it's wired, as recorded in past chats. Install st
 ### EQ Trainer (Dec 15, 2026)
 
 - A browser ear-training game: match a hidden EQ across 8 bands (63 Hz–8 kHz, ±12 dB), with your own MP3/WAV files. JavaScript + Web Audio on Node: `npm start` in its folder, then http://localhost:8787. Keys: 1 target, 2 your EQ, H hint, Enter submit, N next, Space play/stop.
-- It was built in a Claude scratch folder and **wasn't found on disk on Dec 17, 2026**, so it is probably lost.
+- It was built in a Claude scratch folder. The Dec 17 note called it lost, but on Dec 22, 2026 it was still there, with all 140 tests passing: `AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\scratch-workspaces\5f39f95d-38ba-4800-b08c-ebe64f657b3a\cc466206-a77b-4159-89d6-ae57d68ad30b\scratch-2026-12-15-21d671\eq-trainer`. The Claude app deletes old scratch folders, so copy it somewhere durable. It runs on the Mac unchanged (Node).
 
 ### a2 (Codex DAW project)
 
@@ -86,7 +88,7 @@ What the studio PC has and how it's wired, as recorded in past chats. Install st
 
 - For swapping tracks with a friend on Cubase: shared tracks go as WAV stems from bar 1 plus a manifest (tempo, time signature, sample rate). Rust server + Python agent `dawsync.py` (push, pull, log, resolve). Incoming tracks arrive read-only as `incoming/<owner>/[LOCKED] Name.wav`; only a track's owner can change it.
 - Flags plug-in conflicts (e.g. `--requires ToneX` → use printed audio or ask for a dry stem) and blocks sample-rate mismatches.
-- Never tested with real bounces or across two PCs. The project folder was deleted with its session.
+- Never tested with real bounces or across two PCs. The source was still on disk on Dec 22, 2026, in `scratch-2026-12-06-25ce0c` beside the EQ Trainer folder above (with SQLite storage, a web UI, version history and chat): copy it before the Claude app cleans it up.
 
 ## Desktop workflow for music
 

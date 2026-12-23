@@ -27,6 +27,7 @@
       "rust"
     ];
     databases = false;
-    agents = true;
+    # The agent CLIs come from flakes with no aarch64-linux build (pi).
+    agents = false;
   };
 }

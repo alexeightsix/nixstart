@@ -245,6 +245,27 @@
         "type": "github"
       }
     },
+    "nix-darwin": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797826184,
+        "narHash": "sha256-F3Q/AtsAfCZYh64tM68Z9QYr+jjX+nSj7g2GjlFd0eo=",
+        "owner": "nix-darwin",
+        "repo": "nix-darwin",
+        "rev": "b5cf18e386c429d26c9e53d47b03da68cf2121a0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-darwin",
+        "ref": "master",
+        "repo": "nix-darwin",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1772736753,
@@ -531,6 +552,7 @@
         "ghostty": "ghostty",
         "hex": "hex",
         "home-manager": "home-manager_3",
+        "nix-darwin": "nix-darwin",
         "nixpkgs": "nixpkgs_4",
         "nixpkgs-vm": "nixpkgs-vm",
         "rex": "rex",

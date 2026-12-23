@@ -69,6 +69,13 @@
     # patched Wine comes from its Cachix cache (system/nix/settings.nix).
     rex-wine.url = "github:b0o/rex-wine-flake";
 
+    # nix-darwin for the Mac mini (hosts/macmini). Master follows
+    # nixpkgs-unstable, like the nixpkgs input above.
+    nix-darwin = {
+      url = "github:nix-darwin/nix-darwin/master";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Hex, local voice dictation, with its home-manager module used in
     # home/desktop/apps/hex.nix. Follows nixpkgs: on its own pinned glibc it
     # finds no Vulkan adapter and its window never opens (upstream docs/nix.md).
@@ -115,11 +122,11 @@
       #
       # home-manager comes along as a NixOS module so `nixos-rebuild switch`
       # does both halves.
-      mkMachine =
-        machine:
-        let
-          system = "x86_64-linux";
-        in
+      #
+      # `utm`, the UTM guest on the Mac mini, is the same modules on
+      # aarch64-linux (Apple Silicon); mkMachineFor takes the platform.
+      mkMachineFor =
+        system: machine:
         lib.nixosSystem {
           inherit system;
           specialArgs = { inherit inputs; };
@@ -139,12 +146,15 @@
           ];
         };
 
+      mkMachine = mkMachineFor "x86_64-linux";
+
       laptop = mkMachine ./system/machine-laptop.nix;
       studio = mkMachine ./system/machine-studio.nix;
+      utm = mkMachineFor "aarch64-linux" ./system/machine-utm.nix;
     in
     {
       nixosConfigurations = {
-        inherit laptop studio;
+        inherit laptop studio utm;
 
         # The VM: its own small config with none of the laptop's modules.
         # nixos-rebuild switch --flake ~/nixstart#vm --target-host root@vm
@@ -156,6 +166,29 @@
             inherit (inputs) rex;
           };
         };
+      };
+
+      # The Mac mini: nix-darwin + home-manager, Homebrew casks for GUI apps
+      # (hosts/macmini, mac/README.md).
+      # sudo darwin-rebuild switch --flake ~/nixstart#macmini
+      darwinConfigurations.macmini = inputs.nix-darwin.lib.darwinSystem {
+        specialArgs = {
+          inherit inputs self;
+          user = "alex"; # the short name of the account made in Setup Assistant
+          rev = self.rev or self.dirtyRev or null;
+        };
+        modules = [
+          ./hosts/macmini
+          home-manager.darwinModules.home-manager
+          {
+            home-manager = {
+              useGlobalPkgs = true;
+              useUserPackages = true;
+              backupFileExtension = "backup";
+              extraSpecialArgs = { inherit inputs self; };
+            };
+          }
+        ];
       };
 
       formatter = forAllSystems (system: (pkgsFor system).nixfmt);

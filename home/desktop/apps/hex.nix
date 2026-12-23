@@ -10,7 +10,8 @@
   imports = [ inputs.hex.homeManagerModules.hex ];
 
   programs.hex = {
-    enable = true;
+    # Upstream ships x86_64 binaries only, so not on utm (aarch64).
+    enable = pkgs.stdenv.hostPlatform.isx86_64;
     # Upstream's binary, not a source build (packages/hex).
     package = pkgs.hex-bin;
     autostart = true;

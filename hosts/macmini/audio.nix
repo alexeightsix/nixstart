@@ -10,34 +10,11 @@
 #
 # No Focusrite package: the Scarlett Solo 3rd Gen is class compliant on macOS
 # and Focusrite Control doesn't support it, so it needs no driver.
-{ pkgs, ... }:
-let
-  # Ableton Last Set, the Windows launcher (snapshot/desktop/AbletonLastSet)
-  # for the Mac: opens the newest saved Live set. Live, already open, asks to
-  # save the current set and then loads it. Raycast finds it as a script
-  # command (home.nix) and it is on PATH as `ableton-last-set`.
-  abletonLastSet = pkgs.writeShellApplication {
-    name = "ableton-last-set";
-    text = ''
-      newest=$(find "$HOME/Music" "$HOME/Documents" "$HOME/Desktop" "$HOME/Downloads" \
-          -name '*.als' -type f \
-          -not -path '*/Backup/*' -not -path '*/User Library/*' \
-          -not -path '*/Factory Packs/*' -not -path '*/Packs/*' \
-          -print0 2>/dev/null \
-        | xargs -0 stat -f '%m %N' 2>/dev/null \
-        | sort -rn | head -n 1 | cut -d' ' -f2-)
-      if [ -z "$newest" ]; then
-        open -a "Ableton Live 12 Suite"
-      else
-        echo "Opening $newest"
-        open -a "Ableton Live 12 Suite" "$newest"
-      fi
-    '';
-  };
-in
+#
+# The Windows Ableton Last Set launcher has no Mac version here (Live can't
+# reopen the last set by itself): use File > Open Recent Set.
+{ ... }:
 {
-  environment.systemPackages = [ abletonLastSet ];
-
   homebrew.casks = [
     # Live 12 Suite, the licence bought for Windows (authorize in the app or
     # with an offline .auz from the Ableton account). 12.4.17, same as Windows.

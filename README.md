@@ -46,6 +46,19 @@ nixos-rebuild switch --flake .#vm --target-host root@vm
 `vm` is also its user account and its name on Tailscale. Until December 2026 it was
 called `studio`, which is now the desktop's name.
 
+### The Mac
+
+`macmini` is an Apple Silicon Mac mini, the music machine (Ableton Live, moved over
+from Windows) and a daily driver: nix-darwin + home-manager in `hosts/macmini`, with
+GUI apps from Homebrew casks and AeroSpace as its i3. `utm` is a Linux desktop in a
+UTM VM on it: the `system/` and `home/` modules above, on aarch64-linux. Setup,
+the audio move and the VM install are in [`mac/README.md`](mac/README.md).
+
+```sh
+sudo darwin-rebuild switch --flake ~/nixstart#macmini    # on the Mac
+sudo nixos-rebuild switch --flake ~/nixstart#utm         # inside the VM
+```
+
 ### Tailscale
 
 Every device is on one private Tailscale network, where they reach each other by

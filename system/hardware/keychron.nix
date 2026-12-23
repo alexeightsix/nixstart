@@ -1,5 +1,6 @@
 # hidraw access to the Keychron K2 Pro so VIA can flash its layout.
 {
+  lib,
   pkgs,
   ...
 }:
@@ -13,5 +14,6 @@
   nixstart.system.user.extraGroups = [ "plugdev" ];
 
   # VIA is the flashing tool the layout in keyboard/ is written for.
-  environment.systemPackages = [ pkgs.via ];
+  # x86_64 only, so not on utm (aarch64).
+  environment.systemPackages = lib.optional (lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.via) pkgs.via;
 }
