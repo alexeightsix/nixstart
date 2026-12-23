@@ -453,3 +453,33 @@ Every milestone follows the repo rules: tests, `README.md`, `AGENTS.md`, a
 - **D5, merge order**: should `feat/work-queue` merge before M3? The review
   flow targets its API, with today's `/api/review` as the fallback.
 - **D6, logs placement**: a split below the canvas (proposed) or its own tab?
+
+## 10. M1 spike results (December 23, 2026)
+
+A thin read-only prototype is in `widgets/blockwire/`. It has
+`com.agentwidgets.blockwire.workspace` (the canvas) and
+`com.agentwidgets.blockwire.tree`, polling `127.0.0.1:7070` with HEAD and
+never writing. Model tests pass (`scripts/test.sh blockwire`). Screenshots:
+`widgets/blockwire/screenshots/{routes,pipeline,tree,synced,editor-down}.png`.
+
+Verified:
+- **Panes share module state.** Two blocks of one plugin share one hub: both
+  report `loads: 1`, and Enter in the tree moved the canvas to that step. The
+  hub design in §3 works, with no hidden controller block.
+- **Decoding is cheap.** my-app's 511 KB `project.json` decodes in 9–113 ms
+  (82 ms typical with the screenshot server busy) and indexes in under 10 ms.
+  A full refetch on each version change is fine for M1. headless-ui's view
+  models remain the long-term answer.
+- **A three-pane session works.** A session named `my-app` with labelled
+  `bw:canvas`, `bw:tree` and `bw:agents` splits was built through `rex block
+  new --split --label`. `rex session new` also creates a default shell pane,
+  and the opener should reuse it (relabel it to `bw:agents`) instead of
+  leaving it.
+- **Only one sleep loop.** A second `rex.after` loop started while another is
+  in `rex.sleep` never ran, so the second hub stayed "connecting". The fix is
+  one plugin-wide poll loop that serves every hub. Recorded in
+  `docs/lua-block-api.md`.
+- **Mouse**: `on.mouse` handlers are wired (see §3, Interaction).
+
+Not in the spike: the SSE push channel (polling only), the agents pane, the
+Inspector, review, the start-server key, and labels-based idempotency.
