@@ -225,6 +225,10 @@ t.test("dependency_problems names what is missing and whether gathering can work
   local custom = m.dependency_problems({ claude = true, jq = true, gh = true }, true)
   t.eq({ #custom.problems, custom.blocked }, { 0, false }, "a custom gatherer only needs setsid")
   t.eq(m.dependency_problems({ setsid = true }, true).blocked, true)
+  local nosh = m.dependency_problems({ sh = true }, true)
+  t.eq(nosh.blocked, true, "a custom gatherer still needs sh")
+  t.contains(nosh.problems[1], "sh isn't installed (not on the Rex server's PATH or in the usual places)")
+  t.eq(m.need_names(), { "claude", "jq", "setsid", "sh", "gh" })
 end)
 
 t.test("cached_at and context come from the files", function()

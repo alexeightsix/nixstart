@@ -18,12 +18,14 @@ within a second.
 
 - **Flavors:** `com.agentwidgets.blockwire.workspace` and
   `com.agentwidgets.blockwire.tree` (plugin `com.agentwidgets.blockwire`,
-  version 1.0.0).
+  version 1.0.1).
 - **Needs:**
   - a Rex server 1.1.0-preview.2 or newer with this repo's plugins;
-  - `curl`: on the Rex server's PATH, or in `/run/current-system/sw/bin`,
-    `/etc/profiles/per-user/$USER/bin`, `~/.nix-profile/bin`, `/usr/local/bin`
-    or `/usr/bin` (a Rex systemd user service's PATH has no curl). Without it
+  - `curl`, found by absolute path (`scripts/lib/find_program.lua`): on the
+    Rex server's PATH, or in `/run/current-system/sw/bin`,
+    `/etc/profiles/per-user/$USER/bin`, `~/.nix-profile/bin`, `/usr/local/bin`,
+    `/usr/bin`, `/bin` or `~/.local/bin` (a Rex systemd user service's PATH has
+    no curl). `get` gives its path as `curl`. Without it
     the pane says so instead of "editor down";
   - a blockwire editor on a loopback address.
   `rex block types | grep blockwire` shows whether the widget is available.
@@ -55,7 +57,7 @@ Workspace options:
 | --- | --- | --- | --- |
 | `editor` | string | `http://127.0.0.1:7070` | The editor's URL. Only a loopback `http` URL is accepted (127.0.0.1, localhost, [::1]); anything else is shown as an error and never polled |
 | `project` | string | none | The project file's absolute path. Used only by "start it" on the editor-down screen. `widgets.json` sets it from the child's `file` |
-| `serve` | array | `["blockwire","serve","-project","{project}","-addr","{addr}"]` | The argv that "start it" runs, never through a shell. `{project}` and `{addr}` are replaced inside each argument |
+| `serve` | array | `["blockwire","serve","-project","{project}","-addr","{addr}"]` | The argv that "start it" runs in a new tab, as a list (never a shell string), its program by absolute path when it can be found (the Rex service's PATH can be bare). `{project}` and `{addr}` are replaced inside each argument |
 | `follow_editor` | boolean | `false` | Reserved for M2 (moving the web editor along) |
 | `poll` | number | `1` | Seconds between version checks while the live stream is down |
 | `title` | string | none | Reserved |

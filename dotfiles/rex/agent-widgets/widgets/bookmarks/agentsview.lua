@@ -11,6 +11,8 @@
 --   A.link(bm, { base?, fetch? })     -> { url, session_id, ordinal? }, or nil, err
 --   A.alive(base)                     -> true when agentsview answers /api/ping
 --   A.open(url)                       -> true, or nil, err (xdg-open, detached)
+--   A.open_argv(url)                  -> the argv A.open runs, or nil, err
+--   A.programs()                      -> { curl, setsid, xdg-open }: absolute paths, or nil
 --
 -- Settings, from the environment of the Rex server:
 --   AGENTWIDGETS_AGENTSVIEW_URL    base URL, default http://127.0.0.1:8090. Must be
@@ -18,9 +20,14 @@
 --   AGENTWIDGETS_AGENTSVIEW_TOKEN  optional bearer token. curl reads it from its
 --                                  environment (--variable), so it never appears in argv.
 --
--- Every command runs as an argv list through A.run (rex.exec); tests replace
--- A.run or pass their own fetch. Calls that wait can't run inside pcall, so
+-- Every command runs as an argv list through A.run, which finds the program by
+-- absolute path (scripts/lib/find_program.lua: the Rex service's PATH can be
+-- bare) and runs it with rex.exec; A.find looks a program up. Tests replace
+-- A.run and A.find or pass their own fetch. Calls that wait can't run inside pcall, so
 -- nothing here waits inside one.
+
+local here = (... or ""):match("^(.*)%.agentsview$") or (debug.getinfo(1, "S").source:match("^@?(.-)/[^/]+%.lua$") or "widgets/bookmarks"):gsub("/", ".")
+local F = require(here:gsub("widgets%.bookmarks$", "") .. "scripts.lib.find_program")
 
 local A = {}
 
@@ -36,7 +43,8 @@ local function env(k)
   if v and v ~= "" then return v end
 end
 
-function A.run(argv) return rex.exec(argv) end
+function A.run(argv, opts) return F.exec(argv, opts) end
+function A.find(name) return F.find(name) end
 
 -- The agentsview base URL, checked: http or https, a loopback host, an
 -- optional port and an optional plain path. No user, query or fragment.
@@ -172,15 +180,35 @@ function A.alive(base)
   return (code >= 200 and code < 300) or code == 401 or code == 403
 end
 
--- Open a URL in the user's browser. setsid -f detaches it, because a command
--- rex.exec starts is ended when the callback that started it returns.
+-- The argv that opens url in the browser: xdg-open by absolute path, under
+-- `setsid -f` when there is one (setsid detaches it, because a command
+-- rex.exec starts is ended when the callback that started it returns).
+-- Returns argv, or nil, err when xdg-open can't be found.
+function A.open_argv(url)
+  local xdg = A.find("xdg-open")
+  if not xdg then return nil, F.message("xdg-open") .. ", so no browser can be opened" end
+  local setsid = A.find("setsid")
+  if setsid then return { setsid, "-f", xdg, url } end
+  return { xdg, url }
+end
+
+-- Open a URL in the user's browser. xdg-open is a shell script that runs
+-- more programs, so it gets a full PATH (F.child_env), not the server's.
 function A.open(url)
   if type(url) ~= "string" or not url:match("^https?://") then return nil, "not a web URL: " .. tostring(url) end
-  local r, err = A.run{ "setsid", "-f", "xdg-open", url }
-  if type(r) ~= "table" then r, err = A.run{ "xdg-open", url } end
+  local argv, aerr = A.open_argv(url)
+  if not argv then return nil, aerr end
+  local opts = { env = F.child_env() }
+  local r, err = A.run(argv, opts)
+  if type(r) ~= "table" and #argv == 4 then r, err = A.run({ argv[3], url }, opts) end
   if type(r) ~= "table" then return nil, "xdg-open could not run: " .. tostring(err) end
   if not r.ok then return nil, "xdg-open failed: " .. ((r.stderr or ""):match("[^\n]+") or ("exit " .. tostring(r.code))) end
   return true
+end
+
+-- Where each program the agentsview link needs was found (nil: not found).
+function A.programs()
+  return { curl = A.find("curl"), setsid = A.find("setsid"), ["xdg-open"] = A.find("xdg-open") }
 end
 
 return A

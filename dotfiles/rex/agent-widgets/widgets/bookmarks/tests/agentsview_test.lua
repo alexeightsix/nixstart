@@ -225,10 +225,19 @@ t.test("alive wants 2xx (or 401/403) from /api/ping", function()
   A.run = real_run
 end)
 
-t.test("open runs xdg-open detached, as argv", function()
-  local calls = stub_run{ ok = true, code = 0 }
+local real_find = A.find
+local function stub_find(have)
+  A.find = function(name) return have[name] and ("/sw/bin/" .. name) or nil end
+end
+
+t.test("open runs xdg-open detached, as argv, both by absolute path", function()
+  stub_find{ setsid = true, ["xdg-open"] = true }
+  local calls = {}
+  A.run = function(argv, opts) calls[#calls + 1] = { argv = argv, opts = opts } return { ok = true, code = 0 } end
   t.ok(A.open(BASE .. "/sessions/" .. SID .. "?msg=3"))
-  t.eq(calls[1], { "setsid", "-f", "xdg-open", BASE .. "/sessions/" .. SID .. "?msg=3" })
+  t.eq(calls[1].argv, { "/sw/bin/setsid", "-f", "/sw/bin/xdg-open", BASE .. "/sessions/" .. SID .. "?msg=3" })
+  -- xdg-open runs more programs: it gets a full PATH, not the server's.
+  t.contains(calls[1].opts.env.PATH, "/run/current-system/sw/bin")
   local ok, err = A.open("-a evil")
   t.eq(ok, nil)
   t.contains(err, "not a web URL")
@@ -237,7 +246,26 @@ t.test("open runs xdg-open detached, as argv", function()
   ok, err = A.open(BASE)
   t.eq(ok, nil)
   t.contains(err, "no browser")
-  A.run = real_run
+  A.run, A.find = real_run, real_find
+end)
+
+t.test("open without setsid runs xdg-open alone; without xdg-open it says so and runs nothing", function()
+  stub_find{ ["xdg-open"] = true }
+  t.eq(A.open_argv(BASE), { "/sw/bin/xdg-open", BASE })
+  stub_find{ setsid = true }
+  local calls = stub_run{ ok = true, code = 0 }
+  local ok, err = A.open(BASE)
+  t.eq(ok, nil)
+  t.contains(err, "xdg-open isn't on the Rex server's PATH or in the usual places")
+  t.eq(#calls, 0)
+  A.run, A.find = real_run, real_find
+end)
+
+t.test("programs finds curl and setsid by absolute path", function()
+  local p = A.programs()
+  t.eq(p.curl:sub(1, 1), "/")
+  t.eq(p.curl:match("[^/]+$"), "curl")
+  t.eq(p.setsid:sub(1, 1), "/")
 end)
 
 t.test("against a closed port, agentsview isn't alive and fetch fails", function()

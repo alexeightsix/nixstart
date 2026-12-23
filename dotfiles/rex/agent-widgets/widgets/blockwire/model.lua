@@ -21,7 +21,7 @@ end
 
 -- The curl argv for one editor request: "get" (GET /api/project), "head"
 -- (HEAD /api/project, for X-Project-Version) or "events" (the SSE stream).
--- `curl` is the program (an absolute path from find_program); `editor` must be
+-- `curl` is the program (blockwire.lua resolves it through find_program); `editor` must be
 -- a URL that editor_url accepted, so it is the last argument and never a flag.
 local REQUESTS = {
   get = { { "-s", "-m", "15" }, "/api/project" },
@@ -34,34 +34,6 @@ function M.curl_argv(curl, editor, kind)
   for _, a in ipairs(r[1]) do argv[#argv + 1] = a end
   argv[#argv + 1] = editor .. r[2]
   return argv
-end
-
--- Where to look for a program the Rex server's PATH lacks. A Rex server run as
--- a systemd user service gets a PATH of coreutils, findutils, grep, sed and
--- systemd only, so a bare "curl" fails there and every poll reads as "down".
-function M.fallback_dirs(home, user)
-  local dirs = { "/run/current-system/sw/bin" }
-  if user and user ~= "" then dirs[#dirs + 1] = "/etc/profiles/per-user/" .. user .. "/bin" end
-  if home and home ~= "" then
-    dirs[#dirs + 1] = home .. "/.nix-profile/bin"
-    dirs[#dirs + 1] = home .. "/.local/state/nix/profile/bin"
-  end
-  for _, d in ipairs({ "/nix/var/nix/profiles/default/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin" }) do
-    dirs[#dirs + 1] = d
-  end
-  return dirs
-end
-
--- The absolute path of program `name`: the first absolute dir of `path` (a
--- ":"-separated PATH), then of `extra`, where exists(file) is true; or nil.
-function M.find_program(name, path, extra, exists)
-  for dir in (path or ""):gmatch("[^:]+") do
-    if dir:sub(1, 1) == "/" and exists(dir .. "/" .. name) then return dir .. "/" .. name end
-  end
-  for _, dir in ipairs(extra or {}) do
-    if exists(dir .. "/" .. name) then return dir .. "/" .. name end
-  end
-  return nil
 end
 
 -- Index a project: blocks by id, children by parent, wires in/out.

@@ -12,6 +12,7 @@
 
 local here = (... or ""):match("^(.*)%.transcripts$") or (debug.getinfo(1, "S").source:match("^@?(.-)/[^/]+%.lua$") or "widgets/bookmarks"):gsub("/", ".")
 local M = require(here .. ".model")
+local F = require(here:gsub("widgets%.bookmarks$", "") .. "scripts.lib.find_program")
 
 local T = {}
 
@@ -30,10 +31,12 @@ function T.dirs(over)
   }
 end
 
+-- sh by absolute path, and a PATH for the script's grep and find: the Rex
+-- service's PATH can be bare (no sh at all). See scripts/lib/find_program.lua.
 local function sh(script, ...)
   local argv = { "sh", "-c", script, "sh" }
   for _, a in ipairs({ ... }) do argv[#argv + 1] = a end
-  local r = rex.exec(argv)
+  local r = F.exec(argv, { env = F.child_env() })
   if type(r) ~= "table" then return "" end
   return r.stdout or ""
 end

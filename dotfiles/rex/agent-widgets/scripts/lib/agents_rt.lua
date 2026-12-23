@@ -15,6 +15,7 @@
 
 local lib_prefix = (... or "scripts.lib.agents_rt"):gsub("agents_rt$", "")
 local A = require(lib_prefix .. "agents")
+local F = require(lib_prefix .. "find_program")
 
 local RT = {}
 
@@ -49,9 +50,12 @@ function RT.now()
   return { iso = os.date("!%Y-%m-%dT%H:%M:%SZ"), ts = os.time() }
 end
 
+-- Every command by absolute path (find_program.lua): in the orchestrator
+-- plugin the PATH is the Rex service's, which can be bare (no sh, git,
+-- uuidgen or rex on it). A missing program comes back as code 127.
 local function exec(env, argv)
-  local r = env.rex.exec(argv)
-  return r or {}
+  local r, err = F.default():run(env.rex.exec, argv)
+  return r or { code = 127, stdout = "", stderr = tostring(err or "") }
 end
 
 -- The resolved, absolute path of an existing file or folder, or nil.
@@ -112,6 +116,24 @@ local function exclude_state(env, dir)
   end
 end
 
+-- Where each agent CLI the project declares (claude, codex, gemini) was
+-- found, in p.clis (false: not found). A missing one is a problem: say so
+-- rather than open tabs that fail. Tabs still run the CLI by name through
+-- the user's login shell (its PATH is the user's, unlike the Rex service's).
+function RT.check_clis(p)
+  p.clis = {}
+  for _, a in ipairs(p.decl.agents) do
+    local cli = a.cli or "claude"
+    if p.clis[cli] == nil then
+      p.clis[cli] = F.find(cli) or false
+      if not p.clis[cli] then
+        p.problems[#p.problems + 1] = F.message(cli) .. ": tabs for " .. a.role
+          .. " run it through your login shell, which may not find it either"
+      end
+    end
+  end
+end
+
 -- Load a project: its declaration, its repo id and its session records.
 -- Creates .agents/ (and the repo id) on first use.
 function RT.project(json_path, env)
@@ -131,6 +153,7 @@ function RT.project(json_path, env)
   for _, m in ipairs(p.decl.problems) do p.problems[#p.problems + 1] = m end
   p.records = {}
   if #p.decl.agents == 0 then return p end
+  RT.check_clis(p)
   -- .agents/ is local state. If git tracks any of it, a clone could ship
   -- forged records or reports, so nothing starts until it's untracked.
   local tracked = (exec(env, { "git", "-C", dir, "ls-files", "--", A.STATE_DIR }).stdout or ""):gsub("%s+$", "")
@@ -404,7 +427,7 @@ local function focus_window(env, window_id)
     env.rex.call("session.focus_window", { session_id = env.session_id, window_id = window_id })
   else
     -- The plugin has no session to call it in; the CLI finds the window's.
-    env.rex.exec({ env.rex_bin or "rex", "window", "focus", window_id })
+    exec(env, { env.rex_bin or "rex", "window", "focus", window_id })
   end
 end
 

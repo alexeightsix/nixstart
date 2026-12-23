@@ -22,6 +22,7 @@
 
 local here = (debug.getinfo(1, "S").source:match("^@?(.-)/[^/]+%.lua$") or "widgets/wtf"):gsub("/", ".")
 local M = require(here .. ".model")
+local F = require(here:gsub("widgets%.wtf$", "") .. "scripts.lib.find_program")
 
 local FLAVOR = "com.agentwidgets.wtf.wtf"
 local WIDE = 100            -- below this many columns, list and detail take turns
@@ -66,11 +67,16 @@ local function json_file(path)
   return denull(v)
 end
 
-local function exec(argv)
+-- Programs run by absolute path (scripts/lib/find_program.lua): the Rex
+-- service's PATH can be bare (no sh, setsid, claude, jq or gh on it). Shell
+-- scripts get a full PATH in their environment (F.child_env): the server's
+-- PATH, then the usual bin folders, so setsid, the gatherer and the programs
+-- it runs (claude, jq, gh, flock) are found the same way.
+local function exec(argv, opts)
   -- rex.exec waits for the command, and waiting isn't allowed inside pcall,
   -- so it is called bare. A missing command comes back as a non-zero code.
-  local r = rex.exec(argv)
-  return r or { code = -1, stdout = "", stderr = "" }
+  local r, err = F.exec(argv, opts)
+  return r or { code = -1, stdout = "", stderr = tostring(err or "") }
 end
 
 -- The plugin runs from the config folder, so this file's path may be relative.
@@ -142,7 +148,8 @@ end
 
 local function scan_cached(self)
   local set = {}
-  local r = exec({ "sh", "-c", 'for f in "$1"/*/ticket.json; do [ -e "$f" ] && basename "$(dirname "$f")"; done; true', "sh", self.cache.dir })
+  local r = exec({ "sh", "-c", 'for f in "$1"/*/ticket.json; do [ -e "$f" ] && basename "$(dirname "$f")"; done; true', "sh", self.cache.dir },
+    { env = F.child_env() })
   for id in (r.stdout or ""):gmatch("[^\n]+") do set[id] = true end
   self.cache.cached = set
 end
@@ -205,7 +212,8 @@ local function start_job(self, kind, id)
   -- plain `cmd &` dies with it. setsid -f forks the gatherer into its own
   -- session, and the outer shell waits until the child has written a ready
   -- file (so it has left the group) before returning; otherwise rex.exec can
-  -- kill it before setsid() runs.
+  -- kill it before setsid() runs. sh is found by absolute path, and setsid,
+  -- the inner sh and the gatherer's programs through the full PATH it gets.
   local argv = { "sh", "-c", [[
 ready="$3/status/.spawn-$$"
 rm -f "$ready"
@@ -215,7 +223,7 @@ while [ ! -s "$ready" ] && [ $i -lt 150 ]; do sleep 0.02; i=$((i + 1)); done
 [ -s "$ready" ] || { echo "the gatherer didn't start" >&2; exit 1; }
 rm -f "$ready"]], "sh", self.cache.gatherer, kind, self.cache.dir }
   if id then argv[#argv + 1] = id end
-  local r = exec(argv)
+  local r = exec(argv, { env = F.child_env() })
   j.starting = nil
   if r.code ~= 0 then
     if self.cache.jobs[job] == j then self.cache.jobs[job] = nil end
@@ -688,10 +696,15 @@ function M.declare()
       self.cache.jobs, self.cache.status, self.cache.details, self.cache.cached = {}, {}, {}, {}
       self.cache.dir = cache_dir(self.options)
       self.cache.gatherer = self.options.gatherer or (widget_dir() .. "/bin/wtf-gather")
-      -- Check the programs gathering needs before anything can start a job.
-      local r = exec({ "sh", "-c", "for c in claude jq gh setsid; do command -v \"$c\" >/dev/null 2>&1 || echo \"$c\"; done; true" })
+      -- Check the programs gathering needs before anything can start a job, the
+      -- way they will be run: by absolute path, on PATH or in the usual places
+      -- (a shell's `command -v` would search the Rex service's bare PATH).
       local missing = {}
-      for c in (r.stdout or ""):gmatch("%S+") do missing[c] = true end
+      self.cache.programs = {}
+      for _, c in ipairs(M.need_names()) do
+        self.cache.programs[c] = F.find(c)
+        if not self.cache.programs[c] then missing[c] = true end
+      end
       self.cache.deps = M.dependency_problems(missing, self.options.gatherer ~= nil)
       exec({ "mkdir", "-p", self.cache.dir .. "/status" })
       local gi = self.cache.dir .. "/.gitignore"
@@ -721,7 +734,7 @@ function M.declare()
 
     methods = {
       get = {
-        description = "Return the widget's state: cache folder, scope, search, tab, selected ticket, ticket counts, the visible tickets (identifier, title, status, assignee), running jobs and connector status.",
+        description = "Return the widget's state: cache folder, scope, search, tab, selected ticket, ticket counts, the visible tickets (identifier, title, status, assignee), running jobs, connector status, missing programs (problems) and where each program it runs was found (programs).",
         args = { limit = "integer?" },
         run = function(self, a)
           local vis = visible(self)
@@ -736,7 +749,7 @@ function M.declare()
             selected = self.state.selected, total = #(self.cache.tickets or {}), visible = #vis, tickets = list,
             listed_at = self.cache.list_at and os.date("!%Y-%m-%dT%H:%M:%SZ", self.cache.list_at) or nil,
             jobs = job_summary(self), connectors = self.cache.connectors,
-            problems = (self.cache.deps or {}).problems or {},
+            problems = (self.cache.deps or {}).problems or {}, programs = self.cache.programs,
           }
         end,
       },

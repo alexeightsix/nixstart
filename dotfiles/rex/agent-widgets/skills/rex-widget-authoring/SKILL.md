@@ -33,6 +33,7 @@ widgets/NAME/
 skills/rex-widgets/SKILL.md    the usage skill: add a row and a short section
 tests/lib/t.lua                test helpers (t.test, t.eq, t.contains, t.raises)
 scripts/lib/term_svg.lua       capture HTML to SVG renderer
+scripts/lib/find_program.lua   finds programs by absolute path: use it for every exec
 scripts/test.sh, screenshots.sh, install.sh
 ```
 
@@ -87,11 +88,23 @@ scripts/test.sh, screenshots.sh, install.sh
    table, the methods table, how to name things, the events, and good habits.
    Add the widget to `skills/rex-widgets/SKILL.md`, and to the root README's
    widget table.
-8. **Verify.** `REX=/path/to/rex-1.1 scripts/test.sh` must pass. Run
+8. **Verify.** `REX=/path/to/rex-1.1 scripts/test.sh` must pass, and so must
+   `AGENTWIDGETS_BARE_PATH=1 scripts/test.sh NAME` (the Rex service's bare PATH). Run
    `rex config check init.lua` too.
 
 ## Gotchas that cost time
 
+- **Never exec a bare program name from a plugin.** The Rex systemd service
+  gives plugins a PATH of coreutils, findutils, grep, sed and systemd only: no
+  `sh`, `curl`, `git`, `docker`, `claude`, `setsid`. `rex.exec{ "curl", ... }`
+  fails in real use while every test passes. Use the shared finder:
+  `local F = require(here:gsub("widgets%.NAME$", "") .. "scripts.lib.find_program")`,
+  then `F.exec(argv, opts)` / `F.start(argv, opts)` instead of `rex.exec` /
+  `rex.exec.start`, `F.resolve(argv) or argv` for a terminal's `command`, and
+  `opts.env = F.child_env()` for a shell script so its own commands are found.
+  Say a missing program (`F.message(name)`) in the pane and in `get`. Run
+  `AGENTWIDGETS_BARE_PATH=1 scripts/test.sh NAME` too, which gives the test
+  server that bare PATH. See "A plugin's PATH" in reference.md.
 - **Coordinates are 1-based.** `frame:print(0, 0, s)` silently draws nothing.
 - **`cut_*` return two frames, in visual order**:
   `local body, footer = frame:cut_bottom(1)`.

@@ -171,10 +171,14 @@ it again. The ticket list refreshes every `refresh_minutes`.
 
 ### When something is missing
 
-WTF needs `claude`, `jq` and `setsid` (util-linux) to gather anything, and
+WTF needs `claude`, `jq`, `sh` and `setsid` (util-linux) to gather anything, and
 `gh` for the GitHub tab. It checks for them when it opens: a missing one is
 named in the list pane and on the Overview tab, with how to install it, and
-`get` reports it under `problems`.
+`get` reports it under `problems`. It looks for them by absolute path, on the
+Rex server's PATH and then in the usual bin folders (`/run/current-system/sw/bin`,
+`~/.nix-profile/bin`, `/usr/bin`, `~/.local/bin` and so on), because a Rex
+server run as a systemd service has almost nothing on its PATH; the gatherer
+gets that full PATH too.
 
 The Linear and Fathom connectors come from your claude.ai account
 (Settings › Connectors). Check what a headless run sees with:

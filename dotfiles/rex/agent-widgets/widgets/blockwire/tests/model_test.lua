@@ -99,19 +99,6 @@ t.test("curl_argv hands curl the editor URL with its port, last", function()
   end
 end)
 
-t.test("find_program looks on PATH, then in the fallback dirs", function()
-  local have = { ["/run/current-system/sw/bin/curl"] = true, ["/opt/x/curl"] = true }
-  local function exists(f) return have[f] == true end
-  local extra = M.fallback_dirs("/home/u", "u")
-  -- The systemd service PATH has no curl: the NixOS system profile is used.
-  t.eq(M.find_program("curl", "/nix/store/a-coreutils/bin:/nix/store/b-grep/bin", extra, exists),
-    "/run/current-system/sw/bin/curl")
-  t.eq(M.find_program("curl", "relative/bin:/opt/x:/usr/bin", extra, exists), "/opt/x/curl")
-  t.eq(M.find_program("curl", nil, extra, exists), "/run/current-system/sw/bin/curl")
-  t.eq(M.find_program("curl", "/a:/b", {}, exists), nil)
-  t.contains(table.concat(extra, ":"), "/etc/profiles/per-user/u/bin:/home/u/.nix-profile/bin")
-end)
-
 
 t.test("addr gives host:port from an editor URL", function()
   t.eq(M.addr("http://127.0.0.1:7070"), "127.0.0.1:7070")

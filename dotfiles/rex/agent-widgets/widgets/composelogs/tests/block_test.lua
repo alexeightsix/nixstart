@@ -165,7 +165,30 @@ local function pick_image()
   end
 end
 
-local image = docker_ok() and pick_image()
+-- AGENTWIDGETS_BARE_PATH=1 gives the server the bare PATH of a Rex systemd
+-- service, without docker: the plugin must find it by absolute path anyway.
+local have_docker = docker_ok()
+t.test("docker is found by absolute path, or the pane says it can't be found", function()
+  local b = new_block({ project = "awclnothing" })
+  local g = eventually(function()
+    local g = call(b, "get")
+    return g.status ~= "resolving" and g.status ~= "starting" and g or nil
+  end, 15, "the first poll")
+  if have_docker then
+    t.eq(type(g.docker), "string", "docker found")
+    t.eq(g.docker:sub(1, 1), "/", "by absolute path")
+    t.eq(g.docker:match("[^/]+$"), "docker")
+    t.eq(g.status, "not running", "docker ps ran")
+    t.not_contains(tostring(g.docker_error), "isn't on the Rex server's PATH")
+  else
+    t.eq(g.docker, nil)
+    t.eq(g.status, "docker")
+    t.contains(g.docker_error, "docker isn't on the Rex server's PATH or in the usual places")
+    screen_with(b, "docker unavailable")
+  end
+end)
+
+local image = have_docker and pick_image()
 if not image then
   print("  skip  docker tests (no docker, or no small image present)")
 else

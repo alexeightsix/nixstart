@@ -77,6 +77,7 @@ rex block call -b BLOCK check '{"text":"Write"}'
 ```sh
 export REX=/path/to/rex          # a 1.1.0-preview.2+ rex, if `rex` on PATH is older
 scripts/test.sh                  # every widget's tests, against a throwaway server
+AGENTWIDGETS_BARE_PATH=1 scripts/test.sh   # the same, with the Rex systemd service's bare PATH
 scripts/screenshots.sh           # regenerate every widget's screenshots
 ```
 

@@ -13,6 +13,7 @@ local here = (... or ""):match("^(.*)%.capture$") or (debug.getinfo(1, "S").sour
 local M = require(here .. ".model")
 local S = require(here .. ".store")
 local T = require(here .. ".transcripts")
+local F = require(here:gsub("widgets%.bookmarks$", "") .. "scripts.lib.find_program")
 
 local C = {}
 
@@ -80,7 +81,9 @@ end
 
 local function git_root(cwd)
   if not cwd or cwd == "" then return nil end
-  local r = rex.exec{ "git", "-C", cwd, "rev-parse", "--show-toplevel" }
+  -- git by absolute path: the Rex service's PATH can be bare. Without git the
+  -- bookmark keeps its cwd and no repo.
+  local r = F.exec{ "git", "-C", cwd, "rev-parse", "--show-toplevel" }
   if type(r) == "table" and r.code == 0 then
     return M.trim(r.stdout)
   end

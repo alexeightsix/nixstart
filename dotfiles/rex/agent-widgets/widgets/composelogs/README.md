@@ -153,5 +153,6 @@ The block also sends events: `service_exited`, `service_restarted`,
 
 - TODO(v2): starting the stack from the pane (`docker compose up -d`), opt-in.
 - The search is a Lua pattern, not a full regex.
-- Remote Docker contexts work only if `docker` on the Rex server's PATH points
-  at them.
+- Remote Docker contexts work only if the `docker` it finds (on the Rex
+  server's PATH, else in the usual bin folders such as
+  `/run/current-system/sw/bin`) points at them.

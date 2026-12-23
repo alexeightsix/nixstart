@@ -19,6 +19,7 @@ local T = require(here .. ".transcripts")
 local C = require(here .. ".capture")
 local J = require(here .. ".jump")
 local A = require(here .. ".agentsview")
+local F = require(here:gsub("widgets%.bookmarks$", "") .. "scripts.lib.find_program")
 
 math.randomseed(os.time())
 
@@ -162,10 +163,11 @@ local function draw_list(self, frame, now)
   header:print(1, 1, ST.title("Bookmarks"), q ~= "" and ST.filter("  /" .. q) or "")
   header:print_right(1, ST.dim(q ~= "" and (#vis .. " of " .. #list) or tostring(#list)))
 
-  local msg_h = self.state.message and 1 or 0
+  -- The last message, or else the first missing program (list has them all).
+  local msg = self.state.message or (self.cache.problems or {})[1]
   local main, msgrow = body, nil
-  if msg_h > 0 then main, msgrow = body:cut_bottom(1) end
-  if msgrow then msgrow:print(1, 1, ST.warn(cut(self.state.message, msgrow.width))) end
+  if msg then main, msgrow = body:cut_bottom(1) end
+  if msgrow then msgrow:print(1, 1, ST.warn(cut(msg, msgrow.width))) end
 
   if #list == 0 then
     main:print(2, 2, ST.dim("No bookmarks yet."))
@@ -302,6 +304,24 @@ end
 
 -- Whether agentsview answers, for the "o" hint. Checked from a timer and from
 -- the key, never from draw; a change redraws the block.
+-- Also checks the programs the widget runs (found by absolute path: the Rex
+-- service's PATH can be bare), so a missing one is said in the pane and in
+-- list's problems instead of failing quietly.
+local function check_programs(self)
+  local p = {}
+  if not A.find("curl") then p[#p + 1] = F.message("curl") .. ": agentsview can't be reached" end
+  if self.cache.av_up and not A.find("xdg-open") then
+    p[#p + 1] = F.message("xdg-open") .. ": o can't open agentsview in a browser"
+  end
+  if not F.find("sh") then p[#p + 1] = F.message("sh") .. ": transcript context and lookups are off" end
+  if not F.find("git") then p[#p + 1] = F.message("git") .. ": new bookmarks don't record their repo" end
+  if table.concat(p, "\n") ~= table.concat(self.cache.problems or {}, "\n") then
+    self.cache.problems = p
+    self.state.rev = (self.state.rev or 0) + 1
+  end
+  return p
+end
+
 local function check_agentsview(self)
   local base = A.base_url()
   local up = base and A.alive(base) or false
@@ -309,6 +329,7 @@ local function check_agentsview(self)
     self.cache.av_up = up
     self.state.rev = (self.state.rev or 0) + 1
   end
+  check_programs(self)
   return up
 end
 
@@ -319,6 +340,7 @@ local function open_agentsview(self, bm)
   if not base then return nil, err end
   local _, serr = A.session_id(bm)
   if serr then return nil, serr end
+  if not A.find("curl") then return nil, F.message("curl") .. ", so agentsview can't be reached" end
   if not check_agentsview(self) then return nil, "agentsview isn't running at " .. base end
   local link, lerr = A.link(bm, { base = base })
   if not link then return nil, lerr end
@@ -353,12 +375,12 @@ end
 local function copy_text(self, text)
   local session = own_session(self)
   if not session then return false, "this pane's session was not found" end
-  -- No shell = "none": the Rex service's PATH may not have sh; the user's
-  -- login shell finds it.
+  -- No shell = "none": the terminal runs this through $SHELL -c, and sh by
+  -- absolute path when it can be found (the Rex service's PATH can be bare).
   local ok, err = rex.call("session.new_split", {
     session_id = session, anchor_id = self.id, direction = "vertical", side = "after", ratio = 0.95, focus = false,
     layout = { block = { flavor = "com.superlogical.terminal.shell",
-      options = { command = { "sh", "-c", 'printf "\\033]52;c;%s\\007" "$1"; sleep 1', "sh", base64(text) } } } },
+      options = { command = { F.find("sh") or "sh", "-c", 'printf "\\033]52;c;%s\\007" "$1"; sleep 1', "sh", base64(text) } } } },
   })
   if ok then return true end
   return false, err
@@ -521,7 +543,7 @@ function M.declare()
             ids[#ids + 1] = bm.id
           end
           S.save_last_list(ids)
-          return { count = #vis, bookmarks = out }
+          return { count = #vis, bookmarks = out, problems = check_programs(self), programs = A.programs() }
         end,
       },
       get = {

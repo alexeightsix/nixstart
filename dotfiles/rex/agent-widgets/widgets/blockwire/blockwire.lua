@@ -16,6 +16,7 @@
 
 local here = (debug.getinfo(1, "S").source:match("^@?(.-)/[^/]+%.lua$") or "widgets/blockwire"):gsub("/", ".")
 local M = require(here .. ".model")
+local F = require(here:gsub("widgets%.blockwire$", "") .. "scripts.lib.find_program")
 
 local tui = rex.tui
 local S = {
@@ -71,33 +72,15 @@ local function emit_all(h, name, payload, flavor)
   end
 end
 
--- curl by absolute path: the Rex service's PATH may not have it (a systemd
--- user service gets coreutils, grep, sed and systemd only), and a bare "curl"
--- then fails every request, so the editor always looked down. Looked up again
--- until found, so installing curl later needs no plugin restart.
-local CURL_MISSING = "curl isn't on the Rex server's PATH or in the usual places"
-local curl_path
-
-local function readable(file)
-  local f = io.open(file, "rb")
-  if not f then return false end
-  f:close()
-  return true
-end
-
-local function find_curl()
-  if not curl_path then
-    curl_path = M.find_program("curl", os.getenv("PATH"),
-      M.fallback_dirs(os.getenv("HOME"), os.getenv("USER")), readable)
-  end
-  return curl_path
-end
-
+-- curl by absolute path (scripts/lib/find_program.lua): the Rex service's
+-- PATH may not have it (a systemd user service gets coreutils, grep, sed and
+-- systemd only), and a bare "curl" then fails every request, so the editor
+-- always looked down. A miss is looked up again next time, so installing curl
+-- later needs no plugin restart.
 local function curl(h, kind)
-  local bin = find_curl()
-  if not bin then h.reason = CURL_MISSING; return nil end
+  if not F.find("curl") then h.reason = F.message("curl"); return nil end
   h.reason = nil
-  return rex.exec(M.curl_argv(bin, h.editor, kind))
+  return F.exec(M.curl_argv("curl", h.editor, kind))
 end
 
 -- Derived views, cached per project version (draw has a 250 ms budget).
@@ -177,10 +160,9 @@ local function ensure_stream(h)
     return
   end
   if now() < h.stream_retry_at or h.status == "down" then return end
-  local bin = find_curl()
-  if not bin then return end
+  if not F.find("curl") then return end
   local st = { parser = M.sse_parser(), connected = false, events = 0 }
-  local handle = rex.exec.start(M.curl_argv(bin, h.editor, "events"), {
+  local handle = F.start(M.curl_argv("curl", h.editor, "events"), {
     timeout = FOREVER,
     stderr = false,
     stdout = function(chunk)
@@ -491,10 +473,12 @@ end
 local function canvas_enter(self)
   local h = self.cache.hub
   if self.cache.confirm then
-    -- Run the confirmed start command in a new tab (no shell: the argv as is).
+    -- Run the confirmed start command in a new tab: the argv as is (quoted for
+    -- $SHELL -c), with the program by absolute path when it can be found, since
+    -- the Rex service's PATH can be bare.
     local c = self.cache.confirm
     self.cache.confirm = nil
-    local layout = rex.layout.block{ flavor = SHELL, options = { command = c.argv, cwd = c.cwd }, label = "bw:server" }
+    local layout = rex.layout.block{ flavor = SHELL, options = { command = F.resolve(c.argv) or c.argv, cwd = c.cwd }, label = "bw:server" }
     local w, err = rex.session.new_window{ focus = false, layout = layout }
     if w then
       self.cache.started = M.quote_argv(c.argv)
@@ -550,7 +534,7 @@ end
 local function canvas_get(self)
   local h = self.cache.hub
   return { status = h.invalid and "invalid" or h.status, editor = h.editor, version = h.version,
-           project = h.name, streaming = streaming(h), reason = h.reason, curl = curl_path,
+           project = h.name, streaming = streaming(h), reason = h.reason, curl = F.find("curl"),
            place = { route = h.place.route, block = h.place.block }, mode = self.state.mode or "routes",
            routes = #(h.routes or {}), loads = h.loads, polls = h.polls, timing = h.timing,
            confirm = self.cache.confirm and M.quote_argv(self.cache.confirm.argv) or nil,

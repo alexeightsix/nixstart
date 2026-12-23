@@ -98,6 +98,23 @@ t.test("get returns the path (for dedupe), the roles and approval", function()
   t.ok(g.repo_id and #g.repo_id == 36)
 end)
 
+-- AGENTWIDGETS_BARE_PATH=1 gives the server the bare PATH of a Rex systemd
+-- service, without claude, git or sh: the plugin must find them anyway.
+t.test("claude is found by absolute path, and no program is reported missing", function()
+  local g = call(b, "get")
+  if rex.exec({ "sh", "-c", "command -v claude" }).ok then
+    t.eq(type(g.clis.claude), "string", "claude found")
+    t.eq(g.clis.claude:sub(1, 1), "/", "by absolute path")
+    t.eq(g.clis.claude:match("[^/]+$"), "claude")
+    t.not_contains(table.concat(g.problems, "\n"), "isn't on the Rex server's PATH")
+  else
+    t.eq(g.clis.claude, false)
+    t.contains(table.concat(g.problems, "\n"), "claude isn't on the Rex server's PATH or in the usual places")
+  end
+  -- git ran (ls-files on .agents/), and the repo id was made.
+  t.ok(g.repo_id and #g.repo_id == 36)
+end)
+
 t.test("start is refused until a person approves the prompts", function()
   local r, err = b:call("start", { role = "reviewer" })
   t.eq(r, nil)

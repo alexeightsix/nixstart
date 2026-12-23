@@ -30,9 +30,12 @@ local function new_bookmarks(options, cols, rows)
   return b, w.block_ids[1]
 end
 
+-- sh by absolute path: with shell = "none" the server looks the command up on
+-- its own PATH, which AGENTWIDGETS_BARE_PATH=1 makes bare.
+local SH = require("scripts.lib.find_program").find("sh")
 local function new_terminal(script)
   local w = new_window(rex.layout.block{ flavor = "com.superlogical.terminal.shell",
-    options = { shell = "none", command = { "sh", "-c", script .. "; exec sleep 600" }, cwd = rex.args.root } })
+    options = { shell = "none", command = { SH, "-c", script .. "; exec sleep 600" }, cwd = rex.args.root } })
   local b = assert(rex.block(w.block_ids[1]))
   b:resize{ columns = 60, rows = 10 }
   return b, w.block_ids[1]
@@ -341,7 +344,7 @@ t.test("#N names the Nth bookmark of the last list; numbers are ids", function()
 end)
 
 t.test("a blank screen with nothing selected is refused", function()
-  local _, blank = new_terminal("clear")
+  local _, blank = new_terminal("printf '\\033[H\\033[2J'")
   rex.sleep(0.3)
   t.raises(function() call(b, "add", { block_id = blank }) end, "nothing to bookmark")
 end)
@@ -386,6 +389,21 @@ t.test("without agentsview, o says it isn't running and has no hint", function()
   key(b, "o")
   screen_with(b, "agentsview isn't running at " .. url)
   call(b, "show")
+end)
+
+-- AGENTWIDGETS_BARE_PATH=1 scripts/test.sh gives the server the bare PATH of
+-- a Rex systemd service (no curl, setsid, sh or git on it): the plugin must
+-- still find them, by absolute path, for open_agentsview's argv.
+t.test("open_agentsview's programs are found by absolute path, and none is reported missing", function()
+  local r = call(b, "list")
+  for _, name in ipairs({ "curl", "setsid" }) do
+    t.eq(type(r.programs[name]), "string", name .. " found")
+    t.eq(r.programs[name]:sub(1, 1), "/", name .. " by absolute path")
+    t.eq(r.programs[name]:match("[^/]+$"), name)
+  end
+  -- xdg-open is only a problem while agentsview answers (it never does here).
+  t.eq(r.problems, {})
+  t.not_contains(b:format{}.content, "isn't on the Rex server's PATH")
 end)
 
 t.test("open_agentsview refuses a bookmark that isn't from Claude Code", function()

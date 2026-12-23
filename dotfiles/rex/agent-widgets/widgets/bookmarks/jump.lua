@@ -19,6 +19,7 @@ local here = (... or ""):match("^(.*)%.jump$") or (debug.getinfo(1, "S").source:
 local M = require(here .. ".model")
 local C = require(here .. ".capture")
 local T = require(here .. ".transcripts")
+local F = require(here:gsub("widgets%.bookmarks$", "") .. "scripts.lib.find_program")
 
 local J = {}
 
@@ -110,8 +111,12 @@ function J.jump(bm, o)
       if not s then return { mode = "error", reason = "could not create a session: " .. tostring(err) } end
       session_id = s.session_id
     end
+    -- The terminal runs the command through $SHELL -c with the Rex service's
+    -- environment, whose PATH can be bare: name the program by absolute path
+    -- when it can be found (else leave it to the shell).
+    local run = F.resolve(cmd) or cmd
     local terminal = { block = { flavor = "com.superlogical.terminal.shell", label = bm.block_label or bm.agent,
-      options = { command = cmd, cwd = bm.cwd } } }
+      options = { command = run, cwd = bm.cwd } } }
     local layout = terminal
     if o.context ~= false and have_transcript then
       layout = { split = { direction = "horizontal", ratio = 0.62, before = terminal,

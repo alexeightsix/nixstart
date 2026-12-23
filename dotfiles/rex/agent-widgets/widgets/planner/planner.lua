@@ -47,6 +47,9 @@
 
 local here = (debug.getinfo(1, "S").source:match("^@?(.-)/[^/]+%.lua$") or "widgets/planner"):gsub("/", ".")
 local M = require(here .. ".model")
+-- Programs by absolute path: the Rex service's PATH can be bare (git isn't on
+-- it). See scripts/lib/find_program.lua.
+local F = require(here:gsub("widgets%.planner$", "") .. "scripts.lib.find_program")
 local trim, clamp_cursor = M.trim, M.clamp_cursor
 
 local FLAVOR = "com.agentwidgets.planner.planner"
@@ -399,7 +402,7 @@ end
 -- so methods and key handlers call it first, outside pcall, and mutate()
 -- writes only when the check passed for this very call.
 local function first_line(argv)
-  local r = rex.exec(argv)
+  local r = F.exec(argv)
   if not r or r.code ~= 0 then return nil end
   local line = (r.stdout or ""):match("^([^\n]+)")
   return line
@@ -519,7 +522,7 @@ local function session_exists(e)
   local direct, finder = M.session_locator(e, os.getenv("HOME") or "")
   if file_exists(direct) then return true end
   if not finder then return false end
-  local r = rex.exec(finder)
+  local r = F.exec(finder)
   return r and r.stdout and r.stdout:match("%S") ~= nil
 end
 
@@ -536,7 +539,9 @@ local function resume(self, e, focus)
     return nil, "the session's directory " .. cwd .. " is gone"
   end
   local shell = os.getenv("SHELL") or "/bin/sh"
-  -- Through a login shell so PATH finds the agent; stay in a shell after it exits.
+  -- Through a login shell so PATH finds the agent (a login shell sets up the
+  -- user's PATH, which the Rex service's bare one lacks; checked on NixOS);
+  -- stay in a shell after it exits.
   local w, werr = rex.session.new_window{
     focus = focus,
     layout = rex.layout.block{

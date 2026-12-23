@@ -41,7 +41,7 @@ Always pass `-b "$wtf"`.
 
 | Method | Args | Returns |
 | --- | --- | --- |
-| `get` | `limit?` (50) | `{dir, scope, query, tab, selected, total, visible, tickets:[{identifier,title,status,assignee,project,updatedAt,cached}], listed_at, jobs:[{job,step,message,steps}], connectors, problems}`. `problems` lists missing programs (claude, jq, setsid, gh). |
+| `get` | `limit?` (50) | `{dir, scope, query, tab, selected, total, visible, tickets:[{identifier,title,status,assignee,project,updatedAt,cached}], listed_at, jobs:[{job,step,message,steps}], connectors, problems, programs}`. `problems` lists missing programs (claude, jq, setsid, sh, gh), each "isn't installed (not on the Rex server's PATH or in the usual places)". `programs` maps each of them to the absolute path it was found at (absent: not found). |
 | `select` | `ticket`, `tab?` | Opens the ticket for the user. `{ticket, cached, gathering, dir}`. When nothing is cached, it starts gathering. |
 | `context` | `ticket?` (default: selected) | `{ticket, cached, cached_at, gathering, title, status, assignee, brief, links:{linear, prs:[{number,repo,url,state,title}], meetings:[{title,date,url}]}, files, dir}`. Reads the cache only; never fetches. |
 | `refresh` | `ticket?` | Gathers that ticket again, or the ticket list when omitted. Returns at once. Fails if the same job is already running. |

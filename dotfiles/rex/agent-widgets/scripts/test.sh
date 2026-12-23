@@ -3,6 +3,8 @@
 #
 #   scripts/test.sh              # all widgets
 #   scripts/test.sh checklist    # one widget
+#   AGENTWIDGETS_BARE_PATH=1 scripts/test.sh   # the server gets the bare PATH of a
+#                                              # Rex systemd service (see lib.sh)
 #
 # Each widgets/NAME/tests/*_test.lua runs with `rex do`, in a fresh session.
 set -eu

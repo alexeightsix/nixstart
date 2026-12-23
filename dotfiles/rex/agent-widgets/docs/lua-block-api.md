@@ -353,10 +353,15 @@ bookmarks widget.
   deferred. Call `session.disown_block{ session_id, block_ids }` after
   creating them.
 - **`rex.exec` and new terminals use the Rex service's environment.** Under
-  systemd its `PATH` can be minimal. A terminal created with
-  `shell = "none"` then fails with `executable "sh" not found in PATH`. Leave
-  `shell` out so the user's login shell finds the command. `rex.exec` found
-  `sh`, `git`, `grep` and `find` in the same setup.
+  systemd its `PATH` can be bare: see [A plugin's PATH](#a-plugins-path-is-the-rex-servers-and-it-can-be-bare).
+  A terminal created with `shell = "none"` then fails with
+  `executable "sh" not found in PATH`. Without `shell = "none"`, the
+  terminal runs the command through `$SHELL -c` (not a login shell), so it
+  gets a full PATH only if that shell sets one up (on NixOS, zsh reads
+  `/etc/zshenv`, which does; bash `-c` reads nothing). Name the program by
+  absolute path (`F.resolve(argv) or argv`, below), or run it through
+  `{ os.getenv("SHELL"), "-lc", line }` as the orchestrator and planner do:
+  a login shell sets up the user's PATH.
 - **`self:after(seconds, fn)` works** and changes to `self.state` in it redraw.
   `self:every` exists. Key handlers get only `self`: no client or session.
 
@@ -443,10 +448,72 @@ Checked with Rex 1.1.0-preview.2 on December 23, 2026.
   processes there; the blockwire test checks that none are left.
 - In a `gsub` replacement **function**, the returned string is used as is.
   Only a replacement **string** treats `%` specially.
-- **A plugin's PATH is the Rex server's, and it can be bare.** A Rex server run
-  as a systemd user service gives its plugins a PATH of coreutils, findutils,
-  grep, sed and systemd only, so `rex.exec({ "curl", ... })` fails there while
-  every test passes (the throwaway test server inherits your shell's PATH).
-  The blockwire widget finds curl by absolute path (PATH, then
-  `/run/current-system/sw/bin` and the usual profile dirs, checked with
-  `io.open`); see `find_program` in `widgets/blockwire/model.lua`.
+
+## A plugin's PATH is the Rex server's, and it can be bare
+
+Checked with Rex 1.1.0-preview.2 on December 23, 2026, by reading
+`/proc/<plugin pid>/environ` of the live server and by running every test
+with `AGENTWIDGETS_BARE_PATH=1`.
+
+- **A Rex server run as a systemd user service gives its plugins a PATH of
+  coreutils, findutils, grep, sed and systemd only**: on NixOS, five
+  `/nix/store/*/bin` folders. There is no `sh`, `curl`, `git`, `docker`,
+  `claude`, `jq`, `gh`, `setsid`, `uuidgen`, `less` or `rex` on it, so
+  `rex.exec({ "curl", ... })` fails in real use while every test passes:
+  a throwaway test server inherits your shell's PATH.
+- `rex.exec` looks a bare name up on the **plugin's** PATH, even when
+  `opts.env.PATH` is set (that PATH reaches only the child). A missing
+  program comes back as `nil, "<name>: fork/exec …: no such file or
+  directory"`, not as an error.
+- `opts.env` is **merged** into the server's environment (HOME and the rest
+  stay).
+- `rex do` scripts run in the CLI's process, with **your shell's** PATH, so a
+  test's own `rex.exec{ "sh", ... }` works even when the server's PATH is
+  bare. Only plugins (and `init.lua`) get the server's.
+- The service's environment also lacks NixOS's `__NIXOS_SET_ENVIRONMENT_DONE`,
+  so a `zsh -c` that a terminal starts reads `/etc/zshenv` and gets a full
+  PATH there. A test server started from your shell inherits that flag;
+  `scripts/lib.sh` drops it in bare-PATH mode so terminals behave as in real
+  use.
+
+**So never exec a bare name from a plugin.** Use the shared finder,
+`scripts/lib/find_program.lua`:
+
+```lua
+local root = here:gsub("widgets%.NAME$", "")           -- "" in tests, "agentwidgets." when installed
+local F = require(root .. "scripts.lib.find_program")
+F.find("curl")                -- "/run/current-system/sw/bin/curl", or nil
+F.exec({ "curl", "-s", url }) -- rex.exec with argv[1] resolved; nil, F.message("curl") when missing
+F.start(argv, opts)           -- the same for rex.exec.start
+F.resolve(argv)               -- a copy with argv[1] absolute, or nil, message (for terminal commands)
+F.missing({ "claude", "jq" }) -- the names that can't be found
+F.message("curl")             -- "curl isn't on the Rex server's PATH or in the usual places (…)"
+F.child_env({ K = "v" })      -- opts.env for a shell script: PATH = the server's PATH, then the fallback dirs
+F.forget("curl")              -- drop a cached path
+```
+
+- It looks in the **absolute** entries of PATH (relative ones are skipped),
+  then in `F.fallback_dirs(HOME, USER)`, in order:
+  `/run/current-system/sw/bin`, `/etc/profiles/per-user/$USER/bin`,
+  `~/.nix-profile/bin`, `~/.local/state/nix/profile/bin`,
+  `/nix/var/nix/profiles/default/bin`, `/opt/homebrew/bin`, `/usr/local/bin`,
+  `/usr/bin`, `/bin`, then `~/.local/bin` (where Claude Code's installer puts
+  `claude`).
+- A file counts only if it is a regular file the server user may execute:
+  `test -f F -a -x F`, run through `rex.exec` with `test` by absolute path
+  (found by readability, since it is what checks the x bit). A readable file
+  without the x bit, or a folder, is skipped.
+- Hits are cached, misses aren't (installing a program later needs no plugin
+  restart). When a resolved program fails to start, its entry is dropped and
+  it is looked up once more.
+- `F.find`, `F.exec` and `F.start` call `rex.exec`, so not inside `pcall`.
+- A shell script a plugin runs (WTF's `wtf-gather`, bookmarks' transcript
+  search) gets `opts = { env = F.child_env() }`: its own commands then find
+  the same programs, in the same order. `F.child_env` appends the fallback
+  dirs after the server's PATH rather than prepending them, so the server's
+  PATH still wins, exactly as `F.find` decides.
+- Say when a program is missing: in the pane and in `get` (as `problems`, or
+  the widget's error field), with `F.message(name)`, rather than failing
+  quietly.
+- `AGENTWIDGETS_BARE_PATH=1 scripts/test.sh` runs every test against a server
+  with that bare PATH; `tests/find_program_test.lua` tests the finder.

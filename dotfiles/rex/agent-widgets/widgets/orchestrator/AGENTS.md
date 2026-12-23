@@ -33,7 +33,7 @@ Always pass `-b "$orch"`.
 
 | Method | Args | Returns |
 | --- | --- | --- |
-| `get` | | `{path, repo, repo_id, approved, problems, roles:[{role, title, max, running, autostart, cli, model, permissionMode, prompt, prompt_rel, reportsTo, instances:[{n, name, state, running, session_id, cwd}]}], last_reports:{role: report}}` |
+| `get` | | `{path, repo, repo_id, approved, problems, clis, roles:[{role, title, max, running, autostart, cli, model, permissionMode, prompt, prompt_rel, reportsTo, instances:[{n, name, state, running, session_id, cwd}]}], last_reports:{role: report}}` |
 | `start` | `role`, `n?`, `fresh?` | `{kind: resume\|fresh, role, n, name, session_id, cwd, window_id, block_id, note, command}`. It fails past `max`, before the prompts are approved, when the repo isn't trusted, or when the name is taken. |
 | `stop` | `role`, `n?` (default 1) | `{name, session_id, closed}`. It closes the tab and keeps the session, so the next start resumes it. |
 | `restart` | `role`, `n?` | It closes the tab, then resumes the same session in a new one. |
@@ -46,6 +46,13 @@ Always pass `-b "$orch"`.
 `starting` (tab opened under 90 s ago), `open` (a Codex or Gemini tab),
 `exited` (the tab is open, the agent isn't), `stopped` (no tab) or `none`
 (never started).
+
+`clis` maps each agent CLI the roles use (`claude`, `codex`, `gemini`) to the
+absolute path it was found at, on the Rex server's PATH or in the usual bin
+folders (`scripts/lib/find_program.lua`); `false` when it can't be found, and
+`problems` then says so. A Rex systemd service's PATH has none of them, so the
+plugin never runs one by bare name itself: tabs run the agent through your
+login shell (`$SHELL -lc`), which sets up your own PATH.
 
 There is deliberately no method to approve prompts. If `start` says they
 aren't approved, tell the person to press <kbd>A</kbd> in the pane.

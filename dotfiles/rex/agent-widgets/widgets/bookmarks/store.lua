@@ -14,6 +14,10 @@
 -- Runs wherever Rex runs Lua (init.lua, plugins, rex do): it needs io, os,
 -- rex.json, rex.exec and rex.sleep.
 
+local here = (... or ""):match("^(.*)%.store$") or (debug.getinfo(1, "S").source:match("^@?(.-)/[^/]+%.lua$") or "widgets/bookmarks"):gsub("/", ".")
+-- Programs by absolute path: the Rex service's PATH can be bare (scripts/lib/find_program.lua).
+local F = require(here:gsub("widgets%.bookmarks$", "") .. "scripts.lib.find_program")
+
 local S = {}
 
 function S.path()
@@ -32,7 +36,7 @@ local function dir_of(path) return path:match("^(.*)/[^/]*$") or "." end
 -- creates, so an existing one (say $HOME, for a custom path) is left alone.
 local function mkdir_p(dir)
   if rex and rex.exec then
-    rex.exec{ "mkdir", "-p", "-m", "700", dir }
+    F.exec{ "mkdir", "-p", "-m", "700", dir }
   else
     os.execute("mkdir -p -m 700 '" .. dir:gsub("'", "'\\''") .. "'")
   end
@@ -93,7 +97,7 @@ local function lock_age(dir)
   local at = f and tonumber(f:read("*l") or "") or nil
   if f then f:close() end
   if not at then
-    local st = rex.exec{ "stat", "-c", "%Y", dir }
+    local st = F.exec{ "stat", "-c", "%Y", dir }
     at = type(st) == "table" and st.code == 0 and tonumber((st.stdout or ""):match("%d+")) or nil
   end
   return at and os.time() - at or nil
@@ -108,10 +112,10 @@ function S._break_stale(dir)
   if not os.rename(dir, moved) then return false end
   local age = lock_age(moved)
   if age == nil or age > LOCK_STALE then
-    rex.exec{ "rm", "-rf", moved }
+    F.exec{ "rm", "-rf", moved }
     return true
   end
-  if not os.rename(moved, dir) then rex.exec{ "rm", "-rf", moved } end
+  if not os.rename(moved, dir) then F.exec{ "rm", "-rf", moved } end
   return false
 end
 
@@ -119,7 +123,7 @@ local function lock(path)
   local dir = path .. ".lock"
   local deadline = os.time() + LOCK_WAIT
   while true do
-    local r = rex.exec{ "mkdir", dir }
+    local r = F.exec{ "mkdir", dir }
     if type(r) == "table" and r.code == 0 then
       local f = io.open(dir .. "/at", "w")
       if f then f:write(tostring(os.time())) f:close() end
@@ -136,7 +140,7 @@ local function lock(path)
   end
 end
 
-local function unlock(dir) rex.exec{ "rm", "-rf", dir } end
+local function unlock(dir) F.exec{ "rm", "-rf", dir } end
 
 -- Write the whole file through a temporary file and a rename. Returns true,
 -- or nil and an error, and leaves the file as it was on failure. It never

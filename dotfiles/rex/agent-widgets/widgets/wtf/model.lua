@@ -683,21 +683,30 @@ function M.cached_at(d)
 end
 
 -- The programs WTF needs, and what to say when one is missing.
--- claude, jq and setsid are needed to gather at all; without gh only the
--- GitHub tab is empty. A custom gatherer (tests) needs only setsid.
+-- claude, jq, setsid and sh are needed to gather at all; without gh only the
+-- GitHub tab is empty. A custom gatherer (tests) needs only setsid and sh.
+-- wtf.lua looks them up by absolute path (scripts/lib/find_program.lua), the
+-- way it runs them: the Rex service's own PATH can be bare.
 M.NEEDS = {
   { name = "claude", hard = true, why = "Claude Code fetches from Linear and Fathom and writes the brief. Install it and sign in with your claude.ai account." },
   { name = "jq", hard = true, why = "the gatherer reads JSON with it. Install jq." },
-  { name = "setsid", hard = true, why = "it starts the gatherer in the background. Install util-linux." },
+  { name = "setsid", hard = true, base = true, why = "it starts the gatherer in the background. Install util-linux." },
+  { name = "sh", hard = true, base = true, why = "it runs the gatherer. Install a POSIX shell." },
   { name = "gh", hard = false, why = "the GitHub tab will be empty. Install the GitHub CLI and run gh auth login." },
 }
+
+function M.need_names()
+  local out = {}
+  for i, n in ipairs(M.NEEDS) do out[i] = n.name end
+  return out
+end
 
 -- missing: { [name] = true }. Returns { problems = { "..." }, blocked = bool }.
 function M.dependency_problems(missing, custom_gatherer)
   local out = { problems = {}, blocked = false }
   for _, n in ipairs(M.NEEDS) do
-    if missing[n.name] and (not custom_gatherer or n.name == "setsid") then
-      out.problems[#out.problems + 1] = n.name .. " isn't installed (or isn't on PATH): " .. n.why
+    if missing[n.name] and (not custom_gatherer or n.base) then
+      out.problems[#out.problems + 1] = n.name .. " isn't installed (not on the Rex server's PATH or in the usual places): " .. n.why
       if n.hard then out.blocked = true end
     end
   end

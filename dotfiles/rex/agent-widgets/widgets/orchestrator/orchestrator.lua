@@ -17,6 +17,7 @@ local M = require(here .. ".model")
 local root = here:gsub("widgets%.orchestrator$", "")
 local RT = require(root .. "scripts.lib.agents_rt")
 local A = require(root .. "scripts.lib.agents")
+local F = require(root .. "scripts.lib.find_program")
 
 ---------------------------------------------------------------------------
 -- View
@@ -293,7 +294,7 @@ local function snapshot(self, force)
   local reports = RT.reports(p, env)
   local ap = self.cache.approval or {}
   return {
-    repo = p.dir, repo_id = p.repo_id, prefix = p.decl.prefix, problems = p.problems,
+    repo = p.dir, repo_id = p.repo_id, prefix = p.decl.prefix, problems = p.problems, clis = p.clis,
     approved = ap.approved == true, approval_changed = ap.changed == true,
     roles = roles, sessions = p.records, reports = M.cap_reports(reports), report_total = #reports,
   }
@@ -345,7 +346,10 @@ local function open_tab(self, label, argv, cwd)
   local w, err = rex.session.new_window{
     session_id = env.session_id, window_label = label, focus = true,
     layout = rex.layout.block{ flavor = "com.superlogical.terminal.shell", label = label,
-      options = { command = argv, cwd = cwd } },
+      -- The program by absolute path when it can be found: the terminal runs
+      -- it through $SHELL -c with the Rex service's environment, whose PATH
+      -- can be bare.
+      options = { command = F.resolve(argv) or argv, cwd = cwd } },
   }
   if type(w) ~= "table" then return nil, "couldn't open a tab: " .. tostring(err) end
   return w
@@ -497,11 +501,11 @@ rex.block_type{
   },
 
   methods = {
-    get = method("Return the whole state: repo, repo_id, approved, problems, and every role with title, max, running, autostart, cli, prompt, reportsTo and its instances (n, name, state: busy/idle/waiting/starting/exited/stopped/none, running, session_id, cwd), plus the last report per role.",
+    get = method("Return the whole state: repo, repo_id, approved, problems, and every role with title, max, running, autostart, cli, prompt, reportsTo and its instances (n, name, state: busy/idle/waiting/starting/exited/stopped/none, running, session_id, cwd), plus the last report per role. clis maps each agent CLI the roles use to where it was found (false: not found, which problems also says).",
       {}, function(self)
         refresh(self)
         local s = self.state.snap
-        return { repo = s.repo, repo_id = s.repo_id, approved = s.approved, problems = s.problems, roles = s.roles,
+        return { repo = s.repo, repo_id = s.repo_id, approved = s.approved, problems = s.problems, roles = s.roles, clis = s.clis,
                  last_reports = M.last_reports(self.state), path = self.state.path, session_id = env_for(self).session_id }
       end),
     start = method("Start (or resume) one instance of a role: the first one not running, or instance n. fresh=true archives its old session and starts a new one. Refused past the role's max, when the prompts aren't approved, or when the name is taken. Returns { kind: resume|fresh, name, session_id, cwd, window_id, note }.",

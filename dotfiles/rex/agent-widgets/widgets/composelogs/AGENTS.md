@@ -13,7 +13,11 @@ is part of your task). The pane attaches when the stack comes up.
 
 - **Flavor:** `com.agentwidgets.composelogs.composelogs`
 - **Needs:** a Rex server 1.1.0-preview.2 or newer with this repo's plugins,
-  and `docker` (with the compose plugin) on the Rex server's PATH.
+  and `docker` (with the compose plugin), found by absolute path
+  (`scripts/lib/find_program.lua`): on the Rex server's PATH or in the usual
+  bin folders, since a Rex systemd service's PATH has no docker. Without it
+  the pane says "docker unavailable" and `docker_error` says docker isn't on
+  the Rex server's PATH or in the usual places.
   `rex block types | grep composelogs` shows whether it is available.
 
 ## Create one beside your pane
@@ -79,7 +83,7 @@ first. `grep` is a case-insensitive substring, or a Lua pattern in slashes.
 
 | Method | Args | Returns |
 | --- | --- | --- |
-| `get` | | `mode`, `project`, `path` (the compose file it was given, else null), `compose_file` (the one in use, given or found), `dir`, `status` (`resolving`, `starting`, `running`, `not running`, `docker`, `problem`), `problem`, `docker_error`, `note` (set when `docker compose config` failed and the files were read directly), `counts {running, exited, restarting, other}`, `services [{name, index, status, exit_code, shown, containers}]`, `lines`, `dropped`, `paused`, `timestamps`, `search`, `filter` |
+| `get` | | `mode`, `project`, `path` (the compose file it was given, else null), `compose_file` (the one in use, given or found), `dir`, `status` (`resolving`, `starting`, `running`, `not running`, `docker`, `problem`), `problem`, `docker_error`, `docker` (the absolute path of the docker program; absent when it can't be found), `note` (set when `docker compose config` failed and the files were read directly), `counts {running, exited, restarting, other}`, `services [{name, index, status, exit_code, shown, containers}]`, `lines`, `dropped`, `paused`, `timestamps`, `search`, `filter` |
 | `tail` | `service?`, `lines?` (50), `grep?`, `timestamps?` (true) | `{ text, count }` |
 | `set_filter` | `services?` (names to show; `[]` = all), `hide?`, `search?` (`""` clears) | `{ services, hidden, search }` |
 | `toggle_service` | `service?` or `index?` | `{ service, shown }` |

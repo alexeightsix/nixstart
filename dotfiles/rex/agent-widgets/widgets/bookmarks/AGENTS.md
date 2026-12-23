@@ -14,6 +14,12 @@ list when the user asks "where did we…" or wants to get back to a bookmark.
 
 - **Flavor:** `com.agentwidgets.bookmarks.bookmarks`
 - **Needs:** Rex 1.1.0-preview.2 or newer, with this repo's plugins loaded.
+  It runs `sh` (transcript lookups), `git` (a bookmark's repo), `curl`
+  (agentsview) and `setsid` and `xdg-open` (opening agentsview in a browser),
+  each found by absolute path (`scripts/lib/find_program.lua`): on the Rex
+  server's PATH or in the usual bin folders, since a Rex systemd service's
+  PATH has none of them. `list` says which are missing in `problems` (xdg-open
+  only while agentsview answers), and the pane shows the first one.
   `rex block types | grep bookmarks` shows whether it is available.
 - **The file:** `~/.local/state/agentwidgets/bookmarks.jsonl`, one JSON object
   per line (`$AGENTWIDGETS_BOOKMARKS` overrides it). Read it, but change it
@@ -60,14 +66,14 @@ your own terminal.
 | Method | Args | Returns |
 | --- | --- | --- |
 | `add` | `block_id` (a terminal, such as `$REX_BLOCK`), `text?`, `note?`, `tags?` (a list, or words), `lines?` (screen lines when there is no text, default 6) | The bookmark, with its `id` |
-| `list` | `query?`, `limit?` | `{ count, bookmarks: [...] }`, newest first, each with its `index` |
+| `list` | `query?`, `limit?` | `{ count, bookmarks: [...], problems, programs }`, newest first, each with its `index`. `problems`: a sentence per missing program (empty when none). `programs`: where `curl`, `setsid` and `xdg-open` were found (absent: not found) |
 | `get` | `id` | The bookmark, plus `transcript_context` (the message and its neighbours) when the transcript is on disk |
 | `jump` | `id` | `{ mode = "pane" \| "resumed" \| "gone", ... }` (see below) |
 | `edit` | `id`, `note?`, `tags?` | The bookmark |
 | `remove` | `id` | The deleted bookmark |
 | `set_filter` | `query?` | `{ query, count }`: changes what the user sees |
 | `show` | `id?` | Opens one bookmark in the pane; without `id`, back to the list |
-| `open_agentsview` | `id` | `{ url, session_id, ordinal? }`. Opens a Claude Code bookmark's session in agentsview in the user's browser, at the bookmarked message (`ordinal`; absent when agentsview doesn't have it, and the page opens at the top). Fails with `agentsview isn't running at URL`, `agentsview links are made for Claude Code bookmarks only`, or `refusing the session id …` |
+| `open_agentsview` | `id` | `{ url, session_id, ordinal? }`. Opens a Claude Code bookmark's session in agentsview in the user's browser, at the bookmarked message (`ordinal`; absent when agentsview doesn't have it, and the page opens at the top). Fails with `agentsview isn't running at URL`, `agentsview links are made for Claude Code bookmarks only`, `refusing the session id …`, or `curl` / `xdg-open isn't on the Rex server's PATH or in the usual places …` |
 
 **Naming a bookmark (`id`), one rule:** `#N` is the Nth bookmark of the last
 `list` result, from these methods or `scripts/bookmark.sh list` (they share

@@ -120,7 +120,24 @@ t.test("get reports the list, scope, cache folder and connectors", function()
   t.eq(g.tickets[1].cached, true)
   t.eq(g.tickets[2].cached, false)
   t.eq(g.connectors.Linear.status, "connected")
-  t.eq(#g.problems, 0, "setsid is installed, and a custom gatherer needs nothing else")
+  t.eq(#g.problems, 0, "setsid and sh are installed, and a custom gatherer needs nothing else")
+end)
+
+-- With AGENTWIDGETS_BARE_PATH=1 the server's PATH has none of these: the tool
+-- check must still find them by absolute path (a `command -v` in sh found
+-- nothing there, and reported nothing missing because sh itself was missing).
+t.test("the tool check finds setsid, sh, claude, jq and gh by absolute path", function()
+  local g = call(b, "get")
+  for _, name in ipairs({ "setsid", "sh", "claude", "jq", "gh" }) do
+    local p = g.programs[name]
+    if p or name == "setsid" or name == "sh" then
+      t.eq(type(p), "string", name .. " found")
+      t.eq(p:sub(1, 1), "/", name .. " by absolute path")
+      t.eq(p:match("[^/]+$"), name)
+    else
+      print("        (" .. name .. " isn't installed here)")
+    end
+  end
 end)
 
 t.test("set_filter changes the scope and search", function()

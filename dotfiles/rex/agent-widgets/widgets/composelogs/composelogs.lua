@@ -28,6 +28,10 @@
 
 local here = (debug.getinfo(1, "S").source:match("^@?(.-)/[^/]+%.lua$") or "widgets/composelogs"):gsub("/", ".")
 local M = require(here .. ".model")
+-- docker by absolute path: the Rex service's PATH can be bare (no docker on
+-- it). F.exec and F.start find it on PATH or in the usual places, or fail with
+-- "docker isn't on the Rex server's PATH or in the usual places".
+local F = require(here:gsub("widgets%.composelogs$", "") .. "scripts.lib.find_program")
 
 local tui = rex and rex.tui
 local unpack = table.unpack or unpack
@@ -263,7 +267,7 @@ local function resolve(self)
   local argv = { "docker", "compose", "--project-directory", target.dir }
   if target.explicit then argv[#argv + 1] = "-f"; argv[#argv + 1] = target.file end
   for _, v in ipairs({ "config", "--format", "json" }) do argv[#argv + 1] = v end
-  local r, err = rex.exec(argv, { cwd = target.dir })
+  local r, err = F.exec(argv, { cwd = target.dir })
   if r and r.ok then
     local ok, cfg = pcall(decode, r.stdout)
     local parsed = ok and M.from_config(cfg)
@@ -309,7 +313,7 @@ local function list_containers(info)
     table.insert(argv, 4, "--filter")
     table.insert(argv, 5, "label=com.docker.compose.project=" .. info.project)
   end
-  local r, err = rex.exec(argv)
+  local r, err = F.exec(argv)
   if not r then return nil, err end
   if not r.ok then return nil, first_line(r.stderr) end
   local rows = {}
@@ -337,7 +341,7 @@ local function list_containers(info)
   if #rows > 0 then
     local ia = { "docker", "inspect", "--format", "{{.Id}} {{.State.StartedAt}} {{.RestartCount}}" }
     for _, row in ipairs(rows) do ia[#ia + 1] = row.id end
-    local ir = rex.exec(ia)
+    local ir = F.exec(ia)
     if ir and ir.stdout then M.add_inspect(rows, M.parse_inspect(ir.stdout)) end
   end
   return rows
@@ -405,7 +409,7 @@ local function start_follower(self, row)
     end
   end
   -- rex.exec has a default timeout; a follower runs as long as its container.
-  local h, err = rex.exec.start(argv, { stdout = feed("out"), stderr = feed("err"), timeout = FOREVER })
+  local h, err = F.start(argv, { stdout = feed("out"), stderr = feed("err"), timeout = FOREVER })
   if not h then
     cache.info.docker_error = "docker logs: " .. tostring(err)
     return
@@ -652,6 +656,8 @@ local function info_for(self)
     path = self.options.compose, compose_file = info.path,
     dir = info.dir or self.options.dir,
     status = info.status, docker_error = info.docker_error, note = info.note,
+    -- Where docker was found (nil: not found; docker_error then says so).
+    docker = F.find("docker"),
     problem = info.problem and table.concat(M.help_lines(info.problem), "\n") or nil,
   }
 end
@@ -694,7 +700,7 @@ function M.declare()
 
     methods = {
       get = {
-        description = "Return the mode (compose, project or containers), project, compose path, status, each service with its index, status, exit code, containers and whether it is shown, the counts, and the view (paused, search, timestamps). problem holds the help text when there is nothing to follow.",
+        description = "Return the mode (compose, project or containers), project, compose path, status, each service with its index, status, exit code, containers and whether it is shown, the counts, and the view (paused, search, timestamps). problem holds the help text when there is nothing to follow. docker is where the docker program was found (absent when it can't be found; docker_error then says so).",
         run = function(self)
           local buf = need_buf(self)
           return M.snapshot(buf, self.state, info_for(self))
