@@ -281,7 +281,16 @@ function M.draw(state, frame)
     for y = 1, log_f.height do log_f:print(1, y, S.dim("│")) end
     log_title, log_f = inner:cut_top(1)
   else
-    local h = math.min(math.max(3, math.floor(body.height * 0.4)), 1 + 2 * math.max(1, #(state.log or {})))
+    -- The plan gets the rows it needs (title, headings, items); the sessions
+    -- get the rest, at least 3 rows and at most what they need.
+    local need = 1 + #M.visible(state)
+    local seen = {}
+    for _, i in ipairs(M.visible(state)) do
+      local s = state.items[i].section
+      if s ~= "" and not seen[s] then seen[s] = true; need = need + 1 end
+    end
+    local want = 1 + 2 * math.max(1, #(state.log or {}))
+    local h = math.min(want, math.max(3, body.height - need), math.max(3, body.height - 3))
     plan_f, log_f = body:cut_bottom(h)
     log_title, log_f = log_f:cut_top(1)
   end
@@ -344,8 +353,8 @@ local function refresh(self, force)
     st.log = M.parse_log(log, rex.json.decode, LOG_LIMIT)
     if (st.log_cursor or 1) > #st.log then st.log_cursor = math.max(1, #st.log) end
   end
-  -- Relative times: redraw every 30 seconds.
-  local tick = math.floor(now() / 30) * 30
+  -- Relative times: redraw every 5 seconds.
+  local tick = math.floor(now() / 5) * 5
   if st.clock ~= tick then st.clock = tick end
   return changed
 end

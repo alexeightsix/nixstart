@@ -160,7 +160,7 @@ EOF
   fi
   ;;
 read)
-  file=$(field .tool_input.file_path)
+  file=$(field "(.tool_input.file_path // .tool_input.absolute_path // .tool_input.path)")
   [ -n "$file" ] && [ -f "$file" ] || exit 0
   log="$(dirname "$file")/$LOG_NAME"
   [ -f "$log" ] || exit 0
