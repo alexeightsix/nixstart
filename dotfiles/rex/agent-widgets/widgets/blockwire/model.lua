@@ -4,6 +4,20 @@ local M = {}
 
 local SHARED = { database = true, cache = true, constant = true, openapi = true, cookie = true }
 
+-- The editor option goes into curl's argv, and it can come from a repo's
+-- widgets.json, so accept only a loopback http URL (scheme, host, optional
+-- port, no path): never file://, another host, or something curl reads as a
+-- flag. Returns the URL without a trailing slash, or nil, err.
+function M.editor_url(s)
+  if type(s) ~= "string" then return nil, "editor must be a URL" end
+  local url = s:gsub("/+$", "")
+  local host = url:match("^http://([^/?#@]+)$")
+  host = host and (host:match("^(%[[^%]]+%]):%d+$") or host:match("^(%[[^%]]+%])$")
+    or host:match("^([^:]+):%d+$") or host:match("^([^:]+)$"))
+  if host == "127.0.0.1" or host == "localhost" or host == "[::1]" then return url end
+  return nil, "editor must be a loopback http URL (http://127.0.0.1:PORT), not " .. string.format("%q", s)
+end
+
 -- Index a project: blocks by id, children by parent, wires in/out.
 function M.index(p)
   local ix = { byid = {}, children = {}, into = {}, out = {}, project = p }

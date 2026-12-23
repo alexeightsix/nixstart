@@ -85,7 +85,7 @@ local function poll_loop()
   while true do
     local any, every = false, 5
     for _, h in pairs(hubs) do
-      if next(h.panes) then
+      if next(h.panes) and not h.invalid then
         any = true
         every = math.min(every, h.every or 1)
         poll_once(h)
@@ -98,7 +98,16 @@ local function poll_loop()
 end
 
 local function join(self)
-  local h = hub_for(self.options.editor or DEFAULT_EDITOR)
+  local editor, err = M.editor_url(self.options.editor or DEFAULT_EDITOR)
+  if not editor then
+    -- Shown in the header; never polled (poll_loop skips invalid hubs).
+    local h = hub_for("invalid:" .. tostring(self.options.editor))
+    h.invalid, h.status = true, err
+    h.panes[self.id] = self
+    self.cache.hub = h
+    return
+  end
+  local h = hub_for(editor)
   h.panes[self.id] = self
   self.cache.hub = h
   h.every = math.min(h.every or 5, math.max(0.5, tonumber(self.options.poll) or 1))

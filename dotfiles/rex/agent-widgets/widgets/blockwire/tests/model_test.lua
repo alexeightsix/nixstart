@@ -48,4 +48,16 @@ t.test("tree expands the selected route and lists Shared", function()
   t.contains(s, "Shared|DB")
 end)
 
+t.test("editor_url accepts only loopback http URLs", function()
+  t.eq(M.editor_url("http://127.0.0.1:7070"), "http://127.0.0.1:7070")
+  t.eq(M.editor_url("http://localhost:7070/"), "http://localhost:7070")
+  t.eq(M.editor_url("http://[::1]:7070"), "http://[::1]:7070")
+  for _, bad in ipairs({ "file:///etc/passwd", "http://example.com:7070", "https://127.0.0.1:7070",
+      "-o/tmp/x", "http://127.0.0.1:7070/api", "http://user@127.0.0.1:7070", "http://127.0.0.1.evil.com", 7070 }) do
+    local u, err = M.editor_url(bad)
+    t.eq(u, nil, tostring(bad))
+    t.contains(err, "editor must be")
+  end
+end)
+
 return t.finish()
