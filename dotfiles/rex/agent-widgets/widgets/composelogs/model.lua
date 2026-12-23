@@ -835,7 +835,7 @@ function M.snapshot(buf, view, info)
   end
   local c = M.status_counts(buf)
   return {
-    mode = info.mode, project = info.project, path = info.path, dir = info.dir,
+    mode = info.mode, project = info.project, path = info.path, compose_file = info.compose_file, dir = info.dir,
     status = info.status, problem = info.problem, docker_error = info.docker_error,
     counts = c, services = services, lines = #buf.lines, dropped = buf.dropped,
     paused = view.paused, timestamps = view.timestamps, search = view.search,

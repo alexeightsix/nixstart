@@ -121,7 +121,8 @@ t.test("rescan picks up a compose file created later", function()
     return g.status ~= "resolving" and g.status ~= "starting" and g or nil
   end, 15, "the first poll")
   t.eq(g.project, "awclnothing")
-  t.eq(g.path, dir .. "/compose.yaml")
+  t.eq(g.compose_file, dir .. "/compose.yaml")
+  t.eq(g.path, nil, "path is only a compose file it was given")
   local names = {}
   for i, s2 in ipairs(g.services) do names[i] = s2.name end
   table.sort(names)

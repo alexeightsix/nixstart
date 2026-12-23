@@ -618,7 +618,11 @@ for i = 1, 9 do keys[tostring(i)] = toggle_key(i) end
 local function info_for(self)
   local info = self.cache.info or {}
   return {
-    mode = info.mode, project = info.project, path = info.path, dir = info.dir or self.options.dir,
+    mode = info.mode, project = info.project,
+    -- path: only a compose file the block was given (widgets.json "file"),
+    -- so the opener matches entries without a file by flavor and label.
+    path = self.options.compose and info.path or nil, compose_file = info.path,
+    dir = info.dir or self.options.dir,
     status = info.status, docker_error = info.docker_error,
     problem = info.problem and table.concat(M.help_lines(info.problem), "\n") or nil,
   }
