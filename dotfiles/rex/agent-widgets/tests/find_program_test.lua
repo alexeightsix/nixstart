@@ -57,6 +57,19 @@ t.test("executable: a readable file without the x bit and a folder are not progr
   t.eq(F.executable(dir .. "/nope"), false)
 end)
 
+t.test("a `test` candidate counts only if it runs: a folder or a non-x file named test is passed over", function()
+  rex.exec{ "mkdir", "-p", dir .. "/t1/test", dir .. "/t2" }
+  local f = assert(io.open(dir .. "/t2/test", "w")); f:write("#!/bin/sh\nexit 0\n"); f:close()
+  rex.exec{ "chmod", "644", dir .. "/t2/test" }
+  t.eq(F._works_as_test(dir .. "/t1/test"), false, "a folder")
+  t.eq(F._works_as_test(dir .. "/t2/test"), false, "not executable")
+  t.eq(F._works_as_test(dir .. "/nope/test"), false, "missing")
+  local real = F.find("test")
+  t.ok(real and F._works_as_test(real), "the real test works: " .. tostring(real))
+  t.eq(F.find_program("test", dir .. "/t1:" .. dir .. "/t2", { real:match("^(.*)/test$") }, F._works_as_test), real,
+    "the stray ones early on the path are skipped")
+end)
+
 t.test("a finder skips the non-executable file and the folder and finds the program", function()
   local f = F.new{ path = dir .. "/a:" .. dir .. "/c:" .. dir .. "/b", extra = {} }
   t.eq(f:find("tool"), dir .. "/b/tool")

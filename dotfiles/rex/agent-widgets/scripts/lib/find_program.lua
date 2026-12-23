@@ -72,15 +72,22 @@ local function readable(file)
   return true
 end
 
--- The `test` program, by absolute path. Found by readability alone: it is
--- what checks the x bit for everything else.
+-- The `test` program, by absolute path. A candidate counts only when running
+-- it works (`T -x T` exits 0), so a folder or a non-executable file named
+-- `test` early on PATH is passed over instead of making every later lookup
+-- fail. Only a working one is cached; a miss is looked up again next time.
 local test_bin
+function F._works_as_test(file)
+  if not readable(file) then return false end
+  local r = rex.exec({ file, "-x", file })
+  return type(r) == "table" and r.code == 0
+end
 local function find_test()
-  if test_bin == nil then
+  if not test_bin then
     test_bin = F.find_program("test", os.getenv("PATH"),
-      F.fallback_dirs(os.getenv("HOME"), os.getenv("USER")), readable) or false
+      F.fallback_dirs(os.getenv("HOME"), os.getenv("USER")), F._works_as_test)
   end
-  return test_bin or nil
+  return test_bin
 end
 
 -- Whether file is a regular file the server user may execute. Without
