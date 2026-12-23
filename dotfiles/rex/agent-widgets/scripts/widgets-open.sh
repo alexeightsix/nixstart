@@ -10,7 +10,8 @@
 # this session (a planner showing the same file, or another widget with the
 # same flavor and label). Panes open beside $REX_BLOCK without taking focus:
 # the first to the right (35%), the rest stacked below it. An entry's own
-# "split" and "ratio" win. Outside Rex (no REX_BLOCK) they open in a new tab.
+# "split" and "ratio" win. Outside Rex (no REX_BLOCK) they open beside the
+# focused block of the default session.
 #
 # A bare PROJECT.md with no widgets.json is not opened automatically; use
 # --file for it. widgets.json is documented in widgets/planner/README.md.
@@ -22,7 +23,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1 ;;
     --quiet) quiet=1 ;;
-    --file) shift; file=$1 ;;
+    --file) [ $# -ge 2 ] || { echo "error: --file needs a path" >&2; exit 2; }; shift; file=$1 ;;
     -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) dir=$1 ;;

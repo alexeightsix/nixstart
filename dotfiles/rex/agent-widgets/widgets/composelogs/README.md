@@ -65,7 +65,7 @@ settings to add. Then it waits until you say what to follow: a `file`, a
 ## widgets.json
 
 `widgets.json` is the per-folder list of widgets to open, documented in
-[the planner's README](../planner/README.md#widgetsjson). A Compose logs entry:
+[the planner's README](../planner/README.md#widgetsjson-which-widgets-open-for-a-folder). A Compose logs entry:
 
 ```json
 { "version": 1,

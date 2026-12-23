@@ -18,10 +18,16 @@
 
 -- The checklist model sits in ../checklist, whatever prefix this repo is
 -- loaded under (widgets.* here, agentwidgets.widgets.* when installed).
--- An absolute path means a test loaded us through package.path (root/?.lua).
-local dir = debug.getinfo(1, "S").source:match("^@?(.-)/[^/]+%.lua$") or "widgets/planner"
-if dir:sub(1, 1) == "/" then dir = dir:match("([^/]+/[^/]+)$") end
-local CL = require((dir:gsub("planner$", "checklist"):gsub("/", ".")) .. ".model")
+-- require passes our module name as `...`, so use it. Our source path is
+-- absolute when installed, which loses the prefix.
+local name = select(1, ...)
+local cl_name
+if type(name) == "string" and name:match("planner%.model$") then
+  cl_name = name:gsub("planner%.model$", "checklist.model")
+else
+  cl_name = "widgets.checklist.model"
+end
+local CL = require(cl_name)
 
 local M = {}
 
@@ -196,6 +202,13 @@ local function section_end(doc, idx)
   return #doc.lines
 end
 
+-- The line a section's own text ends on: the line before the next heading of
+-- any level, so its subsections are left out.
+local function section_own_end(doc, idx)
+  local nxt = doc.sections[idx + 1]
+  return nxt and nxt.line - 1 or #doc.lines
+end
+
 -- Is this line part of a list item block (an item, or its indented continuation)?
 local function list_continues(line)
   return line ~= nil and (line:match("^%s*[-*+]%s") or line:match("^%s*%d+[.)]%s") or line:match("^%s+%S"))
@@ -252,7 +265,9 @@ function M.insert_item(doc, args)
   -- Items in the target scope: a section's own lines, or the whole file.
   local first, last
   if sec_idx then
-    first, last = doc.sections[sec_idx].line, section_end(doc, sec_idx)
+    -- Only the section's own items: a task added to "## Build" must not land
+    -- under its "### Backend" subsection.
+    first, last = doc.sections[sec_idx].line, section_own_end(doc, sec_idx)
   else
     -- Default: the section of the last item, else the end of the file.
     local lastit = doc.items[#doc.items]
@@ -422,9 +437,11 @@ function M.short_id(id)
   return (id or ""):sub(1, 8)
 end
 
--- Session ids go into a shell command line, so allow only safe characters.
+-- Session ids go into a shell command line and into find/grep argv, so allow
+-- only safe characters, and no leading "-" (it would be read as a flag, e.g.
+-- "claude --resume --dangerously-skip-permissions").
 function M.safe_id(id)
-  return type(id) == "string" and id ~= "" and id:match("^[%w%-_.]+$") ~= nil
+  return type(id) == "string" and id:match("^[%w][%w%-_.]*$") ~= nil
 end
 
 -- How to resume a logged session: { argv for a shell -c, cwd } or nil, err.
@@ -441,14 +458,19 @@ end
 
 -- Where a session's file may be: a direct path (the logged transcript) and a
 -- `find` invocation to search for it.
+-- The logged transcript counts only if its path names the session id, so a
+-- doctored log can't point "exists" at any file.
 function M.session_locator(entry, home)
   local id = entry.session_id
+  if not M.safe_id(id) then return nil, nil end
+  local transcript = entry.transcript
+  if type(transcript) ~= "string" or not transcript:find(id, 1, true) then transcript = nil end
   if entry.agent == "claude" then
-    return entry.transcript, { "find", home .. "/.claude/projects", "-maxdepth", "2", "-name", id .. ".jsonl", "-print", "-quit" }
+    return transcript, { "find", home .. "/.claude/projects", "-maxdepth", "2", "-name", id .. ".jsonl", "-print", "-quit" }
   elseif entry.agent == "codex" then
-    return entry.transcript, { "find", home .. "/.codex/sessions", "-name", "*" .. id .. "*.jsonl", "-print", "-quit" }
+    return transcript, { "find", home .. "/.codex/sessions", "-name", "*" .. id .. "*.jsonl", "-print", "-quit" }
   elseif entry.agent == "gemini" then
-    return entry.transcript, { "grep", "-rlF", "--include=*.json", id, home .. "/.gemini/tmp" }
+    return transcript, { "grep", "-rlF", "--include=*.json", id, home .. "/.gemini/tmp" }
   end
   return nil, nil
 end
