@@ -103,17 +103,65 @@ end
 -- Versions: semver ranges for `requires`
 ---------------------------------------------------------------------------
 
--- "1", "1.2", "v1.2.3", "1.2.3-rc.1" -> { 1, 2, 3 }, number of parts given.
+-- Parse "1", "1.2", "1.2.3", with an optional leading "v" and, on a full
+-- version, an optional "-prerelease" and/or "+build" suffix (semver 2.0).
+-- Anything else ("1.2.3junk", "1.2v", "1..2", " 1") is rejected.
+-- Returns { major, minor, patch }, the number of parts given, and the
+-- prerelease string (or nil). Build metadata is ignored, as semver says.
 function M.parse_version(s)
   if type(s) ~= "string" then return nil end
-  local core = s:match("^%s*v?([%d%.]+)")
-  if not core or core:sub(-1) == "." or core:find("..", 1, true) then return nil end
-  local parts = {}
-  for n in core:gmatch("%d+") do parts[#parts + 1] = tonumber(n) end
-  if #parts == 0 or #parts > 3 then return nil end
-  local given = #parts
-  for k = #parts + 1, 3 do parts[k] = 0 end
-  return parts, given
+  local body = s:match("^v?(.*)$")
+  local a, b, c, rest = body:match("^(%d+)%.(%d+)%.(%d+)(.*)$")
+  local given = 3
+  if not a then
+    a, b, rest = body:match("^(%d+)%.(%d+)(.*)$")
+    given = 2
+    if not a then
+      a, rest = body:match("^(%d+)(.*)$")
+      given = 1
+    end
+  end
+  if not a then return nil end
+  local pre
+  if rest ~= "" then
+    if given < 3 then return nil end   -- "1.2-beta" isn't a version
+    local p, build = rest:match("^%-([%w%-%.]+)(.*)$")
+    if p then
+      pre, rest = p, build
+      -- Each dot-separated identifier must be non-empty.
+      if pre:find("..", 1, true) or pre:sub(1, 1) == "." or pre:sub(-1) == "." then return nil end
+    end
+    if rest ~= "" then
+      local bm = rest:match("^%+([%w%-%.]+)$")
+      if not bm or bm:find("..", 1, true) or bm:sub(1, 1) == "." or bm:sub(-1) == "." then return nil end
+    end
+  end
+  return { tonumber(a), tonumber(b or 0), tonumber(c or 0) }, given, pre
+end
+
+-- Compare prerelease strings by semver 2.0 rules: identifiers left to right,
+-- numbers numerically and below alphanumerics, and a shorter list first when
+-- it is a prefix. No prerelease ranks above any prerelease.
+local function cmp_pre(x, y)
+  if x == y then return 0 end
+  if x == nil then return 1 end
+  if y == nil then return -1 end
+  local xs, ys = {}, {}
+  for id in x:gmatch("[^.]+") do xs[#xs + 1] = id end
+  for id in y:gmatch("[^.]+") do ys[#ys + 1] = id end
+  for k = 1, math.max(#xs, #ys) do
+    local a, b = xs[k], ys[k]
+    if a == nil then return -1 end
+    if b == nil then return 1 end
+    if a ~= b then
+      local na, nb = a:match("^%d+$") and tonumber(a), b:match("^%d+$") and tonumber(b)
+      if na and nb then return na < nb and -1 or 1 end
+      if na then return -1 end
+      if nb then return 1 end
+      return a < b and -1 or 1
+    end
+  end
+  return 0
 end
 
 local function cmp(a, b)
@@ -125,18 +173,24 @@ end
 
 -- Does version (a string) satisfy range? Ranges: "*" (or ""), "^1.2.3",
 -- "~1.2.3", or an exact "1.2.3"; parts may be left out ("^1", "~1.2", and
--- "1.2" means any 1.2.x). Returns true, false, or nil and an error.
+-- "1.2" means any 1.2.x). A prerelease ranks below its release, and (as in
+-- npm) only satisfies a range whose own version is a prerelease of the same
+-- major.minor.patch: 2.0.0-beta.1 matches neither ^2 nor 2.0.0, but
+-- ^2.0.0-beta.1 takes 2.0.0-beta.2 and 2.1.0. Returns true, false, or nil
+-- and an error.
 function M.satisfies(version, range)
-  local v = M.parse_version(version)
+  local v, _, vpre = M.parse_version(version)
   if not v then return nil, "bad version " .. string.format("%q", tostring(version)) end
   range = (tostring(range or "")):gsub("^%s+", ""):gsub("%s+$", "")
-  if range == "" or range == "*" then return true end
+  if range == "*" or range == "" then return vpre == nil end
   local op, rest = range:match("^([%^~]?)(.*)$")
-  local r, given = M.parse_version(rest)
-  if not r or rest:match("[^%dv%.]") then
+  local r, given, rpre = M.parse_version(rest)
+  if not r then
     return nil, "bad version range " .. string.format("%q", range) .. " (use ^1.2, ~1.2, 1.2.3 or *)"
   end
-  if cmp(v, r) < 0 then return false end
+  if vpre and not (rpre and cmp(v, r) == 0) then return false end
+  local c = cmp(v, r)
+  if c < 0 or (c == 0 and cmp_pre(vpre, rpre) < 0) then return false end
   if op == "^" then
     -- Same leftmost non-zero part: ^1.2 is <2, ^0.3 is <0.4, ^0.0.4 is only 0.0.4.
     if r[1] > 0 or given == 1 then return v[1] == r[1] end
@@ -146,8 +200,9 @@ function M.satisfies(version, range)
     if given == 1 then return v[1] == r[1] end
     return v[1] == r[1] and v[2] == r[2]
   end
+  -- Exact, for the parts given (and the same prerelease, if one is given).
   for k = 1, given do if v[k] ~= r[k] then return false end end
-  return true
+  return cmp_pre(vpre, rpre) == 0 or rpre == nil and vpre == nil
 end
 
 -- The plugin (creator) a flavor belongs to: everything before the last dot.

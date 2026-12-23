@@ -182,13 +182,42 @@ t.test("semver: ^, ~, exact, partial versions and *", function()
     { "1.0.0", "^1.0.0", true }, { "0.3.1", "^0.3", true }, { "0.4.0", "^0.3", false }, { "0.0.4", "^0.0.4", true },
     { "0.0.5", "^0.0.4", false }, { "1.4.9", "~1.4", true }, { "1.5.0", "~1.4", false }, { "1.9.0", "~1", true },
     { "1.4.2", "1.4.2", true }, { "1.4.3", "1.4.2", false }, { "1.4.3", "1.4", true }, { "1.4.2", "*", true },
-    { "1.4.2", "", true }, { "v1.2.3", "^1.2", true }, { "1.2.3-rc.1", "~1.2", true }, { "0.9.0", "^1", false },
+    { "1.4.2", "", true }, { "v1.2.3", "^1.2", true }, { "0.9.0", "^1", false },
+    { "1.2.3+build.5", "1.2.3", true }, { "1.2.3+build.5", "^1", true },
   }
   for _, c in ipairs(cases) do
     t.eq(W.satisfies(c[1], c[2]), c[3], c[1] .. " in " .. c[2])
   end
   t.eq({ W.satisfies("1.0.0", ">=1") }, { nil, 'bad version range ">=1" (use ^1.2, ~1.2, 1.2.3 or *)' })
   t.eq(W.satisfies("x", "^1"), nil)
+end)
+
+t.test("semver: a prerelease ranks below its release and only matches a prerelease range", function()
+  local cases = {
+    { "2.0.0-beta.1", "^2", false }, { "2.0.0-beta.1", "2.0.0", false }, { "2.0.0-beta.1", "~2.0", false },
+    { "2.0.0-beta.1", "*", false }, { "1.2.3-rc.1", "~1.2", false },
+    { "2.0.0-beta.1", "2.0.0-beta.1", true }, { "2.0.0-beta.2", "2.0.0-beta.1", false },
+    { "2.0.0-beta.2", "^2.0.0-beta.1", true }, { "2.0.0-beta.1", "^2.0.0-beta.2", false },
+    { "2.0.0", "^2.0.0-beta.1", true }, { "2.3.0", "^2.0.0-beta.1", true }, { "2.0.1-beta.1", "^2.0.0-beta.1", false },
+    { "2.0.0-beta.10", "^2.0.0-beta.9", true }, { "2.0.0-beta", "^2.0.0-beta.1", false },
+    { "2.0.0-alpha", "^2.0.0-1", true }, { "2.0.0-rc.1+b7", "2.0.0-rc.1", true },
+  }
+  for _, c in ipairs(cases) do
+    t.eq(W.satisfies(c[1], c[2]), c[3], c[1] .. " in " .. c[2])
+  end
+end)
+
+t.test("semver: parse_version is anchored", function()
+  local good = { ["1"] = { 1, 0, 0 }, ["1.2"] = { 1, 2, 0 }, ["v1.2.3"] = { 1, 2, 3 }, ["10.20.30"] = { 10, 20, 30 },
+    ["1.2.3-rc.1"] = { 1, 2, 3 }, ["1.2.3+sha.abc"] = { 1, 2, 3 }, ["1.2.3-a-b.0+x"] = { 1, 2, 3 } }
+  for s, want in pairs(good) do t.eq(W.parse_version(s), want, s) end
+  t.eq(select(3, W.parse_version("1.2.3-rc.1+b")), "rc.1")
+  for _, s in ipairs({ "1.2.3junk", "1.2.3.4", "1.2v", "vv1", "1v.2", " 1.2.3", "1.2.3 ", "1..2", "1.", "",
+                       "1.2-beta", "1.2.3-", "1.2.3+", "1.2.3-a..b", "1.2.3-rc.1junk!", "x1.2.3", "V1.2.3" }) do
+    t.eq(W.parse_version(s), nil, string.format("%q is rejected", s))
+  end
+  t.eq(W.satisfies("1.2.3junk", "^1"), nil, "a bad version can't satisfy anything")
+  t.eq(W.satisfies("1.2.3", "^1.2.3junk"), nil, "nor a bad range")
 end)
 
 local vctx = {
