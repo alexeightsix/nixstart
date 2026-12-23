@@ -168,7 +168,7 @@ local function draw(self, frame)
   if bar then
     local p = {}
     if view.paused then
-      p[#p + 1] = S.paused("⏸ paused" .. (buf.unseen > 0 and (" +" .. buf.unseen .. " new") or ""))
+      p[#p + 1] = S.paused("paused" .. (buf.unseen > 0 and (" +" .. buf.unseen .. " new") or ""))
       p[#p + 1] = "  "
     end
     if view.search ~= "" then
@@ -184,7 +184,7 @@ local function draw(self, frame)
   if info.problem then
     for i, l in ipairs(M.help_lines(info.problem)) do
       if i > body.height then break end
-      local style = i == 1 and S.problem or (l:find("^  [{.]") and S.code or nil)
+      local style = i == 1 and S.problem or (l:find("^  +[{.\"]") and S.code or nil)
       body:print(1, i, style and style(l) or l)
     end
   else
