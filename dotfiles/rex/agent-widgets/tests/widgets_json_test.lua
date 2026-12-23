@@ -72,6 +72,25 @@ t.test("unknown flavors and missing files are skipped with a message; the rest s
   t.contains(r.problems[6], "options must be an object")
 end)
 
+t.test("FILE_DEFAULT, DIR_OPTION and an optional FILE_OPTION let other widgets plug in", function()
+  local F = "com.example.logs.logs"
+  W.FILE_OPTION[F], W.DIR_OPTION[F] = "compose", "dir"
+  local G = "com.example.self.self"
+  W.FILE_OPTION[G], W.FILE_DEFAULT[G], W.FILE_REQUIRED[G] = "path", "widgets.json", true
+  files["/r/widgets.json"], files["/r/compose.yml"] = true, true
+  local r = W.resolve("/r/widgets.json", [[{ "widgets": [
+    { "flavor": "com.example.logs.logs", "label": "logs" },
+    { "flavor": "com.example.logs.logs", "file": "compose.yml", "options": { "dir": "/elsewhere" } },
+    { "flavor": "com.example.self.self" } ] }]], { decode = rex.json.decode, exists = ctx.exists })
+  W.FILE_OPTION[F], W.DIR_OPTION[F], W.FILE_OPTION[G], W.FILE_DEFAULT[G], W.FILE_REQUIRED[G] = nil, nil, nil, nil, nil
+  files["/r/widgets.json"], files["/r/compose.yml"] = nil, nil
+  t.eq(r.problems, {})
+  t.eq(r.widgets[1].options, { dir = "/r" }, "no file is fine; dir is the widgets.json folder")
+  t.eq(r.widgets[1].path, nil)
+  t.eq(r.widgets[2].options, { dir = "/elsewhere", compose = "/r/compose.yml" }, "an explicit dir wins")
+  t.eq(r.widgets[3].options, { path = "/r/widgets.json" }, "file defaults to widgets.json")
+end)
+
 t.test("without a flavor set, flavors aren't checked", function()
   local r = W.resolve("/r/widgets.json", '{"widgets":[{"flavor":"com.example.x.x","label":"x"}]}', { decode = rex.json.decode })
   t.eq({ #r.widgets, #r.problems }, { 1, 0 })

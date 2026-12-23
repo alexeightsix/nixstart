@@ -22,8 +22,16 @@ local M = {}
 M.VERSION = 1
 M.PLANNER = "com.agentwidgets.planner.planner"
 M.SPLITS = { right = true, left = true, above = true, below = true }
--- Flavors whose widgets show a file: `file` is required and becomes this option.
+-- Per-flavor tables, so a new widget plugs in with a line or two:
+-- FILE_OPTION    the block option that gets the resolved `file` (absolute).
+-- FILE_REQUIRED  flavors that are skipped without a `file`.
+-- FILE_DEFAULT   a `file` (relative to widgets.json) used when the entry has none.
+-- DIR_OPTION     the block option that gets the widgets.json folder (absolute),
+--                unless the entry's options already set it.
 M.FILE_OPTION = { [M.PLANNER] = "path" }
+M.FILE_REQUIRED = { [M.PLANNER] = true }
+M.FILE_DEFAULT = {}
+M.DIR_OPTION = {}
 -- Directories never searched for widgets.json.
 M.SKIP_DIRS = { ".git", "node_modules", ".direnv", ".venv", "venv", "target", "dist", "build", "result", ".cache", "vendor", "__pycache__" }
 
@@ -97,23 +105,27 @@ function M.resolve(json_path, text, ctx)
       }
       local opt = M.FILE_OPTION[w.flavor]
       local skip = false
-      if w.file ~= nil then
-        if type(w.file) ~= "string" or w.file == "" then
+      local file = w.file
+      if file == nil then file = M.FILE_DEFAULT[w.flavor] end
+      if file ~= nil then
+        if type(file) ~= "string" or file == "" then
           problem(where .. ": file must be a path; skipped")
           skip = true
         else
-          entry.path = M.join(dir, w.file)
+          entry.path = M.join(dir, file)
           if ctx.exists and not ctx.exists(entry.path) then
             problem(where .. ": " .. entry.path .. " doesn't exist; skipped")
             skip = true
           end
         end
-      elseif opt then
+      elseif M.FILE_REQUIRED[w.flavor] then
         problem(where .. ": " .. w.flavor .. " needs a file; skipped")
         skip = true
       end
       if not skip then
-        if opt then options[opt] = entry.path end
+        if opt and entry.path then options[opt] = entry.path end
+        local dopt = M.DIR_OPTION[w.flavor]
+        if dopt and options[dopt] == nil then options[dopt] = dir end
         res.widgets[#res.widgets + 1] = entry
       end
     end
