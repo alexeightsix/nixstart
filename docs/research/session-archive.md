@@ -1,14 +1,14 @@
 # Archiving every coding-agent session, from every device, in the cloud
 
-Research only (2026-12-23, revised the same day). Nothing here is built or installed yet. Sized for a horizon of a few years.
+Research and plan (2026-12-23). Nothing here is built or installed yet. The decisions are recorded below: B2, end-to-end encryption, Claude Code only, 10-year bucket retention.
 
 ## TL;DR
 
 - **Retention first.** Claude Code deletes transcripts older than `cleanupPeriodDays` at startup; the default is 30 days. On the VM it's now 365. The laptop and studio still need the same setting. Don't use `0`: on some versions it stops transcripts being written.
 - **Recommendation: an encrypted "flat database" in a Backblaze B2 bucket.** Each device turns each session into one **Parquet file**: one row per transcript line, with a few columns pulled out plus the **original JSON line kept verbatim**, so nothing is lost. The device encrypts the file client-side before upload (DuckDB's Parquet encryption) and uploads it to `b2://agent-sessions/host=…/agent=…/yyyy-mm/<session>.parquet`. Querying is DuckDB, the same SQL from any device. **B2 can't read the transcripts.** It costs **$0 for roughly the first year, then about $0.10–0.25/month.**
 - **Why not a hosted SQL database?** Turso, D1, Neon and Supabase all work and give nicer server-side search. But they **can read every transcript**, they store raw text at 4× the size, and they cost about $5–30/month at this volume. D1 also hits its 10 GB per-database cap within a few months.
-- **Atuin Threads**, using the free Atuin Cloud or a self-hosted server, is a good *complement* for cross-machine resume and quick search. It's end-to-end encrypted, but it clips tool payloads at about 64 KiB and has no Gemini support, so it can't be the archive.
-- **The local `/mnt/backup` copy is optional**: an rclone mirror of the bucket, already encrypted.
+- **Atuin Threads** (free Atuin Cloud or self-hosted, E2E) can resume sessions across machines, but it clips tool payloads at ~64 KiB. **Decided: out of scope.**
+- **Local copy (decided):** each device keeps an rclone mirror of the bucket, still encrypted.
 - **DeltaDB:** no. See below.
 
 ## Volume and what's on disk
@@ -94,22 +94,80 @@ No existing tool does lossless, encrypted, multi-device cloud archiving. All of 
 
 Delta, Zed's agent-collaboration app built on DeltaDB, has been in **public beta since 2026-09-16**. It's free during the beta, and paid plans are coming. Zed's blog and pricing page state **no licence, no self-hosting and no export API**, and conversations are reported to live on Zed's servers. It records only work done **inside Delta**, so it can't ingest Claude, Codex or Gemini transcripts from other machines. The useful idea, linking each edit to its conversation, we get cheaply from the `cwd`, `git_branch` and HEAD columns. `agent-roles` owns the deeper DeltaDB evaluation.
 
-## Phased plan
+## Decisions (2026-12-23)
 
-1. **Now:** set `cleanupPeriodDays: 365` on the laptop and studio (the VM is done). Create the B2 bucket, a Parquet key and per-host app keys. **Spike:** convert one transcript to encrypted Parquet, upload it, then query it and restore it with `claude --resume`. That settles the unverified DuckDB-over-S3 encryption question.
-2. **Week 1:** the uploader module plus `SessionEnd` hook and timer on the VM and laptop, and a backfill of existing transcripts.
-3. **Week 2:** the Windows Scheduled Task on studio, Codex/Gemini adapters, and the first claude.ai export.
-4. **Week 3:** a decrypted cache on the VM with cass on top. Optional: an `rclone sync` to `/mnt/backup`. Try Atuin Threads after upgrading Atuin to 18.29+.
-5. **Ongoing:** monthly compaction, a quarterly restore drill, and a monthly claude.ai export reminder.
+The nixstart PM settled the six open questions as follows.
 
-## Decisions for the user
+| # | Question | Decision |
+|---|---|---|
+| 1 | Encryption vs. hosted search | **End-to-end encryption.** Search runs only on our own devices, with DuckDB. No hosted search. |
+| 2 | Bucket provider | **Backblaze B2.** |
+| 3 | Scope | **Claude Code sessions, including subagent transcripts, from every device.** Codex and Gemini are out of scope (user decision). |
+| 4 | Atuin Threads | **Out of scope.** The existing Atuin setup stays as it is. |
+| 5 | Local copy | **Keep a local mirror on each device**: an rclone copy of the bucket, still encrypted. |
+| 6 | claude.ai chats | **A manual monthly export with a reminder.** No automation against claude.ai. |
+| – | Archive retention | **10 years** in the bucket. At ~9 GB/yr that's under 100 GB, about $0.60/month at year 10. |
 
-1. **End-to-end encryption vs. server-side search.** With E2E (recommended), search runs on a device holding the key. Without it, Neon or Supabase give hosted FTS and pgvector for ~$15–40/month, and the provider can read transcripts that contain secrets.
-2. **B2 or R2?** B2 is cheaper and keeps versions; R2 has zero egress and Cloudflare tooling. I recommend B2.
-3. **Scope:** subagent transcripts, scratchpad and `/tmp` sessions, `api-request` blobs (the bulk of the bytes), `file-history`?
-4. **Atuin Threads** as a complement: Atuin Cloud (free, E2E) or a self-hosted server on the VM?
-5. **Keep the local `/mnt/backup` mirror?** It's cheap and already encrypted.
-6. **claude.ai:** are monthly manual exports good enough?
+Notes:
+- **Two retentions.** The 10 years applies to the **bucket**. Local Claude Code retention (`cleanupPeriodDays`) stays at **365 days**. Once a session is in the bucket, the local JSONL is only a working copy.
+- **Retention conflict, flagged.** An earlier user message, relayed through test-92, called "10 years" a joke. The PM's decision restores 10 years in the bucket. That doesn't conflict with the 365-day local setting, and it costs pennies, but the user should confirm it.
+- **Mirror size.** Each device's mirror grows by about 9 GB/yr. Every device holds the whole bucket, ciphertext only. A small-disk device could mirror just its own `host=` prefix.
+- **Not adopted:** cass and Atuin. `agent=` stays in the path layout so other agents could be added later without migrating anything.
+
+## Implementation plan
+
+**Step 1. Spike: DuckDB encrypted Parquet over S3 to B2.** This is a throwaway script, not in the repo. It needs the user's B2 setup below.
+1. Convert one real transcript plus its `subagents/` directory into a table: `host`, `agent`, `session_id`, `parent_session`, `cwd`, `git_branch`, `line_no`, `ts`, `type`, `role`, `text`, `raw_json`.
+2. Run `PRAGMA add_parquet_key('archive', …)`, then `COPY … TO 's3://<bucket>/host=…/…parquet' (FORMAT parquet, COMPRESSION zstd, ENCRYPTION_CONFIG {footer_key: 'archive'})`, using a DuckDB `S3` secret pointed at B2's S3 endpoint. If the direct write fails, write the file locally and upload it with `rclone copyto`.
+3. Run `read_parquet('s3://…/**/*.parquet', encryption_config = {footer_key: 'archive'})` over S3. If that fails, read from the local mirror instead.
+4. Check:
+   - B2's web UI or a plain `rclone cat` shows **unreadable** content.
+   - The round trip is byte-identical: `raw_json` re-emitted in order matches the original file.
+   - `claude --resume <uuid>` works on a session restored into `~/.claude/projects/<slug>/`.
+   - Compressed size is close to the zstd estimate.
+5. Write down the results: which path works (direct or via local), the key format DuckDB accepts, and the timings. Those decide the uploader design.
+
+**Step 2. Uploader package** (`packages/agent-archive`, `writeShellApplication` with `duckdb` and `rclone`):
+- `agent-archive enqueue <path>` for the hook.
+- `agent-archive flush` uploads queued and changed sessions. It compares the size and mtime of each file against a local state file, then re-uploads the whole session file under the same key.
+- `agent-archive backfill` uploads everything already on disk.
+- `agent-archive query` opens DuckDB with the key and the secret loaded.
+- `agent-archive restore <uuid>` writes the JSONL back into place for `claude --resume`.
+
+**Step 3. Home-manager module** (`home/dev/agent-archive.nix`):
+- A Claude Code `SessionEnd` hook that runs `enqueue`.
+- A systemd user timer, every 15 minutes plus at login, that runs `flush`.
+- A daily `rclone sync` of the bucket into `~/.local/share/agent-archive/mirror`.
+- Secrets come from sops-nix (`system/core/secrets.nix`, `secrets/<host>.yaml`) as files with mode 0400.
+- Turn it on for the VM and laptop.
+
+**Step 4. Windows (studio host).** A PowerShell port of `enqueue`, `flush` and `mirror`, using `duckdb.exe` and `rclone.exe`. A Scheduled Task runs it every 15 minutes, plus the same `SessionEnd` hook in the Windows `~/.claude/settings.json`. Secrets go in the Windows Credential Manager, or in a file with an ACL restricted to the user.
+
+**Step 5. Backfill and verify** on each device. Sessions in the bucket should equal sessions on disk.
+
+**Step 6. Operations:**
+- A monthly claude.ai export reminder. The user downloads the export; `agent-archive import-claude-ai <zip>` turns it into `claude-ai/<date>.parquet`.
+- Monthly compaction of small files.
+- A quarterly restore drill: resume one old session.
+- A B2 lifecycle rule that keeps prior versions for 90 days. Optionally, Object Lock on the bucket.
+
+**Also:** set `cleanupPeriodDays: 365` on the laptop and the Windows host, matching the VM.
+
+### Setup the user must do (agents won't touch accounts or credentials)
+
+1. **Create a B2 account** and enable B2 Cloud Storage. Optionally enable two-factor authentication.
+2. **Create a private bucket**, e.g. `agent-sessions-<random>`, with "keep all versions" (the default). Decide whether to enable Object Lock: it can only be enabled at creation time.
+3. **Create application keys:**
+   - One **per device** (`vm`, `laptop`, `studio`), restricted to that bucket with read and write access. Ideally each is limited to its own `host=<name>/` prefix plus read access to the whole bucket for the mirror. If B2's prefix restriction can't combine those, use one read/write key per device and accept that.
+   - One **admin key** for compaction and lifecycle. Keep it offline, in the password manager only.
+   - Note each key's `keyID`, `applicationKey` and the bucket's S3 endpoint (`s3.<region>.backblazeb2.com`).
+4. **Generate the archive encryption key.** It's a random **256-bit key**, not a passphrase; for example `openssl rand -hex 16` gives a 32-character key. The spike confirms the exact format DuckDB accepts. **Store it in the password manager in two places.** If it's lost, the archive is unreadable, and there's no recovery.
+5. **Put the secrets on each device:**
+   - NixOS hosts: add `agent-archive-b2-key-id`, `agent-archive-b2-key` and `agent-archive-parquet-key` to `secrets/<host>.yaml` with `sops`.
+   - Windows: add them to the Credential Manager.
+   An agent can then write the Nix wiring that reads them, without ever seeing the values.
+6. **Give the agents the bucket name and endpoint** (not secret) to finish step 1.
+7. **Set a monthly calendar reminder** for the claude.ai export: Settings › Privacy › Export data. The link expires in about 24 hours.
 
 ## Sources
 
