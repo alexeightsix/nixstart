@@ -3,7 +3,8 @@
 #
 #   1. Rex: links this repo to ~/.config/rex/agentwidgets and adds
 #      require("agentwidgets.plugins") to ~/.config/rex/init.lua, then reloads Rex.
-#   2. Agents: adds a Claude Code SessionStart hook (scripts/widgets-brief.sh) and
+#   2. Agents: adds Claude Code hooks (SessionStart: scripts/widgets-brief.sh;
+#      PostToolUse on Read: scripts/project-hook.sh, the plan session log) and
 #      links skills/* into ~/.claude/skills (and ~/.agents/skills if it
 #      exists), so Claude Code and other agents learn the widgets and how to
 #      build them.
@@ -25,7 +26,7 @@ for arg in "$@"; do
     --skills) do_rex=0 ;;
     --rex) do_skills=0 ;;
     --uninstall) uninstall=1 ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -68,29 +69,41 @@ if [ $do_skills -eq 1 ]; then
     done
   done
 
-  # Claude Code: a SessionStart hook that briefs every session in Rex on the
-  # widgets its server offers (scripts/widgets-brief.sh).
+  # Claude Code hooks:
+  # - SessionStart: scripts/widgets-brief.sh briefs every session in Rex on the
+  #   widgets its server offers, and (through scripts/project-hook.sh) logs
+  #   the session beside the repo's plan files and tells it to keep them updated.
+  # - PostToolUse on Read: logs the first read of a plan file per session.
   settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
-  brief="$ROOT/scripts/widgets-brief.sh"
-  if ! command -v jq >/dev/null 2>&1; then
-    echo "skipped  Claude Code hook: jq not found" >&2
-  elif [ $uninstall -eq 1 ]; then
-    if [ -f "$settings" ] && jq -e --arg c "$brief" '[.hooks.SessionStart[]?.hooks[]?.command] | index($c)' "$settings" >/dev/null; then
-      jq --arg c "$brief" '
-        .hooks.SessionStart |= (map(.hooks |= map(select(.command != $c))) | map(select(.hooks | length > 0)))
-        | if .hooks.SessionStart == [] then del(.hooks.SessionStart) else . end
-        | if .hooks == {} then del(.hooks) else . end' "$settings" > "$settings.tmp" && mv "$settings.tmp" "$settings"
-      echo "removed  widgets brief hook from $settings"
+
+  # claude_hook EVENT MATCHER COMMAND NAME: add (or with --uninstall remove) one hook.
+  claude_hook() {
+    if [ $uninstall -eq 1 ]; then
+      if [ -f "$settings" ] && jq -e --arg e "$1" --arg c "$3" '[.hooks[$e][]?.hooks[]?.command] | index($c)' "$settings" >/dev/null; then
+        jq --arg e "$1" --arg c "$3" '
+          .hooks[$e] |= (map(.hooks |= map(select(.command != $c))) | map(select(.hooks | length > 0)))
+          | if .hooks[$e] == [] then del(.hooks[$e]) else . end
+          | if .hooks == {} then del(.hooks) else . end' "$settings" > "$settings.tmp" && mv "$settings.tmp" "$settings"
+        echo "removed  $4 hook from $settings"
+      fi
+      return
     fi
-  else
     [ -f "$settings" ] || { mkdir -p "$(dirname "$settings")"; echo '{}' > "$settings"; }
-    if jq -e --arg c "$brief" '[.hooks.SessionStart[]?.hooks[]?.command] | index($c)' "$settings" >/dev/null; then
-      echo "ok       widgets brief hook in $settings"
+    if jq -e --arg e "$1" --arg c "$3" '[.hooks[$e][]?.hooks[]?.command] | index($c)' "$settings" >/dev/null; then
+      echo "ok       $4 hook in $settings"
     else
-      jq --arg c "$brief" '.hooks.SessionStart += [{hooks: [{type: "command", command: $c, timeout: 10}]}]' \
+      jq --arg e "$1" --arg m "$2" --arg c "$3" '
+        .hooks[$e] += [(if $m == "" then {} else {matcher: $m} end) + {hooks: [{type: "command", command: $c, timeout: 10}]}]' \
         "$settings" > "$settings.tmp" && mv "$settings.tmp" "$settings"
-      echo "added    widgets brief hook to $settings"
+      echo "added    $4 hook to $settings"
     fi
+  }
+
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "skipped  Claude Code hooks: jq not found" >&2
+  else
+    claude_hook SessionStart "" "$ROOT/scripts/widgets-brief.sh" "widgets brief"
+    claude_hook PostToolUse Read "$ROOT/scripts/project-hook.sh read --agent claude" "plan read log"
   fi
 fi
 

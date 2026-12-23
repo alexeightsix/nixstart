@@ -1,0 +1,198 @@
+#!/bin/sh
+# Agent hook for plan files declared in widgets.json.
+#
+#   project-hook.sh session-start --agent claude|codex|gemini   < hook JSON
+#   project-hook.sh read          --agent claude|codex|gemini   < hook JSON (PostToolUse)
+#
+# session-start (SessionStart; source startup, resume or clear):
+#   1. Finds every widgets.json in the session's repo (outside a repo, only
+#      the cwd's own widgets.json) and the
+#      planner files they declare (see widgets/planner/README.md).
+#   2. Appends a "started" or "resumed" entry to .project-log.jsonl beside
+#      each plan, and keeps that log out of git via .git/info/exclude.
+#   3. Inside Rex, opens the declared widgets that aren't open yet
+#      (scripts/widgets-open.sh --quiet).
+#   4. Prints instructions for the agent: read the plans first, keep them
+#      updated. Hooks add what they print to the session's context.
+# read (PostToolUse on Read): when the file read is a plan with a log beside
+#   it, appends a "read" entry, once per session start.
+#
+# The hook input is the JSON every agent sends its hooks: session_id, cwd,
+# transcript_path, source, and for Claude Code session_title (the -n name).
+# Prints nothing and exits 0 when there are no plans or tools are missing, so
+# it never gets in the way of a session.
+. "$(dirname "$0")/lib.sh"
+
+mode=${1:-}
+shift 2>/dev/null || true
+agent=claude
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --agent) shift; agent=${1:-claude} ;;
+  esac
+  shift 2>/dev/null || true
+done
+command -v jq >/dev/null 2>&1 || exit 0
+
+PLANNER=com.agentwidgets.planner.planner
+LOG_NAME=.project-log.jsonl
+
+input=$(cat 2>/dev/null || true)
+[ -n "$input" ] || input='{}'
+field() { printf '%s' "$input" | jq -r "$1 // empty" 2>/dev/null; }
+
+session_id=$(field .session_id)
+cwd=$(field .cwd)
+[ -n "$cwd" ] || cwd=$(pwd)
+transcript=$(field .transcript_path)
+[ -n "$session_id" ] || exit 0
+
+# Plan files declared by widgets.json under DIR, one absolute path per line.
+# An optional second argument limits the search depth (find -maxdepth).
+find_plans() {
+  find "$1" ${2:+-maxdepth "$2"} \( -name .git -o -name node_modules -o -name .direnv -o -name .venv -o -name venv \
+    -o -name target -o -name dist -o -name build -o -name result -o -name .cache -o -name vendor \
+    -o -name __pycache__ \) -prune -o -type f -name widgets.json -print 2>/dev/null | awk -F/ '{ print NF "\t" $0 }' | sort -n -k1,1 -k2 | cut -f2- |
+  while IFS= read -r wj; do
+    d=$(dirname "$wj")
+    jq -r --arg p "$PLANNER" '.widgets[]? | select(type == "object" and .flavor == $p and (.file | type) == "string") | .file' "$wj" 2>/dev/null |
+    while IFS= read -r f; do
+      case "$f" in /*) p=$f ;; *) p="$d/$f" ;; esac
+      [ -f "$p" ] && printf '%s/%s\n' "$(cd "$(dirname "$p")" && pwd -P)" "$(basename "$p")"
+    done
+  done | awk '!seen[$0]++'
+}
+
+# Who started this session: the nearest ancestor process that is a Claude Code
+# session (~/.claude/sessions/PID.json), else $PROJECT_LOG_PARENT, else "user".
+find_parent() {
+  if [ -n "${PROJECT_LOG_PARENT:-}" ]; then printf '%s' "$PROJECT_LOG_PARENT"; return; fi
+  sessions="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions"
+  self=${CLAUDE_PID:-$PPID}
+  pid=$(ps -o ppid= -p "$self" 2>/dev/null | tr -d ' ')
+  i=0
+  while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null && [ $i -lt 12 ]; do
+    if [ -f "$sessions/$pid.json" ]; then
+      name=$(jq -r '.name // .sessionId // empty' "$sessions/$pid.json" 2>/dev/null)
+      if [ -n "$name" ]; then printf '%s' "$name"; return; fi
+    fi
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+    i=$((i + 1))
+  done
+  printf 'user'
+}
+
+session_name() {
+  name=$(field .session_title)
+  if [ -z "$name" ] && [ "$agent" = claude ] && [ -n "${CLAUDE_PID:-}" ]; then
+    name=$(jq -r '.name // empty' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/$CLAUDE_PID.json" 2>/dev/null)
+  fi
+  printf '%s' "$name"
+}
+
+# Keep the log out of git without touching tracked files.
+exclude_log() {
+  ex=$(git -C "$1" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null) || return 0
+  grep -qxF "$LOG_NAME" "$ex" 2>/dev/null && return 0
+  mkdir -p "$(dirname "$ex")" && printf '%s\n' "$LOG_NAME" >> "$ex"
+}
+
+append() { # PLAN EVENT
+  log="$(dirname "$1")/$LOG_NAME"
+  exclude_log "$(dirname "$1")"
+  jq -nc --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson ts "$(date +%s)" \
+    --arg agent "$agent" --arg sid "$session_id" --arg name "${NAME_FROM_LOG-$(session_name)}" \
+    --arg parent "${PARENT_FROM_LOG-$(find_parent)}" --arg cwd "$cwd" --arg event "$2" --arg transcript "$transcript" --arg plan "$1" \
+    '{time: $time, ts: $ts, agent: $agent, session_id: $sid, session_name: $name, parent: $parent,
+      cwd: $cwd, event: $event, transcript: $transcript, plan: $plan}' >> "$log"
+}
+
+case "$mode" in
+session-start)
+  case "$(field .source)" in
+    resume) event=resumed ;;
+    compact) exit 0 ;;          # same session, same context: nothing new
+    *) event=started ;;
+  esac
+  # Outside a git repo ($HOME, /, ...) look only at the cwd's own widgets.json:
+  # a recursive walk there can outlast the hook's timeout.
+  if root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
+    plans=$(find_plans "$root")
+  else
+    root=$cwd
+    plans=$(find_plans "$root" 1)
+  fi
+  [ -n "$plans" ] || exit 0
+  printf '%s\n' "$plans" | while IFS= read -r p; do append "$p" "$event"; done
+
+  live=""
+  if [ -n "${REX_BLOCK:-}" ] && command -v "$REX" >/dev/null 2>&1 &&
+     "$REX" --timeout 3s block types 2>/dev/null | grep -q "$PLANNER"; then
+    live=1
+    # Detached: opening panes can take seconds, and the hook's timeout would
+    # otherwise kill the hook before the instructions below are printed.
+    ( "$(dirname "$0")/widgets-open.sh" --quiet "$root" >/dev/null 2>&1 </dev/null & )
+  fi
+  # TODO(v2): when $live is empty because the server lacks $PLANNER (or any
+  # flavor a widgets.json declares) but this is Rex, tell the agent to create
+  # the pane itself, in this order: (1) if the server has Lua block types but
+  # not this plugin, install it from nixstart's dotfiles/rex/agent-widgets
+  # (scripts/install.sh --rex, which ends with a non-disruptive
+  # `rex config reload`), wait for the flavor, then run widgets-open.sh;
+  # (2) else, if com.agentwidgets.checklist.checklist is listed, open one
+  # checklist per plan seeded from the file (title from "# ", items from the
+  # task lines with [ ]/[~]/[!]/[x] mapped to todo/doing/blocked/done, text
+  # prefixed with its section) and mirror changes both ways by hand, the file
+  # staying the source of truth; (3) else carry on with only the file. The
+  # full spec is the TODO(v2) block at the top of widgets/planner/planner.lua.
+
+  echo "This repo has plan files, declared in widgets.json:"
+  printf '%s\n' "$plans" | sed 's/^/- /'
+  cat <<EOF
+
+Always work from them:
+1. Read each plan file before you start, to see what is planned, in progress
+   (\`- [~]\`), blocked (\`- [!]\`) and done (\`- [x]\`).
+2. Keep them updated as you work: mark the task you start \`- [~]\`, mark it
+   \`- [x]\` when done, \`- [!]\` when blocked, and add new tasks as \`- [ ]\`
+   lines under the right heading. Edit only those markers and lines; leave the
+   rest of the file as it is.
+3. Who worked on a plan before you is in .project-log.jsonl beside it (one
+   JSON object per line, newest last).
+EOF
+  if [ -n "$live" ]; then
+    cat <<EOF
+4. The Project planner pane beside you shows each plan live: your edits to the
+   file appear in it at once, and the user's clicks in it write the file. You
+   can also use its methods (rex block call -b BLOCK get / set_status / check /
+   add / get_log); see the rex-widgets skill.
+EOF
+  fi
+  ;;
+read)
+  file=$(field "(.tool_input.file_path // .tool_input.absolute_path // .tool_input.path)")
+  [ -n "$file" ] && [ -f "$file" ] || exit 0
+  log="$(dirname "$file")/$LOG_NAME"
+  [ -f "$log" ] || exit 0
+  file=$(cd "$(dirname "$file")" && pwd -P)/$(basename "$file")
+  # Only declared plans: the log's entries name the plan they belong to.
+  # (-R + fromjson? skips torn or hand-edited lines, as the planner does.)
+  jq -R -e --arg p "$file" 'fromjson? | select(.plan == $p)' "$log" >/dev/null 2>&1 || exit 0
+  # Once per session start: skip when this session's last entry is a read.
+  last=$(jq -R -r --arg s "$session_id" --arg p "$file" 'fromjson? | select(.session_id == $s and .plan == $p) | .event' "$log" 2>/dev/null | tail -1)
+  [ "$last" = read ] && exit 0
+  # The hook input for a tool call has no session name, so reuse what this
+  # session's start entry recorded (when there is one).
+  prev=$(jq -R -c --arg s "$session_id" 'fromjson? | select(.session_id == $s)' "$log" 2>/dev/null | tail -1)
+  if [ -n "$prev" ]; then
+    NAME_FROM_LOG=$(printf '%s' "$prev" | jq -r '.session_name // ""')
+    PARENT_FROM_LOG=$(printf '%s' "$prev" | jq -r '.parent // "user"')
+  fi
+  append "$file" read
+  ;;
+*)
+  echo "usage: project-hook.sh session-start|read [--agent claude|codex|gemini] < hook-input.json" >&2
+  exit 2
+  ;;
+esac
+exit 0
