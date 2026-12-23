@@ -9,7 +9,7 @@ local A = require("widgets.bookmarks.agentsview")
 local F = rex.args.root .. "/widgets/bookmarks/tests/fixtures/agentsview"
 local SID = "0b7c1d2e-1111-4a2b-9c3d-5e6f7a8b9c0d"
 local UUID = "5a1e0000-0000-4000-8000-000000000004"
-local BASE = "http://127.0.0.1:8080"
+local BASE = "http://127.0.0.1:8090"
 
 local function read(path)
   local f = assert(io.open(path, "r"))
@@ -34,12 +34,12 @@ end
 print("bookmarks agentsview")
 
 t.test("base_url accepts loopback hosts and tidies the URL", function()
-  t.eq(A.base_url("http://127.0.0.1:8080"), "http://127.0.0.1:8080")
-  t.eq(A.base_url("http://localhost:8080/"), "http://localhost:8080")
+  t.eq(A.base_url("http://127.0.0.1:8090"), "http://127.0.0.1:8090")
+  t.eq(A.base_url("http://localhost:8090/"), "http://localhost:8090")
   t.eq(A.base_url("HTTP://LocalHost:9000"), "http://localhost:9000")
-  t.eq(A.base_url("http://[::1]:8080"), "http://[::1]:8080")
+  t.eq(A.base_url("http://[::1]:8090"), "http://[::1]:8090")
   t.eq(A.base_url("https://127.0.0.1"), "https://127.0.0.1")
-  t.eq(A.base_url("  http://127.0.0.1:8080/av/  "), "http://127.0.0.1:8080/av")
+  t.eq(A.base_url("  http://127.0.0.1:8090/av/  "), "http://127.0.0.1:8090/av")
 end)
 
 t.test("base_url refuses anything off this machine", function()
@@ -48,22 +48,22 @@ t.test("base_url refuses anything off this machine", function()
     t.eq(got, nil, url)
     t.contains(err, want, url)
   end
-  refused("http://example.com:8080", "must run on this machine")
-  refused("http://192.168.1.10:8080", "must run on this machine")
-  refused("http://127.0.0.2:8080", "must run on this machine")
+  refused("http://example.com:8090", "must run on this machine")
+  refused("http://192.168.1.10:8090", "must run on this machine")
+  refused("http://127.0.0.2:8090", "must run on this machine")
   refused("http://127.0.0.1@evil.com", "must run on this machine")
   refused("http://localhost:80@evil.com", "bad port")
   refused("http://localhost.evil.com", "must run on this machine")
-  refused("http://[::2]:8080", "must run on this machine")
-  refused("http://127.0.0.1:8080?x=1", "plain path")
-  refused("http://127.0.0.1:8080/a b", "plain path")
+  refused("http://[::2]:8090", "must run on this machine")
+  refused("http://127.0.0.1:8090?x=1", "plain path")
+  refused("http://127.0.0.1:8090/a b", "plain path")
   refused("http://127.0.0.1:", "bad port")
   refused("ftp://127.0.0.1", "http:// or https://")
   refused("file:///etc/passwd", "http:// or https://")
-  refused("127.0.0.1:8080", "is not a URL")
+  refused("127.0.0.1:8090", "is not a URL")
 end)
 
-t.test("base_url defaults to http://127.0.0.1:8080 or reads the environment", function()
+t.test("base_url defaults to http://127.0.0.1:8090 or reads the environment", function()
   local env = os.getenv("AGENTWIDGETS_AGENTSVIEW_URL")
   if env and env ~= "" then
     t.eq(A.base_url(), A.base_url(env))
@@ -182,16 +182,16 @@ end
 
 t.test("fetch runs curl as argv with -s -m 5", function()
   local calls = stub_run{ ok = true, code = 0, stdout = FIXTURE }
-  t.eq(A.fetch("http://127.0.0.1:8080/x"), FIXTURE)
+  t.eq(A.fetch("http://127.0.0.1:8090/x"), FIXTURE)
   local argv = calls[1]
   t.eq(argv[1], "curl")
-  t.eq(argv[#argv], "http://127.0.0.1:8080/x")
+  t.eq(argv[#argv], "http://127.0.0.1:8090/x")
   local s = table.concat(argv, " ")
   t.contains(s, "-s")
   t.contains(s, "-m 5")
   if not os.getenv(A.TOKEN_ENV) then t.not_contains(s, "Authorization") end
   stub_run{ ok = false, code = 7, stdout = "" }
-  local body, err = A.fetch("http://127.0.0.1:8080/x")
+  local body, err = A.fetch("http://127.0.0.1:8090/x")
   t.eq(body, nil)
   t.contains(err, "curl exit 7")
   A.run = real_run
@@ -200,7 +200,7 @@ end)
 t.test("the token reaches curl from its environment, never in argv", function()
   local real_getenv = os.getenv
   os.getenv = function(k) if k == A.TOKEN_ENV then return "s3cret" end return real_getenv(k) end
-  local argv = A.curl("http://127.0.0.1:8080/x", 5)
+  local argv = A.curl("http://127.0.0.1:8090/x", 5)
   os.getenv = real_getenv
   local s = table.concat(argv, " ")
   t.not_contains(s, "s3cret")

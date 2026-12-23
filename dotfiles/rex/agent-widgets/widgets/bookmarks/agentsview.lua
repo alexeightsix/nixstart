@@ -13,7 +13,7 @@
 --   A.open(url)                       -> true, or nil, err (xdg-open, detached)
 --
 -- Settings, from the environment of the Rex server:
---   AGENTWIDGETS_AGENTSVIEW_URL    base URL, default http://127.0.0.1:8080. Must be
+--   AGENTWIDGETS_AGENTSVIEW_URL    base URL, default http://127.0.0.1:8090. Must be
 --                                  127.0.0.1, localhost or [::1]; anything else is refused.
 --   AGENTWIDGETS_AGENTSVIEW_TOKEN  optional bearer token. curl reads it from its
 --                                  environment (--variable), so it never appears in argv.
@@ -24,7 +24,7 @@
 
 local A = {}
 
-A.DEFAULT_URL = "http://127.0.0.1:8080"
+A.DEFAULT_URL = "http://127.0.0.1:8090"
 A.TOKEN_ENV = "AGENTWIDGETS_AGENTSVIEW_TOKEN"
 A.PAGE = 1000     -- agentsview's largest page of messages
 A.MAX_PAGES = 20

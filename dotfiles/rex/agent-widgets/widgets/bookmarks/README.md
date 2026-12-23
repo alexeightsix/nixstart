@@ -120,7 +120,7 @@ Settings, in the Rex server's environment:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `AGENTWIDGETS_AGENTSVIEW_URL` | `http://127.0.0.1:8080` | Where agentsview runs. It must be on this machine: `127.0.0.1`, `localhost` or `[::1]`. Any other host is refused. |
+| `AGENTWIDGETS_AGENTSVIEW_URL` | `http://127.0.0.1:8090` | Where agentsview runs. It must be on this machine: `127.0.0.1`, `localhost` or `[::1]`. Any other host is refused. |
 | `AGENTWIDGETS_AGENTSVIEW_TOKEN` | none | A bearer token, if your agentsview requires one. curl reads it from its environment, so it never shows in a process list (needs curl 8.3 or newer). |
 
 Opening uses `curl` and `xdg-open`.

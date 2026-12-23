@@ -106,7 +106,7 @@ rex block call -b "$bm" jump '{"id":"2bd8f7af2"}'
 
 Bookmarks saves places and jumps back to them. To read a whole session or
 search across sessions, the user has agentsview, a local web UI
-(`$AGENTWIDGETS_AGENTSVIEW_URL`, default `http://127.0.0.1:8080`, loopback
+(`$AGENTWIDGETS_AGENTSVIEW_URL`, default `http://127.0.0.1:8090`, loopback
 only). `open_agentsview` opens a bookmark there, in the user's browser, so
 call it only when the user asks. `get`'s `transcript_context` stays the
 quick offline look at a few messages.
