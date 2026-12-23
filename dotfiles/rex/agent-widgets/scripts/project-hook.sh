@@ -99,8 +99,8 @@ append() { # PLAN EVENT
   log="$(dirname "$1")/$LOG_NAME"
   exclude_log "$(dirname "$1")"
   jq -nc --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson ts "$(date +%s)" \
-    --arg agent "$agent" --arg sid "$session_id" --arg name "$(session_name)" \
-    --arg parent "$(find_parent)" --arg cwd "$cwd" --arg event "$2" --arg transcript "$transcript" --arg plan "$1" \
+    --arg agent "$agent" --arg sid "$session_id" --arg name "${NAME_FROM_LOG-$(session_name)}" \
+    --arg parent "${PARENT_FROM_LOG-$(find_parent)}" --arg cwd "$cwd" --arg event "$2" --arg transcript "$transcript" --arg plan "$1" \
     '{time: $time, ts: $ts, agent: $agent, session_id: $sid, session_name: $name, parent: $parent,
       cwd: $cwd, event: $event, transcript: $transcript, plan: $plan}' >> "$log"
 }
@@ -170,6 +170,13 @@ read)
   # Once per session start: skip when this session's last entry is a read.
   last=$(jq -r --arg s "$session_id" --arg p "$file" 'select(.session_id == $s and .plan == $p) | .event' "$log" 2>/dev/null | tail -1)
   [ "$last" = read ] && exit 0
+  # The hook input for a tool call has no session name, so reuse what this
+  # session's start entry recorded (when there is one).
+  prev=$(jq -c --arg s "$session_id" 'select(.session_id == $s)' "$log" 2>/dev/null | tail -1)
+  if [ -n "$prev" ]; then
+    NAME_FROM_LOG=$(printf '%s' "$prev" | jq -r '.session_name // ""')
+    PARENT_FROM_LOG=$(printf '%s' "$prev" | jq -r '.parent // "user"')
+  fi
   append "$file" read
   ;;
 *)
