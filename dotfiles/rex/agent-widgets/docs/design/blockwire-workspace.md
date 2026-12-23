@@ -1,6 +1,9 @@
 # Design: the blockwire workspace widget
 
-Status: **plan** (December 23, 2026). Branch `feat/blockwire-workspace`. The layout entry and `requires` are decided (§1, §2.4). M1 waits for the user's answers to D1–D6 (§9) and a design review.
+Status: **plan** (December 23, 2026), revised after nixstart-reviewer's
+design review. Branch `feat/blockwire-workspace`. The layout entry, `requires`,
+the options and the flavor names are decided (§1, §2.4). M1 waits for the
+user's answers to D1–D6 (§9).
 This widget mirrors the blockwire web editor in a Rex session: three panes laid
 out like the editor, live updates, keyboard and mouse, the review flow, the
 standing role agents, and project info such as Docker logs.
@@ -23,51 +26,69 @@ The editor's project is about 520 KB. Everything else is a plan.
 
 ## 1. The `widgets.json` entry
 
+The workspace is a **layout entry**: a container with **no flavor of its own**,
+shaped `{session?, children, requires?}` (decided by nixstart-pm on December
+23, 2026). The children decide which panes open; there is no `panes` toggle.
+
 ```json
 { "version": 1,
   "widgets": [
-    { "flavor": "com.agentwidgets.blockwire.workspace",
-      "project": "project.json",
-      "editor": "http://127.0.0.1:7070",
-      "session": "my-app",
-      "serve": ["blockwire", "serve", "-project", "{project}", "-addr", "{addr}"],
-      "panes": { "agents": true, "logs": true, "tests": false },
-      "follow_editor": false,
+    { "session": "my-app",
       "requires": {
+        "com.agentwidgets.blockwire.workspace": "^1",
         "com.agentwidgets.composelogs.composelogs": "^1",
         "com.agentwidgets.agentroles.switcher": "^1"
       },
       "children": [
-        { "flavor": "com.agentwidgets.blockwire.workspace", "label": "bw:canvas" },
-        { "flavor": "com.agentwidgets.blockwire.tree", "label": "bw:tree", "split": "right", "ratio": 22, "anchor": "bw:canvas" },
-        { "flavor": "com.agentwidgets.agentroles.switcher", "label": "bw:agents", "split": "left", "ratio": 24, "anchor": "bw:canvas" },
-        { "flavor": "com.agentwidgets.composelogs.composelogs", "label": "bw:logs", "split": "below", "ratio": 30, "anchor": "bw:canvas", "options": { "title": "logs" } }
+        { "flavor": "com.agentwidgets.blockwire.workspace", "label": "bw:canvas",
+          "file": "project.json",
+          "options": { "editor": "http://127.0.0.1:7070",
+                       "serve": ["blockwire", "serve", "-project", "{project}", "-addr", "{addr}"],
+                       "follow_editor": false } },
+        { "flavor": "com.agentwidgets.blockwire.tree", "label": "bw:tree",
+          "split": "right", "ratio": 22, "anchor": "bw:canvas",
+          "options": { "editor": "http://127.0.0.1:7070" } },
+        { "flavor": "com.agentwidgets.agentroles.switcher", "label": "bw:agents",
+          "split": "left", "ratio": 24, "anchor": "bw:canvas" },
+        { "flavor": "com.agentwidgets.composelogs.composelogs", "label": "bw:logs",
+          "split": "below", "ratio": 30, "anchor": "bw:canvas", "options": { "title": "logs" } }
       ] }
   ] }
 ```
 
+Layout entry fields:
+
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `flavor` | (required) | Makes this entry a **layout entry**: it opens a session of panes, not one pane beside `$REX_BLOCK`. |
-| `project` | `project.json` | Relative to `widgets.json`. The widget reads it only to name things and to check that it's the project the editor serves. Every read and write goes through the editor. |
-| `editor` | `http://127.0.0.1:7070` | Must be loopback (the editor's guard refuses anything else). |
-| `session` | see §2 | The Rex session name. |
-| `serve` | `["blockwire","serve","-project","{project}","-addr","{addr}"]` | The command behind the "start it" key. A repo that runs blockwire through a flake writes `["nix","develop","-c","blockwire","serve",…]`. |
-| `panes` | `{agents:true, logs:true, tests:false}` | Which optional panes to open. The three core panes always open. |
-| `follow_editor` | `false` | When true, moving in the Rex tree also moves an open web tab (`navigate`). See decision D2. |
-| `requires` | as above | **Decided** (nixstart-pm, December 23, 2026): per entry, `{"flavor": "semver range"}` with `^`, `~` or an exact version. The planner opener resolves the dependencies, checks that they're installed, and opens each required widget once, as one of the `children`. |
-| `children` | as above | **Decided**: the panes of a layout entry, `[{flavor, label, split, ratio, anchor, options}]`. `anchor` is the label of the pane to split, and the first child opens as the session's first window. planner's opener implements this generically on branch `feat/widgets-layout`. |
+| `session` | see §2.1 | The Rex session name. |
+| `children` | (required) | The panes, `[{flavor, label, split, ratio, anchor, file?, options}]`. `anchor` is the label of the pane to split, and the first child opens as the session's first window. To leave a pane out, leave out its child. planner's opener implements this generically on branch `feat/widgets-layout`. |
+| `requires` | none | **Decided**: per entry, `{"flavor": "semver range"}` with `^`, `~` or an exact version. Each widget's version is the **`version` field of its entry in `plugins.lua`** (for example `{ name = "com.agentwidgets.blockwire", module = …, version = "1.0.0" }`), so the opener can check installed versions without opening a block. |
 
-**When a required widget is missing**, or its version doesn't match: the opener
-skips that pane and reports it, and the workspace still opens. In the slot, the
-canvas status bar shows `logs: composelogs ^1 not installed` or `agents:
-agentroles switcher not installed`, with the install hint. A missing
-dependency never fails the whole entry. The core panes need nothing beyond
-this plugin.
+`com.agentwidgets.blockwire.workspace` child (the canvas). **All widget
+settings go under `options`**; the project file is the child's `file`, which
+the opener maps through `FILE_OPTION` to the `project` option, with
+`FILE_DEFAULT` `"project.json"`:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `project` (from `file`) | `project.json` | Relative to `widgets.json`. The widget reads it only to name things and to check that it's the project the editor serves. Every read and write goes through the editor. |
+| `editor` | `http://127.0.0.1:7070` | Must be a loopback `http` URL (reviewer commit `c30edb7` enforces this in the spike). |
+| `serve` | `["blockwire","serve","-project","{project}","-addr","{addr}"]` | The argv behind the "start it" key. See §2.5 for how it runs. A repo that runs blockwire through a flake writes `["nix","develop","-c","blockwire","serve","-project","{project}","-addr","{addr}"]`. |
+| `follow_editor` | `false` | When true, moving in Rex also moves an open web tab (`navigate`). See decision D2. |
+
+The `com.agentwidgets.blockwire.tree` child takes `options.editor` with the
+same default. All children of one session that use the same `editor` share
+one hub (§3).
+
+**When a required widget is missing**, or its version doesn't match the range:
+the opener skips the children with that flavor and reports them, and the rest
+of the entry still opens. The canvas status bar shows `logs: composelogs ^1
+not installed` or `agents: agentroles switcher not installed`, with the
+install hint. A missing dependency never fails the whole entry.
 
 ## 2. Startup and idempotency
 
-1. **The session name**: `session` if given, otherwise the repo's GitHub name,
+1. **The session name**: the layout entry's `session` if given, otherwise the repo's GitHub name,
    which is the last path segment of `git remote get-url origin` with `.git`
    stripped (both `git@github.com:o/name.git` and `https://…/o/name` work).
    With no remote it's the basename of the folder that holds `widgets.json`.
@@ -75,16 +96,17 @@ this plugin.
 2. **Reuse**: if a session with that name exists, the opener works inside it.
    Otherwise it creates the session (`rex session new NAME`). Opening twice
    never creates a second session.
-3. **Only missing panes**: panes are found by **label** inside that session:
-   `bw:canvas`, `bw:tree`, `bw:agents`, `bw:logs` and `bw:server`. The opener
-   lists the blocks (`rex block list -s NAME --json`) and creates only the
-   labels that are missing, anchored on the panes that exist:
+3. **Only missing panes**: panes are found by **label** inside that session.
+   The opener lists the blocks (`rex block list -s NAME --json`) and creates
+   only the children whose label is missing, anchored on the panes that exist.
+   With the example in §1:
    - `bw:canvas` first, as the session's first window.
    - `bw:tree`, split right of the canvas at 22%.
    - `bw:agents`, split left of the canvas at 24%.
    - `bw:logs`, split below the canvas at 30%.
    A pane the user closed comes back on the next open. A pane the user moved
-   stays where it is, because only its label matters.
+   stays where it is, because only its label matters. The `bw:server` tab
+   (§2.5) isn't a child: the canvas opens it on demand.
 4. **Who does it (decided)**: planner's opener (`scripts/widgets-open.sh` and
    `widgets-plan.lua`) implements the declarative `session` plus `children`
    entry generically, on the follow-up branch `feat/widgets-layout`. This
@@ -97,12 +119,23 @@ this plugin.
    `blockwire editor not reachable at 127.0.0.1:7070 (connection refused)`
    with two keys:
    - <kbd>s</kbd> **start it**: opens (or reuses) a `bw:server` tab in the
-     session that runs the `serve` command in a shell block. The pane then
-     polls health every second and loads when the editor is up. `blockwire
-     serve` is the headless mode: its `/mcp` edits the saved project when no
-     browser tab is open.
+     session that runs `options.serve`. The pane then polls health every
+     second and loads when the editor is up. `blockwire serve` is the
+     headless mode: its `/mcp` edits the saved project when no browser tab is
+     open. How it runs:
+     - `serve` is an **argv array, never a shell string**, and it never goes
+       through `sh -c`. An option that isn't an array of strings is refused,
+       with a message.
+     - `{project}` (the absolute project path) and `{addr}` (host:port from
+       `editor`) are substituted **inside each element separately**, as plain
+       text. A substituted value can never add or split arguments.
+     - Before it runs, the pane shows **the full command** (each argument
+       quoted) and the folder it will run in, and waits for
+       <kbd>enter</kbd> to run it or <kbd>esc</kbd> to cancel.
+     - It runs as the terminal block's `command` argv (no shell), labelled
+       `bw:server`.
    - <kbd>r</kbd> retry.
-   The opener never starts the server on its own (decision D4).
+   Neither the opener nor the widget starts the server unasked (decision D4).
 6. **The wrong project**: if `GET /api/project` returns a `name` that isn't
    the project's, the status bar warns `editor serves "x", not my-app` and
    editing turns off.
@@ -113,10 +146,16 @@ Legend: **K** keep, **S** simplify, **O** omit for the MVP, **L** later.
 
 ### Plugin shape
 
-There is one plugin, `com.agentwidgets.blockwire`, with three block types:
-`blockwire.canvas` (the middle, also the `workspace` flavor named in
-`widgets.json`), `blockwire.tree` (right) and `blockwire.agents` (left, used
-only if the agent-roles switcher isn't installed). All blocks of a plugin run
+There is one plugin, `com.agentwidgets.blockwire`, with these flavors (the
+same names everywhere: in `widgets.json`, in code and in docs):
+- `com.agentwidgets.blockwire.workspace`: the middle pane (the canvas). There's
+  no separate `blockwire.canvas` flavor; "canvas" is only the pane's name and
+  its label `bw:canvas`.
+- `com.agentwidgets.blockwire.tree`: the right pane.
+- `com.agentwidgets.blockwire.agents`: the left pane, a thin fallback used only
+  if the agent-roles switcher isn't installed (M4).
+
+All blocks of a plugin run
 in **one Lua process**, so the module holds a **hub** per editor URL:
 - one data source (§4) and one decoded project, shared by every pane;
 - the shared **place**: view, route, selected block, and open Inspector.
@@ -156,7 +195,8 @@ for the standing role agents that `agent-roles` builds:
   after a confirmation. K.
 - **The roster** comes from `agents.roster` once headless-ui P0 ships. Until then it is read directly from the `widgets.json` `agents` section and `.agents/sessions.json`. The Rex orchestrator owns start and stop (see §4.1).
 - **The preferred implementation**: `requires` the agent-roles switcher
-  widget, and this plugin's `blockwire.agents` stays a thin fallback. Contract
+  widget, and this plugin's `com.agentwidgets.blockwire.agents` stays a thin
+  fallback. Contract
   questions are out to `agent-roles`: the flavor, the `role_selected` event,
   `get`, and the roster fields.
 - **The web sidebar's own agents** (`claude.go`, up to 8 tabs): a second
@@ -170,23 +210,24 @@ for the standing role agents that `agent-roles` builds:
 ### Middle: canvas (`bw:canvas`)
 
 The top line is the header, the bottom line holds key hints and status, and
-the body has one of these modes:
+the body has one of these modes. The keys for each mode are in
+[Key tables](#key-tables).
 
 | Web | Terminal | |
 | --- | --- | --- |
-| Breadcrumb and URL bar | The top line shows `my-app › GET /api/mixes › ListMixes`. <kbd>g</kbd> opens an address prompt with completion from `/api/nav/complete`, and Enter resolves it with `/api/nav/resolve`. | K |
+| Breadcrumb and URL bar | The top line shows `my-app › GET /api/mixes › ListMixes`. An address prompt has completion from `/api/nav/complete`, and Enter resolves it with `/api/nav/resolve`. | K |
 | Save state, problem count, review count, Run state | Right-aligned badges: `● saved`, `⚠ 3`, `Review 5`, `▶ dev :8088`. | K |
-| **Routes** list | The default mode: rows show method, path and description, grouped by workspace, with a problem count. Type to filter. ↑↓ and Enter. | K |
-| **Pipeline** canvas | A route as a **vertical box graph** in data-flow order: request, then the steps, then the response. Each block is a 3-line box (kind badge, name, a one-line description, the in/out port names). Wires are drawn as `│ ├─ └─▶`, and a branch fans out into side-by-side columns, up to 3 wide, collapsing beyond that. A gate or condition is a label on the edge. ↑↓ moves between blocks, ←→ moves between branches, and Enter opens the Inspector. Nested containers show indented, with <kbd>→</kbd> to open them. Problems color the box border. | S |
+| **Routes** list | The default mode: rows show method, path and description, grouped by workspace, with a problem count. Filtering is a <kbd>/</kbd> prompt, not type-to-filter, so letters stay free for commands. | K |
+| **Pipeline** canvas | A route as a **vertical box graph** in data-flow order: request, then the steps, then the response. Each block is a 3-line box (kind badge, name, a one-line description, the in/out port names). Wires are drawn as `│ ├─ └─▶`, and a branch fans out into side-by-side columns, up to 3 wide, collapsing beyond that. A gate or condition is a label on the edge. Nested containers show indented. Problems color the box border. | S |
 | All blocks, workspaces | A list by workspace and kind (no free 2D layout). | S |
 | Minimap | Omitted. The header shows `step 4/11 · route 12/59` instead. | O |
-| Focus mode, collapse, LOD | Collapse is K: <kbd>z</kbd> folds a container. The others don't apply in a terminal. | O |
-| **Inspector** drawer | <kbd>Enter</kbd> or <kbd>i</kbd> opens a right-hand drawer (`cut_right` 45%) showing name, description, tags, kind, inputs and outputs with types and validation, config fields, timeout, problems, and a **Tests** tab. SQL and Go show in a scrollable `text_view`. | K (read in M1, edit in M3) |
-| **Problems** dialog | <kbd>p</kbd> lists diagnostics, and Enter jumps to the block. | K |
-| **Review / Work queue** | <kbd>shift+r</kbd> or <kbd>q</kbd>. See below. | **K (required)** |
-| Block tests | The Inspector's Tests tab lists cases and their last result. <kbd>t</kbd> runs them (`POST /api/blocks/test`, NDJSON streamed through `curl -N`). | K (M3) |
-| Dev panel, Run/Stop, traces, debugger | <kbd>R</kbd> runs and stops (MCP `run`/`stop`). Traces are a list. Debugging is O. | S (M4) |
-| Types dialog, Project settings, Docs, page builder, custom block UIs | Omitted. A one-line note says "open in web editor (o)". <kbd>o</kbd> opens the browser at the current place (`#/` deep link). | O |
+| Focus mode, collapse, LOD | Collapsing a container is K. The others don't apply in a terminal. | O |
+| **Inspector** drawer | A right-hand drawer (`cut_right` 45%) showing name, description, tags, kind, inputs and outputs with types and validation, config fields, timeout, problems, and a **Tests** tab. SQL and Go show in a scrollable `text_view`. | K (read in M1/M2, edit in M3) |
+| **Problems** dialog | A list of diagnostics; Enter jumps to the block. | K |
+| **Review / Work queue** | Its own mode. See below. | **K (required)** |
+| Block tests | The Inspector's Tests tab lists cases and their last result, and can run them (`POST /api/blocks/test`, NDJSON streamed through `curl -N`). | K (M3) |
+| Dev panel, Run/Stop, traces, debugger | Run and stop (MCP `run`/`stop`). Traces are a list. Debugging is O. | S (M4) |
+| Types dialog, Project settings, Docs, page builder, custom block UIs | Omitted. A one-line note says "open in web editor". Opening the web editor at the current place uses the `#/` deep link. | O |
 
 **The review flow** is required, because the user asked for parity with the
 web editor:
@@ -194,23 +235,17 @@ web editor:
   its status (pending / reviewed / needs changes / skipped), its change type
   (Added / Edited / Deleted / Moved / Rewired), who changed it (Agent / You)
   and when, and its comment count. The header shows "3 of 12 · 9 pending".
-  The filter chips become <kbd>f</kbd>, which cycles All / Pending / per type.
+  The filter chips become one key that cycles All / Pending / per type.
 - **The item**: a before/after **diff** of name, description, config (SQL and
   Go as a unified line diff, colored green and red), ports, wires in and out,
   timeout, tags and test cases, plus the comment thread. The canvas focuses
   the block in its pipeline.
-- **Actions**:
-  - <kbd>r</kbd> mark reviewed, then go to the next item;
-  - <kbd>c</kbd> comment (`self:input`);
-  - <kbd>n</kbd> needs changes, with a comment, which hands the item back to
-    the agents;
-  - <kbd>s</kbd> skip;
-  - <kbd>j</kbd>/<kbd>k</kbd> next and previous;
-  - <kbd>u</kbd> revert this change, after a confirmation;
-  - <kbd>A</kbd> approve all;
-  - <kbd>C</kbd> commit reviewed, with a message prompt.
-  The commit is enabled only when nothing is Pending or Needs changes,
-  otherwise it says what's left.
+- **Actions**: mark reviewed (then go to the next item), comment, needs
+  changes (with a comment, which hands the item back to the agents), skip,
+  next and previous, revert this change (after a confirmation), approve all,
+  and commit reviewed (with a message prompt). The keys are in the Review
+  table of [Key tables](#key-tables). The commit is enabled only when nothing
+  is Pending or Needs changes, otherwise it says what's left.
 - **Data**: `GET /api/review` (the changed and deleted lists and the baseline)
   plus `GET /api/review/notes` today. `GET /api/workqueue` (with `source`,
   `createdAt` and `commit`) once `feat/work-queue` merges. The Lua model takes
@@ -226,19 +261,134 @@ web editor:
 | --- | --- | --- |
 | Workspaces › routes and schedules › request, steps, response; nested blocks under their containers; **Shared** and **Not used by any route** | The same structure, built in `model.lua` from the decoded project (a port of `editor/src/outline.ts`). Problem counts show at the right. | K |
 | Click or Enter goes there | Enter (or a click) sets the hub's **place**: a route goes in, a step centers its block in the canvas pane. | K |
-| ↑↓ ←→, a letter jumps, Space opens the Inspector, 0/D disables, Delete deletes, Shift+F10 opens the menu | ↑↓ ←→ and letter jumps are K. Space opens the Inspector in the canvas pane, K. Disable and delete are M3, with a confirmation. The menu is O. | K/S |
-| Search filters as you type, keeps matching branches open | <kbd>/</kbd> opens a prompt. The local filter runs over name, path, kind and description. Below it, server hits from `GET /api/search?q=` (fields, code at `file:line`) go to the place they resolve to. | K |
+| ↑↓ ←→, a letter jumps, Space opens the Inspector, 0/D disables, Delete deletes, Shift+F10 opens the menu | Arrows are K. Space opens the Inspector in the canvas pane, K. Disable and delete are M3, with a confirmation. Letter jumps are O, because letters are commands and filtering is `/`. The menu is O. | K/S |
+| Search filters as you type, keeps matching branches open | A <kbd>/</kbd> prompt (not type-to-filter). The local filter runs over name, path, kind and description, keeping matching branches open. Below it, server hits from `GET /api/search?q=` (fields, code at `file:line`) go to the place they resolve to. | K |
 | Follows you (lights up the current route or block) | Follows the hub place, so it lights up what the canvas or a web tab shows. | K |
-| Tags filter and Group by | <kbd>T</kbd> cycles a tag filter. Group by is O. | S |
+| Tags filter and Group by | A key cycles a tag filter. Group by is O. | S |
 | Blocks and Library tabs (palette, drag to add) | Omitted, because adding blocks is an agent's job here. | O |
 | Queue tab | Lives in the canvas pane's review mode. The tree shows a `Review 5` row at the top that jumps to it. | S |
 | Minimap | The tree's bottom 6 rows show a **mini-outline** of the current pipeline (step names with the cursor), which stands in for the minimap's "where am I". | S |
 
+### Key tables
+
+Rules:
+- Rex names keys as `rex send-key` does: <kbd>shift+r</kbd> **is** the
+  capital R; there's no separate `R` binding. This doc writes capitals as
+  `shift+letter` and binds each physical key once per mode.
+- Filtering and search are always <kbd>/</kbd> (a `self:input` prompt). No
+  pane filters as you type, so letters stay free for commands.
+- A mode's own table wins over the global one. The only global letters are
+  <kbd>g</kbd>, <kbd>o</kbd>, <kbd>p</kbd>, <kbd>w</kbd> and <kbd>u</kbd>,
+  and no mode rebinds them.
+- The hint bar (`frame:hints`) shows the current mode's keys.
+
+**Canvas, global** (every mode, unless a prompt is open):
+
+| Key | Does |
+| --- | --- |
+| <kbd>g</kbd> | The address prompt (`/api/nav/complete`, Enter resolves) |
+| <kbd>p</kbd> | Problems mode |
+| <kbd>w</kbd> | Review / Work queue mode on or off (the web's Shift+R) |
+| <kbd>o</kbd> | Open the web editor at the current place |
+| <kbd>u</kbd> / <kbd>shift+u</kbd> | Undo / redo (the server's undo, M3). Never "revert" |
+| <kbd>shift+r</kbd> | Run or stop the dev API (M4). The only binding of R |
+| <kbd>shift+f</kbd> | Follow the web editor on or off (D2) |
+| <kbd>ctrl+r</kbd> | Refetch now (the spike used <kbd>r</kbd>; M1 moves it here) |
+| <kbd>?</kbd> | Show every key |
+| <kbd>esc</kbd> | Back one level: Inspector → Pipeline → Routes |
+
+**Routes**:
+
+| Key | Does |
+| --- | --- |
+| <kbd>↑↓</kbd> <kbd>j</kbd> <kbd>k</kbd> | Move |
+| <kbd>enter</kbd> | Go into the route (Pipeline) |
+| <kbd>/</kbd> | Filter by method, path, name or description (<kbd>esc</kbd> in the prompt clears it) |
+
+**Pipeline**. The **act-on-block keys** (headless-ui §5.4) apply to the
+selected block:
+
+| Key | Does |
+| --- | --- |
+| <kbd>↑↓</kbd> <kbd>j</kbd> <kbd>k</kbd> | Previous or next step |
+| <kbd>←→</kbd> | Move between branches; <kbd>→</kbd> on a container goes in |
+| <kbd>enter</kbd> / <kbd>i</kbd> | Open the Inspector |
+| <kbd>z</kbd> | Fold or unfold a container |
+| <kbd>/</kbd> | Search this pipeline (then the project, via `/api/search`) |
+| <kbd>c</kbd> | Act: open its code (`$EDITOR +line file`) |
+| <kbd>t</kbd> | Act: its tests (`blockwire test -block X`) |
+| <kbd>l</kbd> | Act: logs |
+| <kbd>a</kbd> | Act: the agent session working on it |
+| <kbd>e</kbd> | Act: edit a field (opens the Inspector on it; M3) |
+| <kbd>d</kbd> / <kbd>delete</kbd> | Disable or enable / delete, after a confirmation (M3) |
+
+**Inspector** (drawer focused):
+
+| Key | Does |
+| --- | --- |
+| <kbd>↑↓</kbd> | Move between fields |
+| <kbd>enter</kbd> / <kbd>e</kbd> | Edit the field (M3) |
+| <kbd>[</kbd> <kbd>]</kbd> | Settings tab / Tests tab |
+| <kbd>t</kbd> | Run this block's tests (same as Pipeline <kbd>t</kbd>) |
+| <kbd>c</kbd> | Open its code |
+| <kbd>esc</kbd> | Close the drawer |
+
+**Problems**: <kbd>↑↓</kbd> move, <kbd>enter</kbd> jumps to the block,
+<kbd>/</kbd> filters, <kbd>esc</kbd> closes.
+
+**Review / Work queue**. Letters here are review verbs; the act-on-block keys
+are **off**:
+
+| Key | Does |
+| --- | --- |
+| <kbd>↑↓</kbd> <kbd>j</kbd> <kbd>k</kbd> | Previous or next item |
+| <kbd>r</kbd> | Mark reviewed, then the next item |
+| <kbd>n</kbd> | Needs changes (prompts for a comment) |
+| <kbd>s</kbd> | Skip |
+| <kbd>m</kbd> | Comment (a message; not <kbd>c</kbd>, which is code elsewhere) |
+| <kbd>x</kbd> | Revert this change, after a confirmation (not <kbd>u</kbd>, which stays undo) |
+| <kbd>f</kbd> | Cycle the filter: All / Pending / per type |
+| <kbd>shift+a</kbd> | Approve all |
+| <kbd>shift+c</kbd> | Commit reviewed (prompts for a message) |
+| <kbd>enter</kbd> | Show the item's block in the Pipeline (review mode stays on) |
+| <kbd>i</kbd> | Open the Inspector on the item's block |
+| <kbd>w</kbd> / <kbd>esc</kbd> | Leave review mode |
+
+How the act-on-block keys and review mode overlap, explicitly:
+- <kbd>c</kbd>, <kbd>t</kbd>, <kbd>l</kbd>, <kbd>a</kbd>, <kbd>e</kbd> and
+  <kbd>d</kbd> act on the block only in Pipeline and the Inspector. In review
+  mode they do nothing (comment is <kbd>m</kbd>). To act on a review item's
+  block, press <kbd>enter</kbd> or <kbd>i</kbd> first.
+- <kbd>u</kbd> is undo in every mode. In review mode, revert is <kbd>x</kbd>.
+- <kbd>r</kbd> is "mark reviewed" in review mode, "retry" on the editor-down
+  screen, and nothing elsewhere. Run/Stop is <kbd>shift+r</kbd> only.
+- <kbd>s</kbd> is "skip" in review mode and "start it" on the editor-down
+  screen; the two screens are never shown at once.
+
+**Editor down**: <kbd>s</kbd> shows the start command (then <kbd>enter</kbd>
+runs it, <kbd>esc</kbd> cancels), <kbd>r</kbd> retries.
+
+**Tree pane**:
+
+| Key | Does |
+| --- | --- |
+| <kbd>↑↓</kbd> <kbd>j</kbd> <kbd>k</kbd> | Move |
+| <kbd>←→</kbd> | Close or open a branch |
+| <kbd>enter</kbd> | Go there (sets the shared place) |
+| <kbd>space</kbd> | Open the Inspector in the canvas pane |
+| <kbd>/</kbd> | Filter plus server search |
+| <kbd>shift+t</kbd> | Cycle a tag filter |
+| <kbd>d</kbd> / <kbd>delete</kbd> | Disable / delete, after a confirmation (M3) |
+| <kbd>esc</kbd> | Clear the filter |
+
+**Agents pane**: <kbd>↑↓</kbd> move, <kbd>enter</kbd> focuses the role's
+tab, <kbd>n</kbd> starts another instance, <kbd>x</kbd> stops one (after a
+confirmation), <kbd>m</kbd> messages an editor agent, <kbd>/</kbd> filters.
+
 ### Interaction
 
-- **Keyboard first.** Each pane has its own keys (above). The hint bar on the
-  bottom line comes from `frame:hints`. <kbd>tab</kbd> moves Rex focus to the
-  next bw pane.
+- **Keyboard first**, with the tables above. <kbd>tab</kbd> is left to Rex
+  for moving focus between panes.
 - **Mouse is available** (verified). A Lua block's `on = { mouse =
   function(self, e) }` receives `{ button = "left", kind = "press", mods = "",
   x = 5, y = 2 }` with 1-based cells. `keys.mouse` and `on.click` don't exist,
@@ -286,6 +436,20 @@ coroutine, because a command ends when the callback that started it returns
   NDJSON, the same way, started only while their view is open.
 - **Reconnects**: exponential backoff from 0.5 s to 10 s. The status badge
   shows `⟳ reconnecting` or `✕ editor down`.
+- **Risk: the stream and the poll loop may not coexist.** The spike found that
+  a second `rex.after` coroutine never ran while another one sat in
+  `rex.sleep` (§10). The SSE reader is a `rex.exec.start` handle whose
+  `stdout` callback must keep firing while the plugin-wide poll loop sleeps,
+  and while `h:wait()` blocks in its own coroutine. That combination is
+  untested. **M1 verify item**: one block test starts the cc/events reader
+  and the poll loop together, triggers a `project-changed` (an edit on a
+  throwaway `blockwire serve`), and checks that the event arrives within 1 s
+  while the loop keeps ticking. If they don't coexist, the fallbacks in order
+  are:
+  1. Make the stream reader the single loop: its callback does the HEAD
+     checks, and there's no `rex.sleep` loop.
+  2. Poll only (HEAD every 1 s), as the spike does today.
+  3. Move to `blockwire rpc --stdio` early.
 - **Shaped for headless-ui later**: all I/O goes through one `transport.lua`
   with `subscribe(on_event)`, `get(path)`, `call(tool, args)` and
   `intent(name, args)`. Today it maps to the routes above. When the
@@ -374,8 +538,10 @@ methods and events as the WebSocket.
   = "logs" }`. It's declared in `requires`. Its `error_logged` event becomes a
   red `logs ⚠ N` badge in the canvas header, and Watcher/ops subscribes to the
   same event. If the repo has no compose project, the pane shows
-  composelogs' own empty state, which is fine. If the user prefers, a tab
-  instead of a split is `"panes": {"logs": "tab"}`.
+  composelogs' own empty state, which is fine. Where it opens is its child's
+  placement: a split below the canvas, or its own tab if planner's opener
+  supports a tab placement for children (D6). To have no logs pane, leave out
+  the child.
 - **Later candidates**, each its own pane or tab and off by default:
   - **Tests**: a project-wide block test runner (`POST /api/tests`) plus e2e
     and conformance output.
@@ -425,7 +591,7 @@ review baseline and an open web tab all stay consistent:
 
 | | Scope | Effort | Risks | Proof (tests and screenshots) |
 | --- | --- | --- | --- | --- |
-| **M1** read-only, live | The plugin, the hub, `transport.lua` (curl, SSE plus HEAD fallback), `model.lua` (the routes, pipeline and tree derivations from project JSON); the canvas panes Routes and Pipeline as text and the Tree; the "editor not reachable" screen with start/retry; the session and pane plan with planner's opener. | 2–3 days | Decoding 520 KB in Lua (measure); whether module state is shared between blocks (verify); the cc/events replay size; layout widths below 80 columns. | `model_test.lua`: routes, pipeline order, tree, and the parsing of fixture projects (copies of the example and my-app). `block_test.lua`: against a **throwaway `blockwire serve`** on a temp copy of a fixture project (never :7070), panes render and update after a `project-changed`. Opening twice creates no new panes. Screenshots: Routes, Pipeline, Tree, editor down. |
+| **M1** read-only, live | The plugin, the hub, `transport.lua` (curl, SSE plus HEAD fallback), `model.lua` (the routes, pipeline and tree derivations from project JSON); the canvas panes Routes and Pipeline as text and the Tree; the "editor not reachable" screen with start/retry; the session and pane plan with planner's opener. | 2–3 days | Decoding 520 KB in Lua (measure); whether module state is shared between blocks (verify); the cc/events replay size; layout widths below 80 columns. | `model_test.lua`: routes, pipeline order, tree, and the parsing of fixture projects (copies of the example and my-app). `block_test.lua`: against a **throwaway `blockwire serve`** on a temp copy of a fixture project (never :7070), panes render and update after a `project-changed`. Opening twice creates no new panes. **Verify items:** (a) the SSE reader and the poll loop coexist (§4); (b) **closing a pane stops polling**, because the `close` field is untried: close every pane of a hub, then check that no `curl` child of the plugin remains and the hub's `loads` and poll counter stop growing, and that closing one of two panes keeps the other live. The serve argv substitution has a unit test, including a `{project}` path with spaces and a `;`, which stays one argument. Screenshots: Routes, Pipeline, Tree, editor down, and the start-command confirmation. M1 ships `AGENTS.md`, `README.md`, the SKILL.md row, a `version` in its `plugins.lua` entry, and block tests; only then does it go back into `plugins.lua` (§10). |
 | **M2** navigation and sync | Place sync tree ↔ canvas; Enter, Esc and breadcrumb; address bar `g` with completion; `/` search (local plus `/api/search`); mouse click, double click and wheel; Problems view; read-only Inspector drawer; `follow_editor`. | 2 days | Wheel event names; mouse hit-testing after resize; `navigate` with no tab open. | Block tests: tree Enter → the canvas shows the block; a mouse event (sent as an SGR sequence through `input`, which is verified to work) selects a row; search hits; Problems jump. Screenshots: synced selection, Inspector, search, Problems. |
 | **M3** review flow and edits | The Work queue / review mode end to end (queue, diff, mark reviewed, needs changes, comment, skip, revert, approve all, commit); Inspector edits (rename, description, tags, scalar config, disable); undo and redo; block tests tab and run. | 3–4 days | Diff fidelity versus the web (ask for a server diff); `feat/work-queue` merge timing; MCP attribution; the commit gate's 409 handling. | Against a **throwaway `blockwire serve`** on a temp copy of an example project (never :7070): edit → the version bumps → the screen updates → `undo` restores; mark reviewed changes `review.json`; commit clears the queue. Screenshots: the queue, a diff, comment entry, commit dialog. |
 | **M4** logs and agents | `bw:logs` through composelogs (the `requires` path plus the missing-dependency message); the agent switcher (agent-roles widget or the thin fallback) with role tabs; the editor-agents mirror with send; Run/Stop plus the dev status badge; `bw:server` start flow. | 2–3 days | Contracts with agent-roles and planner `requires`; many Rex tabs (9 roles); the `claude` resume reliability. | Block tests: a missing dependency shows the message; the switcher lists the roles from fixture `.agents/`; Enter focuses the role tab (checked with `rex block list`). Screenshots: the full session layout, the switcher, the logs pane, server start. |
@@ -452,7 +618,8 @@ Every milestone follows the repo rules: tests, `README.md`, `AGENTS.md`, a
   per role tab (proposed), *and* mirror the web sidebar's agents read-only, or
   only one of the two?
 - **D2, follow**: should moving in Rex move an open web editor tab
-  (`follow_editor`)? Proposed: off by default, on with <kbd>F</kbd>.
+  (`options.follow_editor`)? Proposed: off by default, toggled with
+  <kbd>shift+f</kbd>.
 - **D3, attribution**: until the author header exists, should edits made in
   Rex show as "agent" in the Work queue, or should Rex editing wait for the
   header?
@@ -491,3 +658,12 @@ Verified:
 
 Not in the spike: the SSE push channel (polling only), the agents pane, the
 Inspector, review, the start-server key, and labels-based idempotency.
+
+**The spike isn't registered in `plugins.lua`** (removed after the design
+review). Every Claude session in Rex is briefed from the registered widgets'
+descriptions, and a prototype without AGENTS.md or block tests shouldn't be
+advertised. To try it, add `{ name = "com.agentwidgets.blockwire", module =
+"widgets.blockwire.blockwire" }` to the `widgets` table in a local checkout
+(keeping every other line). `scripts/screenshots.sh blockwire` needs that
+line, and `scripts/test.sh blockwire` (model tests) doesn't. M1 adds the
+entry back, with `version`, once its AGENTS.md and block tests exist.

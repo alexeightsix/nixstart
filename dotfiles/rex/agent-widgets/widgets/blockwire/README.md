@@ -6,6 +6,11 @@ milestones are in [docs/design/blockwire-workspace.md](../../docs/design/blockwi
 This spike isn't the finished widget: it has no AGENTS.md yet, no edits, no
 SSE and no agents pane.
 
+It isn't registered in `plugins.lua`, so Rex sessions aren't briefed about it.
+To try it, add `{ name = "com.agentwidgets.blockwire", module =
+"widgets.blockwire.blockwire" }` to the `widgets` table locally (see §10 of the
+design doc).
+
 | Flavor | Pane |
 | --- | --- |
 | `com.agentwidgets.blockwire.workspace` | The canvas: Routes, then Enter shows the route's pipeline as boxes |
