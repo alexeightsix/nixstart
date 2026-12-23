@@ -36,15 +36,25 @@ local function key(b, ...)
   local parts = {}
   for i, k in ipairs({ ... }) do parts[i] = { key = k } end
   b:input{ parts = parts }
-  -- input returns once the keys are queued, before the block has handled
-  -- them, and a method call right after can overtake them on a busy server.
-  rex.sleep(0.2)
 end
 
 local function call(b, method, args)
   local r, err = b:call(method, args or {})
   if r == nil and err then error(err, 2) end
   return r
+end
+
+-- Keys return once they are queued, before the block has handled them, so a
+-- get right after a key can overtake it. Poll get until ok(state) holds.
+local function eventually(b, ok, timeout)
+  local deadline = os.time() + (timeout or 3)
+  local s
+  repeat
+    s = call(b, "get")
+    if ok(s) then return s end
+    rex.sleep(0.05)
+  until os.time() > deadline
+  return s
 end
 
 print("checklist block")
@@ -130,24 +140,24 @@ end)
 t.test("keys move the cursor and toggle the selected item", function()
   -- cursor starts on item 1; go to item 3 and toggle it
   key(b, "j", "j", "space")
-  t.eq(call(b, "get").items[3].done, true)
+  t.eq(eventually(b, function(s) return s.items[3].done end).items[3].done, true)
   key(b, "k", "x")
-  t.eq(call(b, "get").items[2].done, false, "x toggles too")
+  t.eq(eventually(b, function(s) return not s.items[2].done end).items[2].done, false, "x toggles too")
 end)
 
 t.test("shift+j / shift+k reorder the selected item", function()
   key(b, "g", "shift+j")
-  local s = call(b, "get")
+  local s = eventually(b, function(st) return st.items[2].text == "Write tests" end)
   t.eq(s.items[2].text, "Write tests")
   key(b, "shift+k")
-  t.eq(call(b, "get").items[1].text, "Write tests")
+  t.eq(eventually(b, function(st) return st.items[1].text == "Write tests" end).items[1].text, "Write tests")
 end)
 
 t.test("a asks for text in the block and inserts below the cursor", function()
   key(b, "g", "a")
   screen_with(b, "New item")
   b:input{ parts = { { text = "Celebrate" }, { key = "enter" } } }
-  local s = call(b, "get")
+  local s = eventually(b, function(st) return st.items[2] and st.items[2].text == "Celebrate" end)
   t.eq(s.items[2].text, "Celebrate")
   screen_with(b, "Celebrate")
 end)
@@ -155,7 +165,7 @@ end)
 t.test("d deletes the selected item", function()
   local before = call(b, "get").total
   key(b, "d")
-  local s = call(b, "get")
+  local s = eventually(b, function(st) return st.total == before - 1 end)
   t.eq(s.total, before - 1)
   for _, it in ipairs(s.items) do t.ok(it.text ~= "Celebrate", "Celebrate removed") end
 end)
@@ -185,7 +195,7 @@ end)
 t.test("c clears done items and clear_done all=true empties the list", function()
   call(b, "uncheck", { index = 1 })
   key(b, "c")
-  t.eq(call(b, "get").total, 1)
+  t.eq(eventually(b, function(s) return s.total == 1 end).total, 1)
   t.eq(call(b, "clear_done", { all = true }), { removed = 1 })
   screen_with(b, "Nothing here yet")
 end)

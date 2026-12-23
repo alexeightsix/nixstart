@@ -60,6 +60,28 @@ t.test("screen_snippet takes the lines up to the cursor", function()
   t.eq(text, "a\nb", "trailing blank rows are skipped")
 end)
 
+t.test("screen_snippet of a blank screen gives no first row", function()
+  local text, first = m.screen_snippet({ "", "  ", "╭──╮" }, 2, 6)
+  t.eq({ text, first }, { "", nil })
+end)
+
+t.test("chars, cut and wrap count UTF-8 characters, not bytes", function()
+  t.eq(m.chars("a⏺é"), { "a", "⏺", "é" })
+  t.eq(m.cut("héllo wörld", 20), "héllo wörld")
+  t.eq(m.cut("héllo wörld", 6), "héllo…", "width counts the ellipsis")
+  t.eq(#m.chars(m.cut("⏺⏺⏺⏺⏺⏺", 4)), 4)
+  t.eq(m.cut("⏺⏺⏺", 3), "⏺⏺⏺", "exactly fits")
+  t.eq(m.cut("abc", 0), "")
+  t.eq(m.wrap("ünïcödé wörds here", 8), { "ünïcödé", "wörds", "here" })
+  t.eq(m.wrap("⏺⏺⏺⏺⏺", 2), { "⏺⏺", "⏺⏺", "⏺" }, "long runs break between characters")
+  for _, l in ipairs(m.wrap(string.rep("é", 9), 4)) do
+    t.ok(#m.chars(l) <= 4 and l:find("^[\1-\127\192-\255]") and not l:find("[\192-\255]$"), "whole characters: " .. l)
+  end
+  t.eq(m.wrap("a\n\nb", 5), { "a", "", "b" })
+  t.eq(m.wrap("abc", 0), {}, "a width under 1 gives nothing")
+  t.eq(#m.wrap(string.rep("word ", 50), 10, 3), 3)
+end)
+
 t.test("detect_agent reads Claude's resume record", function()
   local a = m.detect_agent{
     records = { { program = "claude", chosen = true, trusted = true, cwd = "/work/app",
@@ -229,17 +251,25 @@ t.test("filter by words, tag, agent and repo", function()
   t.eq(#m.filter(l, "keys repo:app"), 0)
 end)
 
-t.test("find by id, prefix or position, and errors", function()
-  local l = { { id = "abc1" }, { id = "abd2" }, { id = "x9" } }
+t.test("find by id or prefix, #N from the last list, and errors", function()
+  local l = { { id = "abc1" }, { id = "abd2" }, { id = "x9" }, { id = "3f00" } }
   t.eq(m.find(l, "x9").id, "x9")
   t.eq(m.find(l, "abc").id, "abc1")
-  t.eq(m.find(l, 2).id, "abd2")
+  t.eq(m.find(l, "3").id, "3f00", "a bare number is an id prefix, not a position")
+  t.eq(m.find(l, 3).id, "3f00", "numbers too")
+  local last = { "x9", "abc1" }
+  t.eq(m.find(l, "#2", last).id, "abc1", "#N is the Nth of the last list, not of l")
+  t.eq(m.find(l, " #1 ", last).id, "x9")
   local _, err = m.find(l, "ab")
   t.contains(err, "ambiguous")
   _, err = m.find(l, "zz")
   t.contains(err, "no bookmark has id")
-  _, err = m.find(l, 9)
-  t.contains(err, "no bookmark at position 9")
+  _, err = m.find(l, "#9", last)
+  t.contains(err, "the last list has 2 bookmarks, so there is no #9")
+  _, err = m.find(l, "#1")
+  t.contains(err, "needs a list first")
+  _, err = m.find(l, "#1", { "gone1" })
+  t.contains(err, "was deleted")
   _, err = m.find(l, "")
   t.contains(err, "give a bookmark id")
   -- An exact id later in the list beats earlier ids it is a prefix of.

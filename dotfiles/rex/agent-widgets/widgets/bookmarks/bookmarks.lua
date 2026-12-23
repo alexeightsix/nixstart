@@ -67,11 +67,14 @@ local function selected(self)
   return vis[self.state.cursor], vis
 end
 
-local function save(self)
-  S.save(self.cache.list, nil, self.cache.bad)
-  self.cache.sig = S.signature()
-  self.state.rev = (self.state.rev or 0) + 1
-  self:emit("changed", { count = #self.cache.list })
+-- Change the file by id: S.update reads it again under its lock, so a
+-- bookmark someone else just added survives. fn(list) gets the file's list
+-- and returns a result, or nil and an error. Returns the same.
+local function change(self, fn)
+  local result, err = S.update(fn)
+  reload(self, true)
+  if result ~= nil then self:emit("changed", { count = #self.cache.list }) end
+  return result, err
 end
 
 local function say(self, msg) self.state.message = msg end
@@ -124,40 +127,8 @@ local ST = tui and {
 
 local function agent_style(a) return ST[a or "none"] or ST.none end
 
-local function cut(s, width)
-  s = tostring(s or "")
-  if width <= 0 then return "" end
-  -- Count UTF-8 characters, not bytes.
-  local n, i = 0, 1
-  while i <= #s do
-    local c = s:byte(i)
-    local len = c >= 240 and 4 or c >= 224 and 3 or c >= 192 and 2 or 1
-    n = n + 1
-    if n > width then return s:sub(1, i - 1 > 0 and i - 1 or 0):gsub("[\128-\191]*$", "") .. "…" end
-    i = i + len
-  end
-  return s
-end
-
--- Wrap text to width, at most max lines.
-local function wrap(text, width, max)
-  local out = {}
-  if width < 1 then return out end -- nothing fits; never loop forever
-  for _, para in ipairs(M.lines(text)) do
-    para = para:gsub("%s+$", "")
-    if para == "" then out[#out + 1] = "" end
-    while #para > 0 do
-      if #para <= width then out[#out + 1] = para break end
-      local brk = para:sub(1, width):match("^.*()%s") or width + 1
-      if brk < width / 3 then brk = width + 1 end
-      out[#out + 1] = para:sub(1, brk - 1)
-      para = para:sub(brk):gsub("^%s+", "")
-    end
-    if max and #out >= max then break end
-  end
-  if max then while #out > max do table.remove(out) end end
-  return out
-end
+-- UTF-8 aware, in model.lua (and unit-tested there).
+local cut, wrap = M.cut, M.wrap
 
 local function where_line(bm)
   local parts = {}
@@ -328,12 +299,8 @@ end
 
 local function find_or_error(self, ref)
   reload(self)
-  local bm, err = M.find(all(self), ref)
-  if not bm then
-    -- A number is a position in the filtered list.
-    local n = tonumber(ref)
-    if n then bm, err = M.find(visible(self), n) end
-  end
+  -- "#N" is the Nth bookmark of the last list result; anything else is an id.
+  local bm, err = M.find(all(self), ref, S.last_list())
   if not bm then error(err, 0) end
   return bm
 end
@@ -391,8 +358,8 @@ local function edit_key(field)
     local value = field == "note" and (bm.note or "") or table.concat(bm.tags or {}, " ")
     local text = self:input{ title = field == "note" and "Note" or "Tags (space separated)", value = value }
     if text == nil then return end
-    M.edit(self.cache.list, bm.id, { [field] = text })
-    save(self)
+    local _, err = change(self, function(list) return M.edit(list, bm.id, { [field] = text }) end)
+    if err then say(self, "Not saved: " .. err) end
   end
 end
 
@@ -471,10 +438,9 @@ function M.declare()
         if not bm then return end
         local a = self:input{ title = "Delete this bookmark? Type y" }
         if a and a:lower():sub(1, 1) == "y" then
-          M.remove(self.cache.list, bm.id)
+          local _, err = change(self, function(list) return M.remove(list, bm.id) end)
           self.state.view = "list"
-          save(self)
-          say(self, "Deleted #" .. bm.id .. ".")
+          say(self, err and ("Not deleted: " .. err) or ("Deleted #" .. bm.id .. "."))
         end
       end,
       y = function(self)
@@ -501,21 +467,23 @@ function M.declare()
         end,
       },
       list = {
-        description = "List bookmarks, newest first, optionally filtered by query (words match text, note, tags, labels and folder; tag:x, agent:x and repo:x narrow by field). Returns { count, bookmarks }.",
+        description = "List bookmarks, newest first, optionally filtered by query (words match text, note, tags, labels and folder; tag:x, agent:x and repo:x narrow by field). Returns { count, bookmarks }, each with its index. After a list, #N names its Nth bookmark in get, jump, edit and remove.",
         args = { query = "string?", limit = "integer?" },
         run = function(self, a)
           reload(self)
           local vis = M.filter(all(self), a.query or "")
-          local out = {}
+          local out, ids = {}, {}
           for i, bm in ipairs(vis) do
             if a.limit and i > a.limit then break end
             out[#out + 1] = M.public(bm, i)
+            ids[#ids + 1] = bm.id
           end
+          S.save_last_list(ids)
           return { count = #vis, bookmarks = out }
         end,
       },
       get = {
-        description = "Return one bookmark by id (or a unique id prefix), with its transcript context when the agent's transcript is on disk.",
+        description = "Return one bookmark (id: its id, a unique id prefix, or #N from the last list), with its transcript context when the agent's transcript is on disk.",
         args = { id = "string" },
         run = function(self, a)
           local bm = M.public(find_or_error(self, a.id))
@@ -525,7 +493,7 @@ function M.declare()
         end,
       },
       jump = {
-        description = "Jump to a bookmark: focus its pane, or resume its agent session in a new tab if the pane is closed. Returns { mode = pane | resumed | gone, ... }.",
+        description = "Jump to a bookmark (id, or #N from the last list): focus its pane, or resume its agent session in a new tab if the pane is closed. Returns { mode = pane | resumed | gone, ... }.",
         args = { id = "string" },
         run = function(self, a)
           local bm = find_or_error(self, a.id)
@@ -533,23 +501,23 @@ function M.declare()
         end,
       },
       remove = {
-        description = "Delete a bookmark by id. Returns the deleted bookmark.",
+        description = "Delete a bookmark (id, or #N from the last list). Returns the deleted bookmark.",
         args = { id = "string" },
         run = function(self, a)
           local bm = find_or_error(self, a.id)
-          M.remove(self.cache.list, bm.id)
-          save(self)
-          return bm
+          local r, err = change(self, function(list) return M.remove(list, bm.id) end)
+          if r == nil then error(err, 0) end
+          return r
         end,
       },
       edit = {
-        description = "Change a bookmark's note and/or tags (a list, or words separated by spaces or commas). Returns the bookmark.",
+        description = "Change a bookmark's (id, or #N from the last list) note and/or tags (a list, or words separated by spaces or commas). Returns the bookmark.",
         args = { id = "string", note = "string?", tags = "any?" },
         run = function(self, a)
           local bm = find_or_error(self, a.id)
-          M.edit(self.cache.list, bm.id, { note = a.note, tags = a.tags })
-          save(self)
-          return bm
+          local r, err = change(self, function(list) return M.edit(list, bm.id, { note = a.note, tags = a.tags }) end)
+          if r == nil then error(err, 0) end
+          return r
         end,
       },
       set_filter = {
@@ -563,7 +531,7 @@ function M.declare()
         end,
       },
       show = {
-        description = "Open one bookmark in the pane, with its saved text or transcript context; without id, go back to the list.",
+        description = "Open one bookmark (id, or #N from the last list) in the pane, with its saved text or transcript context; without id, go back to the list.",
         args = { id = "string?" },
         run = function(self, a)
           if not a.id then self.state.view = "list" return { view = "list" } end

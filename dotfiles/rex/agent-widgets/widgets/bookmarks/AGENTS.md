@@ -26,8 +26,8 @@ s=~/.config/rex/agentwidgets/scripts/bookmark.sh   # where scripts/install.sh li
 "$s" -t "The fix is to refresh the cookie in requireAuth before the redirect check." \
      -n "root cause of the login loop" -g "auth bug"
 "$s" list agent:claude          # JSON lines, newest first
-"$s" jump 2bd8f7af2             # focus the pane, or resume the session
-"$s" remove 2bd8f7af2
+"$s" jump '#1'                   # the first line of that list: focus the pane, or resume
+"$s" remove 2bd8f7af2           # or by id
 ```
 
 `-b BLOCK` names another terminal; the default is `$REX_BLOCK`, your own.
@@ -68,9 +68,18 @@ your own terminal.
 | `set_filter` | `query?` | `{ query, count }`: changes what the user sees |
 | `show` | `id?` | Opens one bookmark in the pane; without `id`, back to the list |
 
-`id` is the bookmark's id, or a unique prefix of it. Errors name the problem:
-`no bookmark has id "x"`, `bookmark id "2b" is ambiguous`,
+**Naming a bookmark (`id`), one rule:** `#N` is the Nth bookmark of the last
+`list` result, from these methods or `scripts/bookmark.sh list` (they share
+it). Anything else is an id, or a unique prefix of one. A bare number such as
+`3` is an id prefix, never a position. So call `list`, then use `#1`, `#2` and
+so on from what it returned. Errors name the problem: `no bookmark has id "x"`,
+`bookmark id "2b" is ambiguous`, `the last list has 2 bookmarks, so there is
+no #5`, `nothing to bookmark: the screen is blank and nothing was selected`,
 `block … is not a terminal`.
+
+Every write takes a lock (`bookmarks.jsonl.lock`), and `edit` and `remove`
+reread the file under it, so writers in several panes and the CLI never lose
+each other's bookmarks.
 
 ```sh
 rex block call -b "$bm" add "{\"block_id\":\"$REX_BLOCK\",\"text\":\"Tests pass: 212 passed\",\"tags\":\"ci\"}"
@@ -85,8 +94,9 @@ rex block call -b "$bm" jump '{"id":"2bd8f7af2"}'
   says why, when the program draws on the alternate screen (Claude Code does).
 - `resumed`: the pane was closed. A new tab runs the resume `command` in the
   bookmark's folder (its pane is `block_id`), beside a bookmarks pane showing the message
-  (`context_block_id`).
-- `gone`: neither. `reason` says what is missing. The pane shows the saved text.
+  (`context_block_id`). When no transcript was ever found for the session, it
+  resumes without that pane, and `context_block_id` is absent.
+- `gone`: neither (or the transcript that was found is gone). `reason` says what is missing. The pane shows the saved text.
 - `error`: a tab couldn't be opened. `reason` has Rex's message.
 
 `jump` changes what the user is looking at. Call it only when the user asks.

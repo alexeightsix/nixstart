@@ -98,7 +98,12 @@ function J.jump(bm, o)
   end
 
   local cmd = M.resume_command(bm)
-  if cmd and bm.transcript and T.readable(bm.transcript) then
+  -- Resume when the transcript is on disk, with the message beside it, or
+  -- when no transcript was ever found (the agent may keep it elsewhere): then
+  -- resume without the context pane. A transcript that was found and is now
+  -- gone means the session is gone.
+  local have_transcript = bm.transcript and T.readable(bm.transcript)
+  if cmd and (have_transcript or not bm.transcript) then
     local session_id = bm.session_id
     if not session_exists(session_id) then
       local s, err = call("session.create", { label = bm.session_label or "bookmarks" })
@@ -108,7 +113,7 @@ function J.jump(bm, o)
     local terminal = { block = { flavor = "com.superlogical.terminal.shell", label = bm.block_label or bm.agent,
       options = { command = cmd, cwd = bm.cwd } } }
     local layout = terminal
-    if o.context ~= false then
+    if o.context ~= false and have_transcript then
       layout = { split = { direction = "horizontal", ratio = 0.62, before = terminal,
         after = { block = { flavor = o.context_flavor or FLAVOR, label = "bookmark",
           options = { view = "context", id = bm.id } } } } }
@@ -126,7 +131,7 @@ function J.jump(bm, o)
 
   local result = { mode = "gone" }
   if bm.agent and not cmd then result.reason = "the bookmark has no agent session ID to resume"
-  elseif bm.agent then result.reason = "the agent's transcript is gone: " .. tostring(bm.transcript)
+  elseif bm.agent then result.reason = "the agent's transcript is gone: " .. bm.transcript
   else result.reason = "the pane is closed and no agent session was recorded" end
   return result
 end

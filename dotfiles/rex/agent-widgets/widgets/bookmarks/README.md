@@ -86,7 +86,8 @@ by field with `tag:NAME` (or `#NAME`), `agent:claude`, `agent:codex`,
    gone too). It runs the agent's resume command in the original folder:
    `claude --resume ID`, `codex resume ID` or `gemini --resume ID`, with the
    same flags Rex recorded. Beside it, a bookmarks pane shows the bookmarked
-   message and the messages around it.
+   message and the messages around it. If no transcript was ever found for
+   the session, it resumes the agent without that pane.
 3. **Neither.** The pane shows the saved text and says the session is gone.
 
 ![A Claude Code bookmark in its transcript](screenshots/transcript.png)
@@ -103,8 +104,10 @@ In `~/.local/state/agentwidgets/bookmarks.jsonl` (or
 `$XDG_STATE_HOME/agentwidgets/`), one JSON object per line. They are kept
 there, not in a repo, because a bookmark points into any session and should
 outlive the repo it was made in. The XDG state folder is the place for data
-like this that the user cares about but doesn't edit by hand. New bookmarks
-are appended, so the key, the CLI and open panes can all add at once. Set
+like this that the user cares about but doesn't edit by hand. Every write
+takes a lock (`bookmarks.jsonl.lock`), and edits and deletes read the file
+again before changing it, so the key, the CLI and open panes can all write
+at once without losing a bookmark. Set
 `AGENTWIDGETS_BOOKMARKS` to use another file.
 
 The last text you selected in each terminal is kept for 10 minutes in

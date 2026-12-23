@@ -127,6 +127,7 @@ function M.screen_snippet(screen, cursor_row, n)
     if not M.blank(screen[i]) then table.insert(out, 1, (screen[i]:gsub("%s+$", ""))) first = i end
     i = i - 1
   end
+  if #out == 0 then return "", nil end -- a blank screen: nothing to bookmark
   return table.concat(out, "\n"), first
 end
 
@@ -468,14 +469,24 @@ function M.filter(list, query)
   return out
 end
 
--- Find a bookmark by id, a unique id prefix, or a 1-based position in `list`.
-function M.find(list, ref)
-  if ref == nil or ref == "" then return nil, "give a bookmark id" end
-  if type(ref) == "number" then
-    if list[ref] then return list[ref], ref end
-    return nil, "no bookmark at position " .. ref
+-- Find a bookmark. One rule for references: "#N" is position N in the last
+-- `list` result (last_ids, its ids in order); anything else is an id or a
+-- unique id prefix. A bare number such as "3" is an id prefix, never a position.
+function M.find(list, ref, last_ids)
+  if ref == nil or ref == "" then return nil, "give a bookmark id, or #N for the Nth bookmark of the last list" end
+  ref = trim(tostring(ref))
+  local n = ref:match("^#(%d+)$")
+  if n then
+    n = tonumber(n)
+    last_ids = last_ids or {}
+    if #last_ids == 0 then return nil, "#" .. n .. " needs a list first: call list, then use #N from its result" end
+    if not last_ids[n] then return nil, "the last list has " .. #last_ids .. " bookmarks, so there is no #" .. n end
+    ref = last_ids[n]
+    for i, bm in ipairs(list) do
+      if bm.id == ref then return bm, i end
+    end
+    return nil, "bookmark #" .. n .. " of the last list (id \"" .. ref .. "\") was deleted"
   end
-  ref = trim(ref)
   -- An exact id wins over prefixes, wherever it is in the list (ids vary in
   -- length, so one can be a prefix of another).
   for i, bm in ipairs(list) do
@@ -506,6 +517,52 @@ function M.edit(list, ref, changes)
   if changes.note ~= nil then bm.note = trim(changes.note) if bm.note == "" then bm.note = nil end end
   if changes.tags ~= nil then bm.tags = M.parse_tags(changes.tags) end
   return bm
+end
+
+-- UTF-8 text, counted in characters (one column each; wide CJK characters
+-- are not special-cased).
+function M.chars(s)
+  local out = {}
+  for ch in tostring(s or ""):gmatch("[\1-\127\192-\255][\128-\191]*") do out[#out + 1] = ch end
+  return out
+end
+
+-- At most width columns: the text, or its first width-1 characters and "…".
+function M.cut(s, width)
+  s = tostring(s or "")
+  if not width or width <= 0 then return "" end
+  local cs = M.chars(s)
+  if #cs <= width then return s end
+  return table.concat(cs, "", 1, width - 1) .. "…"
+end
+
+-- Wrap text to width columns, breaking at spaces where it can and inside a
+-- word only when it must, never inside a character. At most max lines.
+function M.wrap(text, width, max)
+  local out = {}
+  if not width or width < 1 then return out end
+  for _, para in ipairs(M.lines(text)) do
+    local cs = M.chars((para:gsub("%s+$", "")))
+    if #cs == 0 then out[#out + 1] = "" end
+    local i = 1
+    while i <= #cs do
+      if #cs - i + 1 <= width then
+        out[#out + 1] = table.concat(cs, "", i)
+        break
+      end
+      local brk -- the last space within the next width characters
+      for k = i + width, i + 1, -1 do
+        if cs[k] == " " then brk = k break end
+      end
+      if not brk or brk - i < width / 3 then brk = i + width end
+      out[#out + 1] = table.concat(cs, "", i, brk - 1)
+      i = brk
+      while cs[i] == " " do i = i + 1 end
+    end
+    if max and #out >= max then break end
+  end
+  if max then while #out > max do table.remove(out) end end
+  return out
 end
 
 -- "5s", "3m", "2h", "4d", or a date for older ones.

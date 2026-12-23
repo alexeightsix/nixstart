@@ -5,8 +5,9 @@
 #   scripts/bookmark.sh [add] [-b BLOCK] [-t TEXT] [-n NOTE] [-g "TAG ..."]
 #       Bookmark BLOCK (default $REX_BLOCK): TEXT, or else the bottom of its screen.
 #   scripts/bookmark.sh list [QUERY]      Print bookmarks as JSON lines, newest first.
-#   scripts/bookmark.sh jump ID           Focus the pane, or resume the agent session.
-#   scripts/bookmark.sh remove ID         Delete a bookmark.
+#   scripts/bookmark.sh jump REF          Focus the pane, or resume the agent session.
+#   scripts/bookmark.sh remove REF        Delete a bookmark.
+#       REF is an id (or a unique id prefix), or #N for the Nth line of the last list.
 #
 # Bookmarks live in ~/.local/state/agentwidgets/bookmarks.jsonl
 # (or $AGENTWIDGETS_BOOKMARKS); every bookmarks pane shows them.
@@ -27,7 +28,7 @@ case $cmd in
         -t) text=$2; shift 2 ;;
         -n) note=$2; shift 2 ;;
         -g) tags=$2; shift 2 ;;
-        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
         *) echo "bookmark.sh: unknown argument $1" >&2; exit 2 ;;
       esac
     done
@@ -53,19 +54,25 @@ if a.cmd == "add" then
   print(rex.json.encode(bm))
   return
 end
-local list, bad = S.load()
-M.sort(list)
+local list = M.sort((S.load()))
 if a.cmd == "list" then
-  for i, bm in ipairs(M.filter(list, a.query or "")) do print(rex.json.encode(M.public(bm, i))) end
+  local ids = {}
+  for i, bm in ipairs(M.filter(list, a.query or "")) do
+    print(rex.json.encode(M.public(bm, i)))
+    ids[i] = bm.id
+  end
+  S.save_last_list(ids)  -- so #N means the Nth line printed here
 elseif a.cmd == "jump" then
-  local bm, err = M.find(list, a.id)
+  local bm, err = M.find(list, a.id, S.last_list())
   if not bm then error(err, 0) end
   print(rex.json.encode(J.jump(bm, {})))
 elseif a.cmd == "remove" then
-  local bm, err = M.remove(list, a.id)
+  local bm, err = M.find(list, a.id, S.last_list())
   if not bm then error(err, 0) end
-  S.save(list, nil, bad)
-  print(rex.json.encode(bm))
+  -- Under the lock, from the file as it is now, by id.
+  local removed, rerr = S.update(function(l) return M.remove(l, bm.id) end)
+  if not removed then error(rerr, 0) end
+  print(rex.json.encode(removed))
 end
 EOF
 

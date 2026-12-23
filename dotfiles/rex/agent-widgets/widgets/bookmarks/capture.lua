@@ -115,6 +115,7 @@ function C.capture(o)
     for i = screen_top + 1, #lines do screen[#screen + 1] = lines[i] end
     local first
     text, first = M.screen_snippet(screen, cursor_line - screen_top, o.lines or 6)
+    if not first then error("nothing to bookmark: the screen is blank and nothing was selected", 0) end
     line = screen_top + (first or 1) - 1
   else
     line = M.find_line(lines, text)

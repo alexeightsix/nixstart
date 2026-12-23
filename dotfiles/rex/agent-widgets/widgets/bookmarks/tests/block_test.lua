@@ -276,6 +276,79 @@ t.test("a mouse selection is remembered, and the bookmark action saves it", func
   t.ok(r, "the action answered")
 end)
 
+t.test("remove keeps a bookmark another writer added since the pane loaded", function()
+  -- The pane has the list cached; a writer appends behind its back, then the
+  -- pane removes something. The append must survive.
+  local base = call(b, "list").count
+  local victim = call(b, "add", { block_id = tid, text = "line 5" })
+  local other = { id = "0the7w71te7", created_at = os.time(), text = "added by another writer", tags = {} }
+  S.append(other)
+  call(b, "remove", { id = victim.id })
+  local ids = {}
+  for _, x in ipairs(S.load()) do ids[x.id] = true end
+  t.ok(ids[other.id], "the concurrent append is still in the file")
+  t.ok(not ids[victim.id], "the removed bookmark is gone")
+  t.eq(call(b, "list").count, base + 1)
+  call(b, "remove", { id = other.id })
+end)
+
+t.test("a write waits for another writer's lock", function()
+  local lock = S.path() .. ".lock"
+  assert(rex.exec{ "mkdir", lock }.code == 0)
+  local f = assert(io.open(lock .. "/at", "w")) f:write(tostring(os.time())) f:close()
+  -- Release it a moment from now, from another process.
+  local h = rex.exec.start{ "sh", "-c", 'sleep 0.6; rm -rf "$1"', "sh", lock }
+  local bm = call(b, "add", { block_id = tid, text = "line 6", note = "after the lock" })
+  h:wait()
+  t.eq(io.open(lock .. "/at", "r"), nil, "the lock is released")
+  t.eq(call(b, "get", { id = bm.id }).note, "after the lock")
+  call(b, "remove", { id = bm.id })
+end)
+
+t.test("the pane notices an edit that keeps the file's size", function()
+  local bm = call(b, "add", { block_id = tid, text = "line 7", note = "aaaa" })
+  screen_with(b, "aaaa")
+  local before = S.signature()
+  local r, err = S.update(function(list)
+    for _, x in ipairs(list) do if x.id == bm.id then x.note = "bbbb" return x end end
+  end)
+  t.eq({ r and r.note, err }, { "bbbb", nil })
+  t.ok(S.signature() ~= before, "the signature changed")
+  screen_with(b, "bbbb", 5)
+  call(b, "remove", { id = bm.id })
+end)
+
+t.test("#N names the Nth bookmark of the last list; numbers are ids", function()
+  local r = call(b, "list", { query = "tag:auth" })
+  t.eq(r.count, 1)
+  t.eq(call(b, "get", { id = "#1" }).id, gone.id, "#1 is the first of the filtered list")
+  t.raises(function() call(b, "get", { id = "#2" }) end, "the last list has 1 bookmarks")
+  call(b, "list")
+  t.eq(call(b, "get", { id = "#1" }).id, call(b, "list").bookmarks[1].id)
+  t.raises(function() call(b, "get", { id = "1" }) end, "no bookmark has id \"1\"")
+end)
+
+t.test("a blank screen with nothing selected is refused", function()
+  local _, blank = new_terminal("clear")
+  rex.sleep(0.3)
+  t.raises(function() call(b, "add", { block_id = blank }) end, "nothing to bookmark")
+end)
+
+t.test("a session ID without a transcript resumes without the context pane", function()
+  S.append{ id = "n0tran5c71pt", created_at = os.time(), text = "no transcript", agent = "claude",
+    agent_session = CLAUDE_ID, resume = { "sh", "-c", "echo RESUMED-BARE; exec sleep 600" },
+    block_id = "block:01a2a0fe-0000-7000-8000-000000000009", session_id = rex.session_id, cwd = "/tmp", tags = {} }
+  local r = call(b, "jump", { id = "n0tran5c71pt" })
+  t.eq(r.mode, "resumed")
+  windows[#windows + 1] = r.window_id
+  t.eq(r.context_block_id, nil, "no context pane")
+  local resumed = rex.block(r.block_id)
+  resumed:resize{ columns = 60, rows = 6 }
+  screen_with(resumed, "RESUMED-BARE")
+  key(b, "escape")
+  call(b, "remove", { id = "n0tran5c71pt" })
+end)
+
 t.test("a pane opened in context view shows one bookmark", function()
   local c = new_bookmarks({ view = "context", id = gone.id }, 70, 20)
   local screen = screen_with(c, "from the transcript")

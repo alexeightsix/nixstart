@@ -5,12 +5,14 @@
 --   $AGENTWIDGETS_BOOKMARKS, or
 --   $XDG_STATE_HOME/agentwidgets/bookmarks.jsonl, or
 --   ~/.local/state/agentwidgets/bookmarks.jsonl
--- New bookmarks are appended, so the key binding, the CLI helper and any open
--- widget can add at the same time. Edits and deletes rewrite the file through
--- a temporary file and a rename.
+-- The key binding, the CLI helper and every open pane write to it, so every
+-- write takes a lock (<file>.lock). New bookmarks are appended. Edits and
+-- deletes (S.update) read the file again under the lock, change it by id and
+-- write it back through a temporary file and a rename, so they never drop a
+-- bookmark someone else just added.
 --
--- Runs wherever Rex runs Lua (init.lua, plugins, rex do): it needs io, os and
--- rex.json.
+-- Runs wherever Rex runs Lua (init.lua, plugins, rex do): it needs io, os,
+-- rex.json, rex.exec and rex.sleep.
 
 local S = {}
 
@@ -36,8 +38,8 @@ local function mkdir_p(dir)
   end
 end
 
--- Every bookmark in the file, in file order. Lines that don't parse are kept
--- aside so a rewrite doesn't lose them.
+-- Every bookmark in the file, in file order (oldest first). Lines that don't
+-- parse are kept aside so a rewrite doesn't lose them.
 function S.load(path)
   path = path or S.path()
   local f = io.open(path, "r")
@@ -53,40 +55,125 @@ function S.load(path)
   return list, bad
 end
 
--- A cheap signature of the file, to notice when someone else changed it.
+-- Every write bumps a generation counter in <file>.gen, under the lock, so a
+-- reader notices any change, even an edit that keeps the file's size.
+local function read_gen(path)
+  local f = io.open(path .. ".gen", "r")
+  if not f then return 0 end
+  local n = tonumber(f:read("*l") or "") or 0
+  f:close()
+  return n
+end
+
+local function bump_gen(path)
+  local n = read_gen(path) + 1 -- read before "w" empties the file
+  local f = io.open(path .. ".gen", "w")
+  if f then f:write(tostring(n), "\n") f:close() end
+end
+
+-- What a reader compares to notice a change: the generation and the size
+-- (the size catches a writer that doesn't use this store).
 function S.signature(path)
   path = path or S.path()
   local f = io.open(path, "r")
-  if not f then return "none" end
+  if not f then return "none:" .. read_gen(path) end
   local size = f:seek("end")
-  local tail = ""
-  if size and size > 0 then
-    f:seek("set", math.max(0, size - 64))
-    tail = f:read("*a") or ""
-  end
   f:close()
-  return tostring(size) .. ":" .. tail
+  return tostring(read_gen(path)) .. ":" .. tostring(size)
+end
+
+-- A lock around every write: a folder, since making one is atomic. A lock
+-- older than LOCK_STALE seconds is from a writer that died, and is broken.
+local LOCK_STALE, LOCK_WAIT = 10, 5
+
+local function lock(path)
+  local dir = path .. ".lock"
+  local deadline = os.time() + LOCK_WAIT
+  while true do
+    local r = rex.exec{ "mkdir", dir }
+    if type(r) == "table" and r.code == 0 then
+      local f = io.open(dir .. "/at", "w")
+      if f then f:write(tostring(os.time())) f:close() end
+      return dir
+    end
+    local f = io.open(dir .. "/at", "r")
+    local at = f and tonumber(f:read("*l") or "") or nil
+    if f then f:close() end
+    if at and os.time() - at > LOCK_STALE then
+      rex.exec{ "rm", "-rf", dir }
+    elseif os.time() > deadline then
+      return nil, "the bookmarks file is locked by another writer (" .. dir .. ")"
+    else
+      rex.sleep(0.05)
+    end
+  end
+end
+
+local function unlock(dir) rex.exec{ "rm", "-rf", dir } end
+
+local function write_all(list, bad, path)
+  local tmp = path .. ".tmp" .. tostring(os.time()) .. tostring(math.random(0, 0xffff))
+  local f = assert(io.open(tmp, "w"))
+  for _, line in ipairs(bad or {}) do f:write(line, "\n") end
+  for _, bm in ipairs(list) do f:write(rex.json.encode(bm), "\n") end
+  f:close()
+  assert(os.rename(tmp, path))
 end
 
 function S.append(bm, path)
   path = path or S.path()
   mkdir_p(dir_of(path))
-  local f = assert(io.open(path, "a"))
-  f:write(rex.json.encode(bm), "\n")
-  f:close()
+  local l, err = lock(path)
+  if not l then error(err, 0) end
+  local f = io.open(path, "a")
+  if f then
+    f:write(rex.json.encode(bm), "\n")
+    f:close()
+    bump_gen(path)
+  end
+  unlock(l)
+  if not f then error("can't write " .. path, 0) end
   return bm
 end
 
-function S.save(list, path, bad)
+-- Change the file safely: take the lock, read the file from disk (so
+-- bookmarks other writers appended are kept), call fn(list) with the
+-- bookmarks in file order, oldest first, and write the list back if fn
+-- returns a result. fn changes the list in place and returns result or nil,
+-- err; it must not raise, or the lock stays until it goes stale.
+function S.update(fn, path)
   path = path or S.path()
   mkdir_p(dir_of(path))
-  local tmp = path .. ".tmp" .. tostring(os.time())
-  local f = assert(io.open(tmp, "w"))
-  for _, line in ipairs(bad or {}) do f:write(line, "\n") end
-  -- Oldest first, the order append() leaves.
-  for i = #list, 1, -1 do f:write(rex.json.encode(list[i]), "\n") end
+  local l, err = lock(path)
+  if not l then return nil, err end
+  local list, bad = S.load(path)
+  local result, ferr = fn(list)
+  if result ~= nil then
+    write_all(list, bad, path)
+    bump_gen(path)
+  end
+  unlock(l)
+  return result, ferr
+end
+
+-- The ids of the last `list` result, in order, so "#N" means the same thing
+-- to the next call, from the pane's methods or scripts/bookmark.sh.
+local function last_list_path(path)
+  return path .. ".last-list"
+end
+
+function S.save_last_list(ids, path)
+  path = path or S.path()
+  local f = io.open(last_list_path(path), "w")
+  if f then f:write(rex.json.encode(ids)) f:close() end
+end
+
+function S.last_list(path)
+  local f = io.open(last_list_path(path or S.path()), "r")
+  if not f then return {} end
+  local ok, ids = pcall(rex.json.decode, f:read("*a"))
   f:close()
-  assert(os.rename(tmp, path))
+  return ok and type(ids) == "table" and ids or {}
 end
 
 -- The last text the user selected in each terminal. The plugin records it
