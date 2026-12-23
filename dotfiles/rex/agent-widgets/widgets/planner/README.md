@@ -43,7 +43,10 @@ character inside the brackets. An edit rewrites the text after them. Adding a
 task inserts one line after the last task of its section, with that section's
 bullet and indent, or adds a new `## Section` at the end. Deleting removes the
 one line. Everything else, including CRLF line endings and the final newline,
-stays byte for byte.
+stays byte for byte. Before each write the pane checks, with `realpath`, that
+the file still resolves inside its repo (the git toplevel of its folder). If a
+later change turned `PROJECT.md` into a symlink pointing elsewhere, the pane
+refuses to write and says why.
 
 ## Open one
 
@@ -125,7 +128,11 @@ Opening a layout twice creates nothing new: the opener lists the session's
 panes by label and creates only the missing ones, anchored on the panes that
 exist. A pane the user closed comes back on the next open. A pane the user
 moved stays where it is, since only its label matters. A child anchored on a
-label that is neither open nor created earlier is skipped with a message.
+label that is neither open nor created earlier is skipped with a message. A
+pane matches a child only if both its label and its flavor match: a label held
+by a pane of another flavor, or by several panes, is reported and that child
+skipped, never created twice. If the session's panes can't be listed at all,
+the whole layout is skipped with a message instead of being built again.
 
 **`requires`** maps a flavor to a version range: `^1.2` (same major
 version, at least 1.2), `~1.2` (1.2.x), an exact `1.2.3` (or `1.2` for any
@@ -135,6 +142,13 @@ plugin version. A widget with no version there only satisfies `*`. A required
 widget opens first, once per `widgets.json`, as its own pane. If it is
 missing or its version doesn't match, only its pane is skipped, with an
 install hint in the problems. The entry that needs it still opens.
+
+Versions follow semver 2.0: one to three numbers, an optional leading `v`,
+and on a full version an optional `-prerelease` and `+build` (anything else,
+like `1.2.3junk`, is refused). A prerelease ranks below its release and only
+satisfies a range that names a prerelease of the same version:
+`2.0.0-beta.1` meets neither `^2`, `2.0.0` nor `*`, but `^2.0.0-beta.1`
+accepts `2.0.0-beta.2`, `2.0.0` and `2.3.0`.
 
 Other top-level keys are ignored, so other tools can keep their settings in
 the same file.
