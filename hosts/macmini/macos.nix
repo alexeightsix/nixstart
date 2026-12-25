@@ -20,6 +20,12 @@ in
     # Its version is pinned in packages/disbar.
     CustomUserPreferences."com.stuible.Disbar".SUEnableAutomaticChecks = false;
 
+    # No .DS_Store files on network drives and USB sticks.
+    CustomUserPreferences."com.apple.desktopservices" = {
+      DSDontWriteNetworkStores = true;
+      DSDontWriteUSBStores = true;
+    };
+
     dock = {
       autohide = true;
       show-recents = false;
@@ -42,6 +48,10 @@ in
       AppleShowAllExtensions = true;
       ShowPathbar = true;
       FXPreferredViewStyle = "Nlsv"; # list view
+      AppleShowAllFiles = true; # hidden files too
+      _FXSortFoldersFirst = true;
+      FXDefaultSearchScope = "SCcf"; # search the folder you are in
+      FXEnableExtensionChangeWarning = false;
     };
 
     NSGlobalDomain = {
@@ -55,10 +65,15 @@ in
       "com.apple.swipescrolldirection" = false;
       # Clicking beside a scroll bar's handle jumps there, as in GTK.
       AppleScrollerPagingBehavior = true;
+      AppleShowScrollBars = "Always";
+      # Tab reaches buttons and checkboxes, not only text fields.
+      AppleKeyboardUIMode = 2;
       # No animation when windows open or a workspace changes. home.nix also
       # turns on Reduce Motion, for the slide between Spaces.
       NSAutomaticWindowAnimationsEnabled = false;
       NSAutomaticSpellingCorrectionEnabled = false;
+      NSAutomaticCapitalizationEnabled = false;
+      NSAutomaticPeriodSubstitutionEnabled = false; # two spaces stay two spaces
       NSAutomaticQuoteSubstitutionEnabled = false;
       NSAutomaticDashSubstitutionEnabled = false;
     };
