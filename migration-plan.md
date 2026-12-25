@@ -14,6 +14,27 @@ Delete this file when everything is done.
 
 Unplugging both SATA disks means the installer can only see the NVMe, so no backup can be erased by mistake.
 
+## Progress (2026-12-25, from the Ventoy live ISO)
+
+- [x] **Step 1 done.** `hosts/desktop-wipe-2026-12-25/` checked read-only: `VM/` (18 GB; `nixos.vhdx.zst` 16 GB passes `zstd -t --long=27`, plus `.VMRS.zst`, `.vmcx`, `.vmgs`), `Backup/` (166 files, both git bundles verify, `HANDOFF-2026-12-25.md` present), `Audio/` (31,037 files, 300 sampled files readable). Not compared with Google Drive. Backup disk unmounted afterwards.
+- [x] **Steps 2 and 3, install, done.** The SN770 (serial `24143A810661`, which held a Windows clone) was erased with the owner's explicit yes, and `server` was installed on it. Layout: `p1` 1 GB vfat `BOOT`, `p2` btrfs `nixos` (`@ @home @nix @log`). **Deviation from the plan:** the SATA disks were *not* unplugged, at the owner's choice. The Backup disk stayed unmounted and was never written to, and the install targeted `/dev/nvme0n1` after checking its serial.
+- [x] **Swap set to 4 GB.** `hosts/server/default.nix` already declared an 8 GiB swapfile at `/var/lib/swapfile`; its size is now `4 * 1024`. `hardware.nix` is back to the generated form, and `nixos-install` was re-run on the existing disk (no formatting). The config evaluates to one swap device of 4096 MiB. Check after boot with `swapon --show`.
+- [x] **Secure Boot is off** (the owner confirmed). `hosts/server/{default,hardware,detected}.nix` and this file are committed to `main`.
+- [x] **Files migrated from the VM image onto the new disk, from the live ISO** (step 6, partly): `.claude`, `.claude.json`, `.codex`, `.agentsview`, `.config/rex` (the Rex widgets), `.claude-monitor`, `.gemini`, `.gitconfig`, all of `dev/` (repos and worktrees) and `~/.ssh` (keys, `authorized_keys`, `known_hosts`) are in `/home/server`. `.claude`, `.claude.json`, `.codex`, `brief`, `agent-chat.md` and `work` are in `/root`, and root's `known_hosts` is in `/root/.ssh`. Paths were rewritten from `/home/vm` to `/home/server`. A full pristine copy of the VM's home, root, `/etc/nixos` and `/opt` is on the backup drive at `hosts/vm/`. Docker volumes were **not** migrated, and the owner said to delete them.
+- [x] **Pushed:** the VM's nixstart commits are on branch `vm-work-2026-12-25` (PR, 21 conflicts with `main` to resolve there). blockwire-framework's 55 local branches are on GitHub, and its `requests/` notes are committed to `main`. `my-app` and `dogfood-app` are backup-only. The a2 bundles were deleted at the owner's request.
+- Ignore the missing `dev/agent-widgets` folder. It is not in the VM image, and the owner said to ignore it.
+
+### Left, in order (needs the booted server)
+
+1. **First boot.** Log in as `server` (password `changeme`) and run `shared/password.sh`.
+2. **Tailscale.** `sudo tailscale up --ssh --hostname=server`. Put the server's address (`tailscale ip -4`) and host key (`/etc/ssh/ssh_host_ed25519_key.pub`) in `system/services/tailscale.nix`, and push to `main`. Remove the old `vm` machine in the Tailscale admin console.
+3. **Check the backup drive** (step 4): `findmnt /mnt/backup`, `ls /mnt/backup/hosts`, then `sudo smbpasswd -a server`.
+4. **Back up the server to the backup drive** (step 5): add the daily timer in `hosts/server/backup.nix`, as written in the steps below. Test one run and push to `main`.
+5. **Audio to the Mac mini** (step 7, task 4 of the prompt below), from `/mnt/backup/hosts/desktop-wipe-2026-12-25/Audio/`.
+6. **Check the migrated state:** `swapon --show` shows one 4 GB `/var/lib/swapfile`. `claude --resume` and `codex resume` open the old sessions in `~/dev/nixstart`. `git -C ~/dev/test/blockwire-framework worktree list` lists the worktrees (about ten `/tmp/...scratchpad` entries are expected to be prunable; `git worktree prune` is optional).
+
+**Gotcha in step 3:** do not pass `/dev/disk/by-id/…` to `install.sh`. It builds partition names as `${DEVICE}p1` for any path containing `nvme`, which is wrong for by-id links (`…-part1`). Pass `/dev/nvme0n1` after checking the serial with `lsblk -dno NAME,SERIAL`. `install.sh` also exits 1 after a successful install, because its last line is `[ $KEEP_HOME -eq 1 ] && echo …`.
+
 ## Steps
 
 1. **Before wiping:** check that `hosts/desktop-wipe-2026-12-25/` on the backup drive is complete (VM image about 17 GB, plus `Backup/` and `Audio/`). Google Drive was throttling uploads, so the backup drive is the copy to trust.
