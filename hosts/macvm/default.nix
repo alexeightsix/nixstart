@@ -34,11 +34,17 @@ in
   services.ratbagd.enable = lib.mkForce false;
   services.pipewire.alsa.support32Bit = lib.mkForce false; # x86 only
 
-  # The laptop's build limits are sized for its 8 cores and 32 GB.
+  # The VM has 4 cores and 8 GB, so Live on the Mac keeps the rest. Builds get
+  # less than that: one at a time, on 3 cores.
+  zramSwap.enable = true;
+  nix.settings = {
+    max-jobs = lib.mkForce 1;
+    cores = lib.mkForce 3;
+  };
   systemd.services.nix-daemon.serviceConfig = {
-    AllowedCPUs = lib.mkForce "";
-    MemoryHigh = lib.mkForce "infinity";
-    MemoryMax = lib.mkForce "infinity";
+    AllowedCPUs = lib.mkForce "1-3";
+    MemoryHigh = lib.mkForce "5G";
+    MemoryMax = lib.mkForce "6G";
   };
 
   home-manager.users.alex = {
