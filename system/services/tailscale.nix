@@ -45,15 +45,15 @@
   # hosts/server/README.md.
   programs.ssh.extraConfig = ''
     Host server
-      HostName 100.70.108.68
+      HostName 100.112.239.6
       HostKeyAlias server
   '';
   programs.ssh.knownHosts.server = {
     hostNames = [
       "server"
-      "100.70.108.68"
+      "100.112.239.6"
     ];
-    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKoqQUPVUGcEzJStdHFCVaM+dtk4n8CtD8qz+gUOmZqw";
+    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJboaWrQlusjpQLHpUMsoI18mBvDZ6b7xyeyB1f3Ewlt";
   };
 
   # Let the daemon's own DNS handling through; without this, MagicDNS

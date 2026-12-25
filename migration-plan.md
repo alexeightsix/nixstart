@@ -43,6 +43,7 @@ What the backup drive holds under `hosts/`:
 - **Backup drive** is mounted at `/mnt/backup` (btrfs, rw) and holds `hosts/{desktop-wipe-2026-12-25,laptop,legacy,vm}`.
 - **The server backs itself up** (`hosts/server/backup.nix`): `backup-server.timer` runs daily. It mirrors `/home/server` and `/root` into the subvolume `hosts/server/current`, then takes a read-only snapshot in `hosts/server/snapshots/`, keeping the last 30. The first run made `2026-12-25T193652Z` (3.7 GB home, 59 MB root).
 - **Codex** is in `hosts/server/tools.nix`.
+- **Tailscale** is up, with Tailscale SSH: `server`, `100.112.239.6`. Its address and host key are pinned in `system/services/tailscale.nix`.
 - **The password** for `server` was changed (it was `changeme`). **The console logs in as `server` by itself** (`services.getty.autologinUser`), since there is no screen manager.
 - **The old Windows Codex sessions** (145 files, 665 MB) are in `/home/server/codex-desktop-sessions/`, kept apart from `~/.codex`.
 - **Checked:** swap is 4 GB. `claude --resume` works under `/home/server` (23 project folders in `~/.claude/projects`). `git -C ~/dev/test/blockwire-framework worktree list` lists them; 10 are prunable `/tmp` scratchpads.
@@ -64,7 +65,7 @@ What the backup drive holds under `hosts/`:
 
 Run these on the booted server, in order.
 
-1. **Tailscale.** `sudo tailscale up --ssh --hostname=server`. Put the server's address (`tailscale ip -4`) and host key (`/etc/ssh/ssh_host_ed25519_key.pub`) in `system/services/tailscale.nix`, commit, and apply from the laptop (`nixos-rebuild switch --flake ~/nixstart#server --target-host root@server`). Remove the old `vm` machine in the Tailscale admin console.
+1. **Tailscale, the rest.** Apply on the laptop (`agent-apply`), so its `ssh server` and `backup-dev` use the new address and host key. Remove the old `vm` machine in the Tailscale admin console.
 2. **Samba password**, for the read-only share of the backup drive: `sudo smbpasswd -a server`.
 3. **Power-on after a power cut.** In the BIOS (MSI: Settings > Advanced > Power Management), set Restore after AC Power Loss to Power On. Everything after that needs no one: the boot menu times out in 5 s, nothing is encrypted, the backup drive is `nofail`, and the console logs in as `server` on its own.
 4. **Unpushed work.** The blockwire worktrees have uncommitted files (2 to 22 per checkout; they are on the server disk and in `hosts/vm/`). Ask the owner before committing or pushing them.
