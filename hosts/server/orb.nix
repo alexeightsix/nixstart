@@ -6,6 +6,13 @@
   pkgs,
   ...
 }:
+let
+  checkout = "/home/server/${import ../../lib/checkout.nix}";
+  rexInit = pkgs.writeText "rex-init.lua" ''
+    require("orbs")
+    require("agentwidgets.plugins")
+  '';
+in
 {
   imports = [ inputs.orbs.nixosModules.host ];
 
@@ -34,9 +41,11 @@
     "d /home/server/.config 0755 server users -"
     "d /home/server/.config/orbs 0700 server users -"
     # Out of the store, so an edit applies at once.
-    "L+ /home/server/.config/orbs/config.toml - - - - /home/server/${import ../../lib/checkout.nix}/hosts/orb/config.toml"
-    # The Orbs in Rex's menu.
+    "L+ /home/server/.config/orbs/config.toml - - - - ${checkout}/hosts/orb/config.toml"
+    # The Orbs in Rex's menu, and the widgets (shared/dotfiles/rex/agent-widgets).
     "d /home/server/.config/rex 0755 server users -"
-    "L+ /home/server/.config/rex/init.lua - - - - ${../../shared/dotfiles/rex/orbs.lua}"
+    "L+ /home/server/.config/rex/init.lua - - - - ${rexInit}"
+    "L+ /home/server/.config/rex/orbs.lua - - - - ${../../shared/dotfiles/rex/orbs.lua}"
+    "L+ /home/server/.config/rex/agentwidgets - - - - ${checkout}/shared/dotfiles/rex/agent-widgets"
   ];
 }
