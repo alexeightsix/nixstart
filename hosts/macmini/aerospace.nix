@@ -188,6 +188,9 @@ in
           ];
         }
 
+        # 1 too: Parallels and its VMs.
+        (assign "com.parallels.desktop.console" 1)
+
         # 3: browsers.
         (assign "com.google.Chrome" 3)
 
