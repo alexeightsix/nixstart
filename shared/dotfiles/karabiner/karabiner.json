@@ -2135,6 +2135,14 @@
               ]
             }
           ]
+        },
+        {
+          "identifiers": {
+            "is_pointing_device": true,
+            "vendor_id": 1133,
+            "product_id": 49293
+          },
+          "ignore": false
         }
       ],
       "virtual_hid_keyboard": {
