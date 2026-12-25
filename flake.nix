@@ -60,7 +60,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # rex-wine: the Rex Windows client under Wine (b0o/rex-wine-flake), with its
+    # rex-wine: the Rex client under Wine (b0o/rex-wine-flake), with its
     # home-manager module used in home/dev/rex.nix. No nixpkgs follows, so its
     # patched Wine comes from its Cachix cache (system/nix/settings.nix).
     rex-wine.url = "github:b0o/rex-wine-flake";
