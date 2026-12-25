@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build and apply this configuration.
 #
-#   hosts/laptop/apply.sh            stage for next boot (default, safest)
-#   hosts/laptop/apply.sh switch     apply live
-#   hosts/laptop/apply.sh test       apply live, but do not touch the boot menu
+#   hosts/xps/apply.sh            stage for next boot (default, safest)
+#   hosts/xps/apply.sh switch     apply live
+#   hosts/xps/apply.sh test       apply live, but do not touch the boot menu
 #
 # `boot` is the default deliberately: a change that restarts display-manager
 # kills X and this terminal mid-activation when run as `switch` from the session.
@@ -46,7 +46,7 @@ fi
 # Separately from activating, so a build error costs nothing and never leaves a
 # half-applied system.
 step "building"
-built="$(nix build --no-link --print-out-paths ".#nixosConfigurations.laptop.config.system.build.toplevel")"
+built="$(nix build --no-link --print-out-paths ".#nixosConfigurations.xps.config.system.build.toplevel")"
 echo "    $built"
 
 if [ "$built" = "$(readlink -f /run/current-system)" ]; then
@@ -61,7 +61,7 @@ nvd diff /run/current-system "$built"
 
 # --- apply -----------------------------------------------------------------
 step "applying ($MODE)"
-sudo nixos-rebuild "$MODE" --flake ".#laptop"
+sudo nixos-rebuild "$MODE" --flake ".#xps"
 
 case "$MODE" in
     boot)

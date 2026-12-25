@@ -1,6 +1,6 @@
 # Neural Amp Modeler for macOS: the AU and VST3 plug-ins and the standalone
 # app, unpacked from the release's installer. Homebrew has no cask for it, and
-# the installer itself is unsigned. hosts/macmini/audio.nix puts them in place.
+# the installer itself is unsigned. hosts/studio/audio.nix puts them in place.
 {
   lib,
   stdenvNoCC,

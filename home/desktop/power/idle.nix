@@ -8,7 +8,7 @@
 # playback and anything else that inhibits the screensaver inhibits this too.
 #
 # Hibernate matches upower's criticalPowerAction; see
-# hosts/laptop/xps13.nix, including the note on unencrypted swap.
+# hosts/xps/xps13.nix, including the note on unencrypted swap.
 {
   config,
   lib,

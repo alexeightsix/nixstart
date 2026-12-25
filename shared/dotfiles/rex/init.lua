@@ -1,6 +1,6 @@
--- Rex on macOS (hosts/macmini/home.nix): the keys of config.ini and
+-- Rex on macOS (hosts/studio/home.nix): the keys of config.ini and
 -- Ghostty, with the ctrl+b prefix. Colours, font and the rest are
--- app settings, not Lua: hosts/macmini/rex-settings.sh sets them.
+-- app settings, not Lua: hosts/studio/rex-settings.sh sets them.
 -- After editing: rex config check && rex config reload
 local bind = rex.bind
 

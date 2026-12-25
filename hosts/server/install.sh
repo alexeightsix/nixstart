@@ -6,10 +6,10 @@
 #   install.sh /dev/nvme0n1 --luks --swap 40G    # machine detected from DMI
 #   install.sh server /dev/sdb              # or name it
 #
-# Which machine is detected from DMI: a Dell XPS is `laptop`, anything else is
+# Which machine is detected from DMI: a Dell XPS is `xps`, anything else is
 # `server`. The test is "is it an XPS" rather than a list of known boards,
-# because laptop is the one machine with a hardware module behind it
-# (hosts/laptop/xps13.nix). Naming it explicitly always wins.
+# because xps is the one machine with a hardware module behind it
+# (hosts/xps/xps13.nix). Naming it explicitly always wins.
 #
 #   --luks          encrypt the btrfs partition (asks for a passphrase); the
 #                   ESP and swap stay plain, so hibernate writes RAM in clear
@@ -61,10 +61,10 @@ detect_machine() {
     vendor=$(cat /sys/class/dmi/id/sys_vendor    2>/dev/null || echo "")
     product=$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo "")
     chassis=$(cat /sys/class/dmi/id/chassis_type 2>/dev/null || echo "")
-    case "$product" in *XPS*|*xps*) echo laptop; return ;; esac
+    case "$product" in *XPS*|*xps*) echo xps; return ;; esac
     # Belt and braces: a Dell in a laptop chassis is the XPS even when the
     # firmware leaves product_name blank, which some of them do.
-    case "$vendor:$chassis" in Dell*:8|Dell*:9|Dell*:10|Dell*:14) echo laptop; return ;; esac
+    case "$vendor:$chassis" in Dell*:8|Dell*:9|Dell*:10|Dell*:14) echo xps; return ;; esac
     echo server
 }
 

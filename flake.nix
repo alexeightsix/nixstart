@@ -65,7 +65,7 @@
     # patched Wine comes from its Cachix cache (system/nix/settings.nix).
     rex-wine.url = "github:b0o/rex-wine-flake";
 
-    # nix-darwin for the Mac mini (hosts/macmini). Master follows
+    # nix-darwin for the Mac mini (hosts/studio). Master follows
     # nixpkgs-unstable, like the nixpkgs input above.
     nix-darwin = {
       url = "github:nix-darwin/nix-darwin/master";
@@ -149,10 +149,10 @@
       # sudo nixos-rebuild switch --flake ~/nixstart#<name>
       nixosConfigurations = {
         # The desktop: all of ./system and ./home.
-        laptop = lib.nixosSystem {
+        xps = lib.nixosSystem {
           inherit specialArgs;
           modules = [
-            (host "laptop")
+            (host "xps")
             ./system
             home-manager.nixosModules.home-manager
             homeManager
@@ -173,11 +173,11 @@
         };
       };
 
-      # sudo darwin-rebuild switch --flake ~/nixstart#macmini
-      darwinConfigurations.macmini = inputs.nix-darwin.lib.darwinSystem {
+      # sudo darwin-rebuild switch --flake ~/nixstart#studio
+      darwinConfigurations.studio = inputs.nix-darwin.lib.darwinSystem {
         inherit specialArgs;
         modules = [
-          (host "macmini")
+          (host "studio")
           inputs.nix-homebrew.darwinModules.nix-homebrew
           home-manager.darwinModules.home-manager
           homeManager

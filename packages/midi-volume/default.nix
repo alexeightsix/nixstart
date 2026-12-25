@@ -1,4 +1,4 @@
-# `midi-volume`: a MIDI knob as the Mac's volume (hosts/macmini/audio.nix).
+# `midi-volume`: a MIDI knob as the Mac's volume (hosts/studio/audio.nix).
 { lib, stdenv }:
 stdenv.mkDerivation {
   pname = "midi-volume";

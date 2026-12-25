@@ -110,6 +110,6 @@
   environment.systemPackages = with pkgs; [
     nixd
     nixfmt
-    nvd # package diff between generations; hosts/laptop/apply.sh runs it
+    nvd # package diff between generations; hosts/xps/apply.sh runs it
   ];
 }

@@ -10,7 +10,7 @@
 
 dir=$HOME/Creds
 hub_id=${CREDS_HUB_ID-@hubId@}
-hub_addr=${CREDS_HUB_ADDR-tcp://macmini:22000}
+hub_addr=${CREDS_HUB_ADDR-tcp://studio:22000}
 listen=${CREDS_LISTEN-tcp://0.0.0.0:22000}
 if [[ $(uname) == Darwin ]]; then state="$HOME/Library/Application Support/Syncthing"; else state=$HOME/.local/state/syncthing; fi
 state=${CREDS_STATE-$state}
@@ -154,7 +154,7 @@ case ${1-} in
     fill
     accept
   else
-    share "$hub_id" macmini "$hub_addr" true
+    share "$hub_id" studio "$hub_addr" true
     say "Now run creds on the Mac and say yes to this machine (ID ${me%%-*})."
     for ((i = 0; ; i++)); do
       [[ $(api GET "db/completion?folder=creds&device=$hub_id" | jq -r .remoteState) == valid && -f $dir/home/.ssh/id_ed25519 ]] &&

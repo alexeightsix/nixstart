@@ -26,7 +26,7 @@
   ...
 }:
 let
-  # The Mac (hosts/macmini/claude.nix) imports this file without the nixstart
+  # The Mac (hosts/studio/claude.nix) imports this file without the nixstart
   # options, and always has the agents.
   cfg = config.nixstart.home or { };
 

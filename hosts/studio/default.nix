@@ -1,4 +1,4 @@
-# macmini: Apple Silicon Mac mini, the music machine (Ableton Live) and a daily
+# studio: Apple Silicon Mac mini, the music machine (Ableton Live) and a daily
 # driver, managed with nix-darwin + home-manager. README.md has the setup.
 #
 # GUI apps come from Homebrew casks through nix-darwin's homebrew module

@@ -18,7 +18,7 @@
   ...
 }:
 let
-  # The Mac (hosts/macmini/home.nix) imports this file without the nixstart options,
+  # The Mac (hosts/studio/home.nix) imports this file without the nixstart options,
   # and always has the agents.
   cfg = config.nixstart.home or { };
   checkout = cfg.checkout or "${config.home.homeDirectory}/nixstart";

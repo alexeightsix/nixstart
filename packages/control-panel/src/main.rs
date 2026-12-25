@@ -1323,7 +1323,7 @@ impl Panel {
             .as_ref()
             .map(|r| r.destination.clone())
             .filter(|d| !d.is_empty())
-            .unwrap_or_else(|| "root@server:/mnt/backup/hosts/laptop/dev".into());
+            .unwrap_or_else(|| "root@server:/mnt/backup/hosts/xps/dev".into());
         let schedule = card().child(row(
             badge(CLOCK, false, IRIS),
             next,
