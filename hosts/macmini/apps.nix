@@ -86,7 +86,7 @@
       "anomaly-hex" # Hex, voice dictation, as on the laptop: Win+Z
       "capso" # screenshots and screen recording (capso.nix)
       "keepingyouawake" # menu bar switch that keeps the screen on
-      "parallels" # Linux VMs. 27.1.0; free trial, sign in to start it
+      "orbstack" # Docker and Linux machines. 2.2.5; updates itself
     ];
   };
 }

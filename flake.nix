@@ -159,17 +159,6 @@
           ];
         };
 
-        # The laptop's desktop in a Parallels VM on the Mac.
-        macvm = lib.nixosSystem {
-          inherit specialArgs;
-          modules = [
-            (host "macvm")
-            ./system
-            home-manager.nixosModules.home-manager
-            homeManager
-          ];
-        };
-
         # Headless, on the stable release, without ./system and ./home. From the
         # laptop: nixos-rebuild switch --flake ~/nixstart#server --target-host root@server
         server = inputs.nixpkgs-server.lib.nixosSystem {

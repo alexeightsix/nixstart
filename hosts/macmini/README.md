@@ -67,7 +67,6 @@ Option is the Win key on the Keychron.
 | Option+Q | Close the window or app |
 | Command+F4 | Quit the app |
 | Option+D, or Ctrl+D outside terminals | Tinycast |
-| Ctrl+Option+1 to 0, in the VM | Switch the Mac's workspace |
 | F11 | Full screen |
 | Fn+F-key | Volume, brightness, media |
 | Option+Enter | Rex |
@@ -88,7 +87,6 @@ Option is the Win key on the Keychron.
 | Workspace | Apps |
 | --- | --- |
 | 1 | Live |
-| 2 | Parallels |
 | 3 | Chrome |
 | 4 | Rex, Claude, ChatGPT |
 | 5 | Calendar |
