@@ -13,6 +13,7 @@
     ./hardware.nix
     ./tools.nix
     ./backup.nix
+    ./samsung.nix
     ./brief.nix
     (import ../common/creds.nix "server")
     ../common/ssh.nix

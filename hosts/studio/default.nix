@@ -17,6 +17,7 @@ in
     ./audio.nix
     ./macos.nix
     ./orb.nix
+    ./samsung.nix
     ./tv.nix
     ../common/fonts.nix
     ../common/ssh.nix
