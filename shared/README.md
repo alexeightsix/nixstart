@@ -13,6 +13,7 @@ to all of them; what only NixOS needs stays in `home/`.
 | `zsh/rc.zsh` | The whole startup, for systems without home-manager | not used |
 | `zsh/functions.zsh` | Shell functions | `home/shell/tools.nix` |
 | `atuin/config.toml` | Atuin settings | `home/shell/atuin.nix` |
+| `agents.md` | What every coding agent is told | `home/dev/agent-prompt.nix` |
 | `git/config` | git and delta settings, without name or email | `home/dev/git.nix` |
 | `nvim/` | The Neovim config | `home/dev/neovim.nix` |
 | `dotfiles/` | Config files used as they are: Rex, Karabiner, Pi, Ghostty shaders, dunst, lazydocker | the program's own module |

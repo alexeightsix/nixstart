@@ -22,8 +22,8 @@
 4. Reboot, log in as `alex` with password `changeme`, then set your own:
 
    ```sh
-   git clone https://github.com/alexeightsix/nixstart ~/nixstart
-   ~/nixstart/shared/password.sh
+   git clone https://github.com/alexeightsix/nixstart ~/dev/nixstart
+   ~/dev/nixstart/shared/password.sh
    ```
 5. Wi‑Fi stays off: use Ethernet, or `nmcli radio wifi on`.
 6. Run `sudo tailscale up`.

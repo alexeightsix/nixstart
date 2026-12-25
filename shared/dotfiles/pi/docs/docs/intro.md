@@ -6,7 +6,7 @@ title: This is the source of truth
 
 # Pi, as configured here
 
-This site documents the [Pi](https://github.com/badlogic/pi-mono) instance defined in `~/nixstart/shared/dotfiles/pi`. Pi is the editor; this directory is its configuration; this site describes what that configuration does.
+This site documents the [Pi](https://github.com/badlogic/pi-mono) instance defined in `~/dev/nixstart/shared/dotfiles/pi`. Pi is the editor; this directory is its configuration; this site describes what that configuration does.
 
 **The documentation is the source of truth, not the code.** When a page here and the config disagree, the config is the thing that is wrong.
 
@@ -37,6 +37,7 @@ For substantial independent investigation or review, Pi can use [provider-generi
 | `keybindings.json` | Key overrides — see [Keybindings](./keybindings.md) |
 | `mcp.json` | MCP servers — see [MCP](./mcp.md) |
 | `APPEND_SYSTEM.md` | The working order above, appended to every session's system prompt |
+| `AGENTS.md` | `shared/agents.md`, what every agent on every machine is told: ask the user in a floating Rex pane (`rex-float`), and more. Pi loads it in every session |
 | `themes/rose-pine.json` | The theme |
 | `extensions/` | Local extensions: coding tools, subagents, statusline, permission modes, safety gates, and focused workflow helpers |
 | `skills/` | Configuration-owned `auto-push`, `demo`, `pr-review`, `source-of-truth`, `tldr`, and `wrong-number`; user-global `code-review`, `diagnosing-bugs`, `codebase-design`, `find-skills`, `git-guardrails-claude-code`, and `grill-me` live under `~/.agents/skills/` |

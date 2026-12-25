@@ -11,6 +11,7 @@
   openssh,
   perl,
   tailscale,
+  util-linux,
 }:
 writeShellApplication {
   name = "healthcheck";
@@ -23,7 +24,10 @@ writeShellApplication {
     openssh
     perl
   ]
-  ++ lib.optional stdenv.hostPlatform.isLinux tailscale; # the Mac has the app's
+  ++ lib.optionals stdenv.hostPlatform.isLinux [
+    tailscale # the Mac has the app's
+    util-linux
+  ];
   bashOptions = [
     "nounset"
     "pipefail"

@@ -34,6 +34,8 @@ link() {
 	if [ -L "$target" ]; then
 		current=$(realpath "$target" 2>/dev/null || true)
 		if [ "$current" = "$expected" ]; then
+			# The same file, maybe by the repository's old path.
+			[ "$(readlink "$target")" = "$source" ] || ln -sfn "$source" "$target"
 			echo "  ok       $relative"
 			return 0
 		fi
@@ -78,6 +80,7 @@ link settings.json
 link keybindings.json
 link mcp.json
 link APPEND_SYSTEM.md
+link AGENTS.md
 link lib
 
 for source in "$repo_root"/themes/*.json; do

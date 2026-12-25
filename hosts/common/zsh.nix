@@ -17,6 +17,12 @@ in
     description = "Also install the tools in shared/tools.json that belong to a language.";
   };
 
+  options.nixstart.withoutTools = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [ ];
+    description = "Tools in shared/tools.json to leave out, by name.";
+  };
+
   config = {
     programs.zsh = {
       enable = true;
@@ -34,7 +40,10 @@ in
 
     environment.systemPackages = import ../../lib/tools.nix {
       inherit lib pkgs;
-      wanted = tool: config.nixstart.languageTools || !(tool ? language);
+      wanted =
+        tool:
+        (config.nixstart.languageTools || !(tool ? language))
+        && !(lib.elem tool.name config.nixstart.withoutTools);
     };
   };
 }

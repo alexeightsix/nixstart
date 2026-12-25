@@ -26,7 +26,7 @@
                 },
                 "to": [
                   {
-                    "shell_command": "\"$HOME/nixstart/hosts/studio/quit-rex.sh\""
+                    "shell_command": "\"$HOME/dev/nixstart/hosts/studio/quit-rex.sh\""
                   }
                 ],
                 "conditions": [
@@ -53,7 +53,7 @@
                 },
                 "to": [
                   {
-                    "shell_command": "\"$HOME/nixstart/hosts/studio/quit-rex.sh\""
+                    "shell_command": "\"$HOME/dev/nixstart/hosts/studio/quit-rex.sh\""
                   }
                 ],
                 "conditions": [
@@ -80,7 +80,7 @@
                 },
                 "to": [
                   {
-                    "shell_command": "\"$HOME/nixstart/hosts/studio/quit-rex.sh\""
+                    "shell_command": "\"$HOME/dev/nixstart/hosts/studio/quit-rex.sh\""
                   }
                 ],
                 "conditions": [

@@ -16,6 +16,7 @@
     codex
     opencode
     grok-cli
+    rex-float # a floating pane, where agents ask you for something
     antigravity-cli # `agy`: Gemini, in place of the retired gemini-cli
 
     rsync

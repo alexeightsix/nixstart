@@ -450,6 +450,26 @@
         "type": "github"
       }
     },
+    "orbs": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs-server"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798192135,
+        "narHash": "sha256-SAb15lJ7wXLy9b8IT/8xZ/TuP4TixAV3IO7p5kHOUeI=",
+        "owner": "alexeightsix",
+        "repo": "orbchestra",
+        "rev": "c6992610601d460156938a3c723da438c629483a",
+        "type": "github"
+      },
+      "original": {
+        "owner": "alexeightsix",
+        "repo": "orbchestra",
+        "type": "github"
+      }
+    },
     "pi": {
       "inputs": {
         "nixpkgs": "nixpkgs_2",
@@ -610,6 +630,7 @@
         "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs_4",
         "nixpkgs-server": "nixpkgs-server",
+        "orbs": "orbs",
         "rex": "rex",
         "rex-wine": "rex-wine",
         "rose-pine-gtk-theme": "rose-pine-gtk-theme",

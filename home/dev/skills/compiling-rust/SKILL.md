@@ -1,6 +1,6 @@
 ---
 name: compiling-rust
-description: How to build, test, run and work on the Rust apps in ~/nixstart (packages/control-panel, the shared ui crate in packages/ui, weather-wallpaper, computer-use-linux and any other packages/* with a Cargo.toml). All of it runs on the server (root@server, the server, over SSH), in an environment Nix sets up, and is cleaned up after. Use before compiling, testing or running one, before changing its Cargo.toml or Cargo.lock, and before a rebuild that compiles Rust.
+description: How to build, test, run and work on the Rust apps in ~/dev/nixstart (packages/control-panel, the shared ui crate in packages/ui, weather-wallpaper, computer-use-linux and any other packages/* with a Cargo.toml). All of it runs on the server (root@server, the server, over SSH), in an environment Nix sets up, and is cleaned up after. Use before compiling, testing or running one, before changing its Cargo.toml or Cargo.lock, and before a rebuild that compiles Rust.
 ---
 
 # Building and working on the Rust apps in nixstart
@@ -109,7 +109,7 @@ on the server, with a toolchain from nixpkgs, and copy the lock back:
 
     ~/skills/compiling-rust/server.sh --keep -- sh -c \
       'cd packages/control-panel && nix shell nixpkgs#cargo nixpkgs#rustc -c cargo metadata --offline --format-version 1 >/dev/null'
-    scp root@server:/root/work/<id>/packages/control-panel/Cargo.lock ~/nixstart/packages/control-panel/
+    scp root@server:/root/work/<id>/packages/control-panel/Cargo.lock ~/dev/nixstart/packages/control-panel/
     ~/skills/compiling-rust/server.sh --sweep
 
 ## The shared ui crate

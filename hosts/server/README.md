@@ -21,8 +21,8 @@
 4. Reboot, log in as `server` with password `changeme`, then set your own:
 
    ```sh
-   git clone https://github.com/alexeightsix/nixstart ~/nixstart
-   ~/nixstart/shared/password.sh
+   git clone https://github.com/alexeightsix/nixstart ~/dev/nixstart
+   ~/dev/nixstart/shared/password.sh
    ```
 5. Run `sudo tailscale up --ssh --hostname=server`.
 6. Put its address (`tailscale ip -4`) and host key (`/etc/ssh/ssh_host_ed25519_key.pub`) in
@@ -35,5 +35,5 @@
 **Apply changes**, from the laptop:
 
 ```sh
-nixos-rebuild switch --flake ~/nixstart#server --target-host root@server
+nixos-rebuild switch --flake ~/dev/nixstart#server --target-host root@server
 ```

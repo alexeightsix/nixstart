@@ -25,7 +25,7 @@ in
 
     checkout = mkOption {
       type = types.str;
-      default = "${config.home.homeDirectory}/nixstart";
+      default = "${config.home.homeDirectory}/${import ../lib/checkout.nix}";
       description = ''
         Working checkout of this repository, referred to by path and never
         read. shared/nvim and shared/dotfiles/pi are linked from here so an edit

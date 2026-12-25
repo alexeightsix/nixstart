@@ -15,7 +15,9 @@ in
     inputs.rex.homeManagerModules.default
     ./claude.nix
     ./wallpaper.nix
+    ../../home/checkout.nix
     ../../home/dev/pi.nix
+    ../../home/dev/agent-prompt.nix
   ];
 
   # The rex command (preview channel); Rex.app runs the server, so
@@ -53,6 +55,9 @@ in
   };
   xdg.configFile."rex/init.lua".source = ../../shared/dotfiles/rex/init.lua;
   xdg.configFile."rex/orbs.lua".source = ../../shared/dotfiles/rex/orbs.lua;
+  # A link out of the store, so an edit applies at once.
+  xdg.configFile."orbs/config.toml".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/${import ../../lib/checkout.nix}/hosts/orb/config.toml";
   xdg.configFile."rex/agentwidgets".source = ../../shared/dotfiles/rex/agent-widgets;
 
   # Ghostty, the look of home/desktop/apps/ghostty.nix. The app is a cask.
@@ -114,6 +119,38 @@ in
     "com.apple.campo" # Siri AI
     "com.apple.GenerativePlaygroundApp" # Image Playground
   ];
+
+  # Everything Books, Freeform, Journal and News add to other apps: share menu entries,
+  # widgets, thumbnails, notifications. To get one back: pluginkit -e default -i ID
+  home.activation.disableExtensions =
+    let
+      extensions = [
+        "com.apple.iBooks.BooksNotificationContentExtension"
+        "com.apple.iBooks.engagementExtension"
+        "com.apple.iBooks.iBooksSpotlightExtension"
+        "com.apple.iBooksX.BooksThumbnail"
+        "com.apple.iBooksX.DiskSpaceEfficiency"
+        "com.apple.iBooksX.SharingExtension"
+        "com.apple.freeform.USDRendererExtension"
+        "com.apple.freeform.sharingextension"
+        "com.apple.journal.JournalShareExtension"
+        "com.apple.journal.widgets"
+        "com.apple.journal.widgets.secure"
+        "com.apple.news.NewsAudioExtension"
+        "com.apple.news.articlenotificationextension"
+        "com.apple.news.engagementExtension"
+        "com.apple.news.openinnews"
+        "com.apple.news.tag"
+        "com.apple.news.widget"
+        "com.apple.news.widgetintents"
+      ];
+    in
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      for extension in ${toString extensions}; do
+        run /usr/bin/pluginkit -e ignore -i "$extension" \
+          || echo "Could not turn off $extension" >&2
+      done
+    '';
 
   # Dictation off, without asking to turn it on.
   targets.darwin.defaults."com.apple.HIToolbox".AppleDictationAutoEnable = 0;

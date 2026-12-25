@@ -2,7 +2,7 @@
 # Rex server as a systemd user service, for the Mac and iPhone clients to
 # attach to over SSH. Superlogical has no Linux client yet, so the desktop
 # client is the Windows one under Wine (rex-wine, below).
-{ inputs, ... }:
+{ inputs, pkgs, ... }:
 {
   imports = [
     inputs.rex.homeManagerModules.default
@@ -19,9 +19,21 @@
 
   services.rex.enable = true;
 
+  # The other machines' Rex servers, over SSH (hosts/common/ssh.nix) and Tailscale.
+  xdg.configFile."rex/init.lua".text = ''
+    rex.host{ label = "studio", endpoint = "ssh://studio@studio" }
+    rex.host{ label = "server", endpoint = "ssh://server@server" }
+    require("orbs")
+  '';
+  home.packages = [ pkgs.rex-float ]; # where agents ask you for something
+
+  # The Orbs in the menu, for the machine whose session is in front. rex-wine runs the
+  # actions of this server's init.lua. system/services/orbs.nix has the package.
+  xdg.configFile."rex/orbs.lua".source = ../../shared/dotfiles/rex/orbs.lua;
+
   # The Windows client under Wine, on this server: `rex-wine`, or "Rex (Windows)"
-  # in the launcher. The server appears as a second machine because it is saved as a
-  # host on this server (`rex hosts add server ssh://server@server`), so the app needs no ssh.
+  # in the launcher. studio and server appear as machines because they are hosts of
+  # this server (init.lua above), so the app needs no ssh.
   programs.rex-wine = {
     enable = true;
     # 0.1.1-preview.61; rex-wine pins an older build. Add it to the store once with

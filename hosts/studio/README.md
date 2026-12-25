@@ -7,8 +7,8 @@
 
    ```sh
    xcode-select --install
-   git clone https://github.com/alexeightsix/nixstart ~/nixstart
-   bash ~/nixstart/hosts/studio/setup.sh
+   git clone https://github.com/alexeightsix/nixstart ~/dev/nixstart
+   bash ~/dev/nixstart/hosts/studio/setup.sh
    ```
 
 3. Allow what macOS asks for: AeroSpace, Tinycast, Karabiner, Capso, TV On, Hex.

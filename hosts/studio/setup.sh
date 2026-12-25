@@ -4,7 +4,7 @@
 # Homebrew included, comes from the studio config at the versions flake.nix and
 # flake.lock pin. Run it in a terminal; it asks for your password. Safe to rerun.
 set -euo pipefail
-repo=$(cd "$(dirname "$0")/../.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd -P) # path: below takes no link
 [[ $EUID -ne 0 ]] || { echo "Run this as yourself, not with sudo."; exit 1; }
 
 nix_version=2.36.1

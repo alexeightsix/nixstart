@@ -9,11 +9,18 @@
     ../../packages/control-panel/easy-boot-flag.nix
   ];
 
-  # Game dev and 3D, on this machine only.
   environment.systemPackages = with pkgs; [
+    # Game dev and 3D, on this machine only.
     godot
     blender
   ];
+
+  # Orbs get half of its 8 cores and 32 GB.
+  nixstart.system.orbs = {
+    enable = true;
+    cpu = 4;
+    memory = 16384;
+  };
 
   # First-boot password only, and world-readable in the store: run `passwd` on the
   # first login and it is ignored from then on. A `user-password` secret in

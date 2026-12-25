@@ -24,7 +24,7 @@
 set -euo pipefail
 
 host=${NIXSTART_SERVER:-root@server}
-repo=${HOME}/nixstart
+repo=${HOME}/dev/nixstart
 keep=
 sweep_all=
 

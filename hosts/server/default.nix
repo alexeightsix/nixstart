@@ -1,5 +1,5 @@
 # server: the always-on machine without a screen, root@server over Tailscale.
-# SSH, Docker, Rex, the laptop's zsh, agents' Rust builds, backups and the brief bot.
+# SSH, Docker, Orbs, Rex, the laptop's zsh, agents' Rust builds, backups and the brief bot.
 #
 # README.md has the install and how to apply changes.
 {
@@ -15,6 +15,8 @@
     ./backup.nix
     ./samsung.nix
     ./brief.nix
+    ./orb.nix
+    ./agents.nix
     (import ../common/creds.nix "server")
     ../common/ssh.nix
     ../common/zsh.nix
@@ -47,6 +49,8 @@
     initialPassword = "changeme";
   };
   security.sudo.wheelNeedsPassword = false;
+
+  virtualisation.docker.enable = true;
 
   # No screen manager, so the console logs straight in as server: the way in
   # at the machine itself, or when the network is down. Nothing else waits on

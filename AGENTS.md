@@ -1,5 +1,7 @@
 # Notes for agents working in this repository
 
+`shared/agents.md` applies here too: how to ask the user for something, among others.
+
 ## New programs go in the launcher
 
 Every new program added here must be reachable from the launcher: vicinae
@@ -46,7 +48,7 @@ and hand the apply back to them.
 A full rebuild is the `sync-nix` sequence (`home/shell/aliases.nix`), every
 time, not just a switch of the current lockfile:
 
-1. `nix flake update --flake ~/nixstart`, so every input, including the
+1. `nix flake update --flake ~/dev/nixstart`, so every input, including the
    custom packages, moves to its latest master
 2. `agent-apply` (below), never `nixos-rebuild` or the `rebuild` alias
 3. `pi update --extensions`

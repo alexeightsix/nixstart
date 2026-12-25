@@ -37,6 +37,8 @@ inputs: final: prev: {
   rustyfiles = final.callPackage ./packages/rustyfiles { };
   saved-text = final.callPackage ./packages/saved-text { };
   healthcheck = final.callPackage ./packages/healthcheck { };
+  move-checkout = final.callPackage ./packages/move-checkout { };
+  rex-float = final.callPackage ./packages/rex-float { };
   creds = final.callPackage ./packages/creds { };
   tv = final.callPackage ./packages/tv { };
   backup-dev = final.callPackage ./packages/backup-dev { };

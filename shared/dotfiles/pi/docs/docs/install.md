@@ -10,7 +10,7 @@ title: Install
 Pi is a package in `home/dev/pi.nix`, built from the `coding-agents` flake input. Home Manager activation runs `link.sh`, which symlinks this directory's tracked files into `$PI_CODING_AGENT_DIR` (default `~/.pi/agent`). To link by hand:
 
 ```bash
-bash ~/nixstart/shared/dotfiles/pi/link.sh
+bash ~/dev/nixstart/shared/dotfiles/pi/link.sh
 ```
 
 `link.sh` is idempotent. Anything already pointing at this repository is left alone; anything else is moved to `~/.pi/agent/.backups/` first, outside the folders Pi scans. It discovers every top-level extension, JSON theme, and skill directory automatically, so re-run it after adding one.

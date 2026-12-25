@@ -1,87 +1,52 @@
-# orb: every Linux machine in OrbStack on the Mac. The server's tools and shell,
-# without its disks, backups and brief bot. orb.sh makes them, orb-<name>, and that is
-# also its name on Tailscale.
-{
-  lib,
-  modulesPath,
-  pkgs,
-  ...
-}:
+# orb: every Orb, on the Mac (OrbStack), the server and the laptop (Incus). The server's tools and
+# shell, without its disks, backups and brief bot. The orbs flake makes it work under each
+# driver (flake.nix), and README.md says how to use them.
+{ lib, pkgs, ... }:
+let
+  # The machine that runs the Orbs. The Mac's are ARM. Intel ones are the same on the server
+  # and the laptop, so agents are told how to find out.
+  onMac = pkgs.stdenv.hostPlatform.isAarch64;
+  host = if onMac then "studio" else "server@server"; # the user the daemon runs as
+  where = lib.optionalString (!onMac) ''
+    `server@server` below is the server. If `ssh server@server orbs ls` doesn't show this orb, it runs on the laptop: use `alex@xps` instead, everywhere below.
+
+  '';
+  notify =
+    if onMac then
+      ''ssh studio "osascript -e 'display notification \"TEXT\" with title \"$(hostname)\"'"''
+    else
+      ''ssh server@server "rex run -s Orbs --focus=false -- printf '\\033]777;notify;$(hostname);TEXT\\007'"'';
+in
 {
   imports = [
-    "${modulesPath}/virtualisation/lxc-container.nix"
-    ./orbstack.nix
+    ./tools.nix
     ../server/tools.nix
     ../common/ssh.nix
     ../common/zsh.nix
-    ../../system/services/openssh.nix # keys only
   ];
 
-  nixpkgs.hostPlatform = "aarch64-linux";
+  orbs = {
+    user = "server";
+    uid = 501;
+    # What agents are told, after what orbs says itself.
+    extraPrompt = builtins.replaceStrings [ "@where@" "@host@" "@notify@" ] [ where host notify ] (
+      builtins.readFile ../../shared/agents.md + "\n" + builtins.readFile ./prompt.md
+    );
+  };
 
-  # OrbStack names each machine.
+  # The driver names each machine.
   networking.hostName = lib.mkForce "";
 
-  # Reached over Tailscale only, with the shared key (orb.sh). Not Tailscale's own SSH,
-  # which asks for the browser now and then.
-  services.openssh.enable = lib.mkForce true; # orbstack.nix turns it off
-  services.tailscale.enable = true;
-
-  # OrbStack's DNS to start with, in a file Tailscale can change: machines by name.
-  environment.etc."resolv.conf".enable = lib.mkForce false;
-  networking.firewall.trustedInterfaces = [ "tailscale0" ];
-
-  networking = {
-    dhcpcd.enable = false;
-    useDHCP = false;
-    useHostResolvConf = false;
-  };
-  systemd.network = {
-    enable = true;
-    networks."50-eth0" = {
-      matchConfig.Name = "eth0";
-      networkConfig = {
-        DHCP = "ipv4";
-        IPv6AcceptRA = true;
-      };
-      linkConfig.RequiredForOnline = "routable";
-    };
-  };
-
-  # Without a ~/.zshrc, zsh asks how to set itself up.
-  # Claude skips its welcome, and uses the shared login (orb.sh).
-  systemd.tmpfiles.rules = [
-    "C /etc/resolv.conf 0644 root root - /opt/orbstack-guest/etc/resolv.conf"
-    "f /home/server/.zshrc 0644 server users -"
-    "f /home/server/.claude.json 0600 server users - {\"hasCompletedOnboarding\":true}"
-  ];
-  programs.git.config.credential."https://github.com".helper = "!gh auth git-credential";
-
-  # OrbStack logs in as this user, with the Mac's user ID.
   users.defaultUserShell = pkgs.zsh;
-  users.users.server = {
-    uid = 501;
-    isSystemUser = true; # a normal user's ID starts at 1000
-    group = "users";
-    createHome = true;
-    home = "/home/server";
-    homeMode = "700";
-    useDefaultShell = true;
-    extraGroups = [
-      "wheel"
-      "docker"
-      "orbstack"
-    ];
-  };
-  users.mutableUsers = false;
-  security.sudo.wheelNeedsPassword = false;
-
-  systemd.suppressedSystemUnits = [ "sys-kernel-debug.mount" ]; # not allowed in a container
-
+  # The shared logins in every shell, also for a command over SSH or `orbs exec`.
+  programs.zsh.shellInit = "source ${../../shared/zsh/env.zsh}";
+  users.users.server.extraGroups = [ "docker" ];
   virtualisation.docker.enable = true;
-  environment.systemPackages = [ pkgs.dtach ]; # orb.sh: a shell that outlives its tab
 
-  nixstart.languageTools = false; # tools.nix has the few it needs
+  # Claude skips its welcome, and uses the shared login (config.toml).
+  systemd.tmpfiles.rules = [
+    "f /home/server/.claude.json 0600 server users - {\"hasCompletedOnboarding\":true,\"projects\":{\"/home/server/dev\":{\"hasTrustDialogAccepted\":true}}}"
+  ];
 
   time.timeZone = "America/Toronto";
   system.stateVersion = "25.11";

@@ -4,6 +4,7 @@
 {
   imports = [
     ./options.nix
+    ./checkout.nix
     ./seeded-files.nix
 
     ./shell/zsh.nix
@@ -39,6 +40,7 @@
     ./dev/neovim.nix
     ./dev/toolchains.nix
     ./dev/agents.nix
+    ./dev/agent-prompt.nix
     ./dev/claude-plugins.nix
     ./dev/pi.nix
     ./dev/vscode.nix

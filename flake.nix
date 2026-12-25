@@ -89,6 +89,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Disposable machines for coding agents (hosts/orb), and the daemon that makes them.
+    orbs = {
+      url = "github:alexeightsix/orbchestra";
+      inputs.nixpkgs.follows = "nixpkgs-server";
+    };
   };
 
   outputs =
@@ -146,7 +151,7 @@
         );
     in
     {
-      # sudo nixos-rebuild switch --flake ~/nixstart#<name>
+      # sudo nixos-rebuild switch --flake ~/dev/nixstart#<name>
       nixosConfigurations = {
         # The desktop: all of ./system and ./home.
         xps = lib.nixosSystem {
@@ -160,20 +165,32 @@
         };
 
         # Headless, on the stable release, without ./system and ./home. From the
-        # laptop: nixos-rebuild switch --flake ~/nixstart#server --target-host root@server
+        # laptop: nixos-rebuild switch --flake ~/dev/nixstart#server --target-host root@server
         server = inputs.nixpkgs-server.lib.nixosSystem {
           inherit specialArgs;
           modules = [ (host "server") ];
         };
 
-        # Every OrbStack machine on the Mac: hosts/orb/orb.sh
+        # Every Orb (hosts/orb): in OrbStack on the Mac, and in Incus on the server and the laptop.
         orb = inputs.nixpkgs-server.lib.nixosSystem {
           inherit specialArgs;
-          modules = [ (host "orb") ];
+          modules = [
+            (host "orb")
+            inputs.orbs.nixosModules.orbstack
+            { nixpkgs.hostPlatform = "aarch64-linux"; }
+          ];
+        };
+        orb-incus = inputs.nixpkgs-server.lib.nixosSystem {
+          inherit specialArgs;
+          modules = [
+            (host "orb")
+            inputs.orbs.nixosModules.incus
+            { nixpkgs.hostPlatform = "x86_64-linux"; }
+          ];
         };
       };
 
-      # sudo darwin-rebuild switch --flake ~/nixstart#studio
+      # sudo darwin-rebuild switch --flake ~/dev/nixstart#studio
       darwinConfigurations.studio = inputs.nix-darwin.lib.darwinSystem {
         inherit specialArgs;
         modules = [

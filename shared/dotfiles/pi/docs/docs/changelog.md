@@ -11,6 +11,18 @@ Every edit to this documentation gets an entry here. The docs are the source of 
 
 **Format:** newest first, dated. Each dated block opens with the reason for the change, then one bullet per page saying what the behaviour now is — not what was typed.
 
+## 2026-12-25 — nixstart is in ~/dev
+
+**Why:** the user wants all projects under `~/dev`, on every machine.
+
+- **install**, **intro** — the configuration is in `~/dev/nixstart/shared/dotfiles/pi`; `/docs` reads it there. `link.sh` points links that still use the old path to the new one.
+
+## 2026-12-25 — agents ask in a floating pane
+
+**Why:** the user wants every agent, on every machine, to ask for a key, a password or a choice in the same way, and never in the chat for secrets; one shared text keeps them the same.
+
+- **intro** — `AGENTS.md` is a link to `shared/agents.md`, which Claude Code, Codex and the Orbs use too; `link.sh` links it into `~/.pi/agent`.
+
 ## 2026-12-10 — the config moved from kickstart to nixstart
 
 **Why:** the docs still described the Fedora `kickstart` setup (dnf, stage scripts, `pi-launcher`, `burn`), none of which exists on the NixOS machine; `/docs` served the old repository's site.

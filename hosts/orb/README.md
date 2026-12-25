@@ -1,7 +1,8 @@
 # Orb
 
-Linux machines in OrbStack on the Mac mini, with the server's setup. Every running one
-has a tab in Rex, in the session `Orbs`.
+Linux machines for agents, with the server's setup: in OrbStack on the Mac mini and in
+Incus on the server and the laptop. [orbs](https://github.com/alexeightsix/orbchestra) makes them.
+Every running one has a tab in Rex, in the session `Orbs`.
 
 In Rex's menu (Cmd+Shift+P):
 
@@ -11,12 +12,18 @@ In Rex's menu (Cmd+Shift+P):
 | **Go to Orb…** | Its tab |
 | **Destroy Orb…** | Deletes it and everything in it |
 
-**Rename one:** rename its tab in Rex, or the machine in OrbStack.
+**In a terminal:** `orbs` lists the commands.
 
-**What a tab opens, and how much of the Mac they share:** `config.sh`. The sharing adjusts by itself every few seconds.
+**Rename one:** rename its tab in Rex, or `orbs rename xyz new`.
 
-**Apply changes:** push, then `hosts/orb/orb.sh update xyz`. New machines get them by themselves.
+**What a tab opens, and how much of the machine they share:** `config.toml`. The laptop's
+share is in `hosts/xps/default.nix`.
+
+**Apply changes:** push, then `orbs rebuild xyz`. New machines get them by themselves.
 
 **From another machine:** `ssh server@orb-xyz`
 
-**Join and leave Tailscale by themselves:** `hosts/orb/orb.sh key`, once every 90 days.
+**Make them from the laptop:** in Rex, open a session on `studio` or `server`, or a local one
+for the laptop's own, then **New Orb…** as above. `rex hosts check` shows if they can be reached.
+
+**Join and leave Tailscale by themselves:** `orbs key set`, once every 90 days.

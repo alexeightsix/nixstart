@@ -1,0 +1,42 @@
+# The Orbs (hosts/orb) on the server: their daemon, as the user `server`, and their tabs in
+# its Rex.
+{
+  inputs,
+  lib,
+  pkgs,
+  ...
+}:
+{
+  imports = [ inputs.orbs.nixosModules.host ];
+
+  services.orbs = {
+    enable = true;
+    user = "server";
+    rex = {
+      enable = true;
+      command = lib.getExe inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
+    };
+  };
+
+  # As home/checkout.nix does it on the machines with home-manager.
+  systemd.services.move-checkout = {
+    description = "Move ~/nixstart to ~/dev/nixstart";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "orbs.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = "server";
+      ExecStart = lib.getExe pkgs.move-checkout;
+    };
+  };
+
+  systemd.tmpfiles.rules = [
+    "d /home/server/.config 0755 server users -"
+    "d /home/server/.config/orbs 0700 server users -"
+    # Out of the store, so an edit applies at once.
+    "L+ /home/server/.config/orbs/config.toml - - - - /home/server/${import ../../lib/checkout.nix}/hosts/orb/config.toml"
+    # The Orbs in Rex's menu.
+    "d /home/server/.config/rex 0755 server users -"
+    "L+ /home/server/.config/rex/init.lua - - - - ${../../shared/dotfiles/rex/orbs.lua}"
+  ];
+}

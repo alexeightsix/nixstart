@@ -40,5 +40,17 @@ in
       };
     };
 
+    orbs = {
+      enable = lib.mkEnableOption "Orbs on this machine, which moves its firewall to nftables, as Incus needs";
+      cpu = mkOption {
+        type = types.ints.positive;
+        description = "Cores that all Orbs share.";
+      };
+      memory = mkOption {
+        type = types.ints.positive;
+        description = "MiB of memory that all Orbs share.";
+      };
+    };
+
   };
 }

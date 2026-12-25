@@ -1,7 +1,7 @@
 # `creds`: one folder of logins on the Mac, the laptop and the server
 # (creds.sh says how). hosts/common/creds.nix and hosts/studio/home.nix run
 # the Syncthing it uses. The Orbs, where agents run
-# freely, get a copy (hosts/orb/orb.sh).
+# freely, get a copy (hosts/orb/config.toml).
 {
   writeShellApplication,
   coreutils,

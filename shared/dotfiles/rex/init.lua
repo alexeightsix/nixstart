@@ -52,7 +52,7 @@ bind("ctrl+down", "client.scroll.lines", { count = 1 })
 bind("ctrl+shift+f", "client.find.open")
 bind("ctrl+b>[", "pane.copy_mode.enter")
 
--- New, Go to and Destroy Orb in the menu
+-- The Orbs in the menu
 require("orbs")
 
 -- The checklist widget (shared/dotfiles/rex/agent-widgets). It needs a Rex server

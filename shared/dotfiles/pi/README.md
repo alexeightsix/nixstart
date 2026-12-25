@@ -16,6 +16,7 @@ cd docs && npm start
 | `keybindings.json` | Key overrides (interrupt is `Ctrl+Escape`) |
 | `mcp.json` | MCP servers: figma, linear, fathom, trello, chrome-devtools |
 | `APPEND_SYSTEM.md` | Docs-first working order, appended to every session |
+| `AGENTS.md` | `shared/agents.md`, which every agent on every machine gets |
 | `themes/rose-pine.json` | Theme |
 | `extensions/` | coding tools, read-only LSP/subagents, statusline, permission modes, and safety gates |
 | `skills/` | Configuration-owned `demo`, `pr-review`, `source-of-truth`, and cached session `tldr`; third-party skills are discovered from `~/.agents/skills/` |

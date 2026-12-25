@@ -21,7 +21,7 @@ let
   # The Mac (hosts/studio/home.nix) imports this file without the nixstart options,
   # and always has the agents.
   cfg = config.nixstart.home or { };
-  checkout = cfg.checkout or "${config.home.homeDirectory}/nixstart";
+  checkout = cfg.checkout or "${config.home.homeDirectory}/${import ../../lib/checkout.nix}";
   piRepo = "${checkout}/shared/dotfiles/pi";
 in
 {
