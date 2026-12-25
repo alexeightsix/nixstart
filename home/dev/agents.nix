@@ -28,7 +28,7 @@ let
       pkgs.coreutils
     ];
     text = ''
-      exec ${cfg.checkout}/scripts/apply/agent-apply.sh "$@"
+      exec ${cfg.checkout}/hosts/laptop/agent-apply.sh "$@"
     '';
   };
 in
@@ -47,10 +47,10 @@ in
       # an MCP server, added to Claude Code once by hand:
       # ("computer-use" is reserved for Claude Code's macOS-only built-in):
       #   claude mcp add --scope user desktop -- computer-use-linux mcp
-      (pkgs.callPackage ../../packages/computer-use-linux { })
+      pkgs.computer-use-linux
 
       # Applying a nix change is part of an agent's work here, not something
-      # handed back to be run by hand. See scripts/apply/agent-apply.sh for what it
+      # handed back to be run by hand. See hosts/laptop/agent-apply.sh for what it
       # does about the two things that otherwise stop it — the terminal dying
       # mid-rebuild, and a sudo prompt nothing can answer.
       agentApply

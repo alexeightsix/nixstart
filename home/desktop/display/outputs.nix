@@ -10,7 +10,7 @@
 }:
 let
   cfg = config.nixstart.home;
-  desktop = cfg.desktop;
+  inherit (cfg) desktop;
 in
 {
   xresources.properties = lib.mkMerge [

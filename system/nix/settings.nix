@@ -1,19 +1,18 @@
-# Nix itself.
+# Nix itself, on top of hosts/common.
 { pkgs, ... }:
 {
   nix = {
     settings = {
-      experimental-features = [
-        "nix-command"
-        "flakes"
-      ];
       warn-dirty = false;
 
       # Ghostty is tracked from main (see flake.nix), which is a from-source Zig
       # and GTK build without this. Ghostty declares the cache in its own
       # flake nixConfig, but that does not carry to a flake consuming it.
       # rex-wine's patched Wine (home/dev/rex.nix), for the same reason.
-      extra-substituters = [ "https://ghostty.cachix.org" "https://rex-wine.cachix.org" ];
+      extra-substituters = [
+        "https://ghostty.cachix.org"
+        "https://rex-wine.cachix.org"
+      ];
       extra-trusted-public-keys = [
         "ghostty.cachix.org-1:QB389yTa6gTyneehvqG58y0WnHjQOqgnA+wBnpWWxns="
         "rex-wine.cachix.org-1:uO/GaLHixJlDUnqNWQIygR50e600qLf5guzI25Zqc0w="
@@ -34,11 +33,9 @@
     settings.max-free = 20 * 1024 * 1024 * 1024;
 
     gc = {
-      automatic = true;
       dates = "weekly";
       randomizedDelaySec = "45min";
       persistent = true;
-      options = "--delete-older-than 30d";
     };
 
     # Builds run at idle CPU and IO priority, so a long compile (GPUI's
@@ -65,10 +62,7 @@
 
     # Hard-link identical files in the store. Runs at idle priority below, so
     # the scan is never what makes the machine feel slow.
-    optimise = {
-      automatic = true;
-      dates = [ "weekly" ];
-    };
+    optimise.dates = [ "weekly" ];
   };
 
   system.stateVersion = "25.05";
@@ -116,6 +110,6 @@
   environment.systemPackages = with pkgs; [
     nixd
     nixfmt
-    nvd # package diff between generations; scripts/apply/apply.sh runs it
+    nvd # package diff between generations; hosts/laptop/apply.sh runs it
   ];
 }

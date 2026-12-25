@@ -14,17 +14,10 @@
 #   Ghostty.
 #
 # settings.json and keybindings.json are seeded once and then left alone, as flameshot.ini is
-# (lib/home.nix): VS Code's own settings UI writes to it. Extensions installed
+# (home/seeded-files.nix): VS Code's own settings UI writes to it. Extensions installed
 # by hand from the marketplace still work; this guarantees the ones below.
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
+{ config, pkgs, ... }:
 let
-  helpers = import ../../lib/home.nix { inherit lib config; };
-
   font = "'JetBrainsMono Nerd Font', monospace";
   fontSize = 13.33;
 
@@ -32,7 +25,7 @@ let
     "editor.defaultFormatter" = "esbenp.prettier-vscode";
   };
 
-  settings = (pkgs.formats.json { }).generate "vscode-settings.json" ({
+  settings = (pkgs.formats.json { }).generate "vscode-settings.json" {
     "workbench.colorTheme" = "Rosé Pine";
     "workbench.startupEditor" = "none";
     "window.menuBarVisibility" = "compact";
@@ -133,7 +126,7 @@ let
     "[typescriptreact]" = prettier;
     "[json]" = prettier;
     "[css]" = prettier;
-  });
+  };
   # Toggle the GitHub Pull Requests sidebars (the activity bar is hidden):
   # ctrl+alt+p the PR list, ctrl+alt+r the checked-out PR's review. Each key
   # opens its view, or closes the sidebar when that view is already showing.
@@ -202,46 +195,43 @@ in
     enable = true;
     package = pkgs.vscode;
 
-    profiles.default.extensions = with pkgs.vscode-extensions; [
-      github.vscode-pull-request-github
-      asvetliakov.vscode-neovim
-      mvllow.rose-pine
+    profiles.default.extensions =
+      with pkgs.vscode-extensions;
+      [
+        github.vscode-pull-request-github
+        asvetliakov.vscode-neovim
+        mvllow.rose-pine
 
-      # Claude Code: /ide in a terminal session connects to this window
-      # (diffs here, the selection as context); its panel resumes sessions.
-      anthropic.claude-code
+        # Claude Code: /ide in a terminal session connects to this window
+        # (diffs here, the selection as context); its panel resumes sessions.
+        anthropic.claude-code
 
-      # lua/config/lsp.lua's servers.
-      golang.go
-      dbaeumer.vscode-eslint
-      bradlc.vscode-tailwindcss
-      esbenp.prettier-vscode
-      ms-azuretools.vscode-containers
-      bmewburn.vscode-intelephense-client
-      rust-lang.rust-analyzer
-      sumneko.lua
-    ]
-    # Go by GoLand (public preview): GoLand's Go analysis as a language
-    # server. Not in nixpkgs yet. Disable golang.go in a workspace that uses
-    # it, or both servers answer and every result shows up twice.
-    ++ pkgs.vscode-utils.extensionsFromVscodeMarketplace [
-      {
-        publisher = "jetbrains";
-        name = "goland-server";
-        version = "0.0.181";
-        arch = "linux-x64";
-        hash = "sha256-esDnsZHBp1rMI4qMIadTWtJZ+bRFEUcqA6P+LpWES4Y=";
-      }
-    ];
+        # lua/config/lsp.lua's servers.
+        golang.go
+        dbaeumer.vscode-eslint
+        bradlc.vscode-tailwindcss
+        esbenp.prettier-vscode
+        ms-azuretools.vscode-containers
+        bmewburn.vscode-intelephense-client
+        rust-lang.rust-analyzer
+        sumneko.lua
+      ]
+      # Go by GoLand (public preview): GoLand's Go analysis as a language
+      # server. Not in nixpkgs yet. Disable golang.go in a workspace that uses
+      # it, or both servers answer and every result shows up twice.
+      ++ pkgs.vscode-utils.extensionsFromVscodeMarketplace [
+        {
+          publisher = "jetbrains";
+          name = "goland-server";
+          version = "0.0.181";
+          arch = "linux-x64";
+          hash = "sha256-esDnsZHBp1rMI4qMIadTWtJZ+bRFEUcqA6P+LpWES4Y=";
+        }
+      ];
   };
 
-  home.activation.seedVscodeKeybindings = helpers.mkSeededFile {
-    target = "${config.xdg.configHome}/Code/User/keybindings.json";
-    source = keybindings;
-  };
-
-  home.activation.seedVscodeSettings = helpers.mkSeededFile {
-    target = "${config.xdg.configHome}/Code/User/settings.json";
-    source = settings;
+  nixstart.seededFiles = {
+    "Code/User/keybindings.json" = keybindings;
+    "Code/User/settings.json" = settings;
   };
 }

@@ -1,23 +1,43 @@
-# Everyday apps: the Mac versions of windows/README.md section 4, plus Rex,
-# Tailscale and UTM (the Linux VM, hosts/utm). Casks unless nixpkgs builds the
-# app for macOS.
-{ pkgs, inputs, ... }:
-let
-  # The `rex` command from the preview channel (flake.nix input `rex`). Rex.app,
-  # which runs the server on macOS, is installed by hand from the preview DMG
-  # (mac/README.md): Homebrew's rex-app cask is the stable channel.
-  rexPkg = inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
-in
+# Everyday apps and Tailscale. Casks unless nixpkgs builds the app for macOS.
 {
-  environment.systemPackages = [
-    rexPkg
-  ]
-  ++ (with pkgs; [
+  config,
+  inputs,
+  pkgs,
+  ...
+}:
+{
+  environment.systemPackages = with pkgs; [
+    saved-text # the text double-tap End types on the Mac, for scripts too
+    disbar # hides macOS's Protection Override icon in the menu bar
     git
+    # Coding agents, with pi (home.nix) and the apps below.
     claude-code
     codex
+    opencode
+    grok-cli
+    antigravity-cli # `agy`: Gemini, in place of the retired gemini-cli
+
     rsync
-  ]);
+    google-chrome # Homebrew's cask has no version or checksum to pin
+
+    # The rest of the command line is in shared/tools.json; `rex` is in home.nix.
+    vhs
+    lazydocker
+    rclone
+    python3
+    php
+    phpPackages.composer
+    switchaudio-osx # `SwitchAudioSource`: pick the mic and speakers from a shell
+  ];
+
+  # Homebrew at the version and cask list pinned in flake.nix.
+  nix-homebrew = {
+    enable = true;
+    user = config.system.primaryUser;
+    autoMigrate = true; # take over a Homebrew installed by hand
+    mutableTaps = false;
+    taps."homebrew/homebrew-cask" = inputs.homebrew-cask;
+  };
 
   homebrew = {
     enable = true;
@@ -31,17 +51,40 @@ in
     };
     casks = [
       "tailscale-app" # standalone Tailscale; sign in, name the machine macmini
+      "rex-app" # the default terminal; the stable channel, build 2522
       "ghostty"
-      "raycast" # the Vicinae of the Mac: Option+D (set in Raycast)
+      "tinycast" # the Vicinae of the Mac: Option+D and Ctrl+D (home.nix)
+      "karabiner-elements" # Ctrl shortcuts, Caps Lock layer (shared/dotfiles/karabiner)
       "firefox"
-      "google-chrome"
       "obsidian"
       "claude"
       "chatgpt"
       "zoom"
+      "slack"
+      "microsoft-teams"
+      "discord"
+      "telegram"
+      "signal"
       "github" # GitHub Desktop
-      "flameshot" # Ctrl+; (aerospace.nix)
-      "utm" # the Linux VM with a desktop (hosts/utm, mac/README.md)
+      "google-drive" # sign in once; it updates itself. No checksum to pin
+      "sony-ps-remote-play" # the PS5 in a window. No checksum to pin
+
+      # The rest of system/desktop/apps.nix and home/dev that has a Mac app.
+      "postman"
+      "beekeeper-studio"
+      "transmission"
+      "vlc"
+      "gimp"
+      "visual-studio-code"
+      "opencode-desktop"
+      "antigravity"
+
+      "logitech-g-hub" # the G502 LIGHTSPEED: buttons, DPI, lights. No checksum to pin
+      "grok-bot"
+      "etcher"
+      "anomaly-hex" # Hex, voice dictation, as on the laptop: Win+Z
+      "capso" # screenshots and screen recording (capso.nix)
+      "keepingyouawake" # menu bar switch that keeps the screen on
     ];
   };
 }

@@ -1,9 +1,5 @@
-# Every NixOS module in this repository, for every machine.
-#
-# Machine-specific hardware modules are NOT here — system/hardware/xps13.nix
-# and system/hardware/desktop.nix contradict each other (kvm-intel against
-# kvm-amd, Xe2 force_probe against amdgpu) and are imported by the machine
-# file that wants them: system/machine-laptop.nix, system/machine-studio.nix.
+# Every NixOS module the desktops share. What is true of one machine only,
+# its hardware included, is in hosts/<name>.
 {
   imports = [
     ./options.nix

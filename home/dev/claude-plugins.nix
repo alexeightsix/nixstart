@@ -16,7 +16,7 @@
 # settings.json is one of the files an application rewrites as you use it —
 # theme, effortLevel and the fullscreen toggle all land there from inside the
 # TUI — so it is merged rather than linked or seeded, for the reason spelled
-# out above mkSeededFile in lib/home.nix. A store symlink would be read-only and
+# out in home/seeded-files.nix. A store symlink would be read-only and
 # every change made from /config would fail against it; seeding is a no-op on
 # a file that is already there.
 {
@@ -26,7 +26,9 @@
   ...
 }:
 let
-  cfg = config.nixstart.home;
+  # The Mac (hosts/macmini/claude.nix) imports this file without the nixstart
+  # options, and always has the agents.
+  cfg = config.nixstart.home or { };
 
   # `<plugin>@<marketplace>`, the same id the CLI takes.
   plugins = [
@@ -59,7 +61,7 @@ let
   claude = lib.getExe pkgs.claude-code;
 in
 {
-  config = lib.mkIf cfg.agents {
+  config = lib.mkIf (cfg.agents or true) {
     home.activation.claudePlugins = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       if [ ! -s ${settings} ]; then
         run mkdir -p ${claudeDir}

@@ -9,19 +9,8 @@
   ...
 }:
 let
-  cfg = config.nixstart.home;
-  desktop = cfg.desktop;
-  dock = desktop.dock;
-
-  # Emitted conditionally rather than unconditionally: writeShellApplication
-  # runs shellcheck, and a row_width assigned on every docked run but read
-  # only by the centring branch trips SC2034, which fails the build.
-  below = dock.keepInternal && dock.internalPosition == "below";
-
-  # The panel's mode, for every branch that turns it on. --auto takes its
-  # preferred mode; internalMode overrides it, which is how the panel gets
-  # driven below native to enlarge text without touching the monitor.
-  internalModeArg = if dock.internalMode == null then "--auto" else "--mode ${dock.internalMode}";
+  inherit (config.nixstart.home.desktop) dock;
+  graphicalService = import ../../../lib/graphical-service.nix lib;
 
   # `xrandr --query` prints a header line per output with the connector name
   # first and the word connected/disconnected second, then one indented line
@@ -47,25 +36,24 @@ let
       # script's back comes straight back on. Runtime dir, so a reboot or a
       # new session always starts with the panel lit.
       panel_off="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/display-panel-off"
-      ${lib.optionalString below ''
-        # The mode --auto would pick, as WxH, so the centred placement
-        # further down can do arithmetic on a layout not yet applied.
-        #
-        # The preferred mode is the one xrandr marks with "+", which is
-        # neither always the first listed nor always the current one: this
-        # panel reports "1920x1200  60.00 + 120.00" with the + as a field of
-        # its own, while the monitor reports "1920x1080  144.00*+" with it
-        # welded to the refresh rate. Matching a + anywhere on the line
-        # covers both; a field position, or the first-line shortcut, covers
-        # one of them and quietly picks the wrong mode on the other.
-        preferred_mode() {
-          xrandr --query | awk -v out="$1" '
-            $1 == out        { inblock = 1; next }
-            /^[^ ]/          { inblock = 0 }
-            inblock && /\+/ { print $1; exit }
-          '
-        }
-      ''}
+
+      # The mode --auto would pick, as WxH, so the centred placement
+      # further down can do arithmetic on a layout not yet applied.
+      #
+      # The preferred mode is the one xrandr marks with "+", which is
+      # neither always the first listed nor always the current one: this
+      # panel reports "1920x1200  60.00 + 120.00" with the + as a field of
+      # its own, while the monitor reports "1920x1080  144.00*+" with it
+      # welded to the refresh rate. Matching a + anywhere on the line
+      # covers both; a field position, or the first-line shortcut, covers
+      # one of them and quietly picks the wrong mode on the other.
+      preferred_mode() {
+        xrandr --query | awk -v out="$1" '
+          $1 == out        { inblock = 1; next }
+          /^[^ ]/          { inblock = 0 }
+          inblock && /\+/ { print $1; exit }
+        '
+      }
 
       all=$(xrandr --query | awk '$2 ~ /^(dis)?connected$/ { print $1 }')
 
@@ -124,7 +112,7 @@ let
         # can see. i3 lays out against the CRTC so windows look right, which
         # is what makes it easy to miss — what gives it away is `flameshot
         # gui` grabbing a canvas twice the height of the screen.
-        args+=(--output "$internal" ${internalModeArg} --primary --pos 0x0)
+        args+=(--output "$internal" --mode ${dock.internalMode} --primary --pos 0x0)
         # Undocked, the panel is the only screen, so the flag cannot apply —
         # and it is dropped rather than kept, so that docking again later
         # does not come back to a dark panel nobody remembers turning off.
@@ -136,10 +124,8 @@ let
       # Docked. The first external output is primary; any further ones extend
       # to its right, in the order xrandr lists them.
       last=""
-      ${lib.optionalString below ''
-        row_width=0
-        row_height=0
-      ''}
+      row_width=0
+      row_height=0
       for output in $external; do
         if [ -z "$last" ]; then
           # --pos 0x0 anchors the row. Everything downstream of here is
@@ -159,7 +145,6 @@ let
           args+=(--output "$output" --auto --right-of "$last")
         fi
         last="$output"
-      ${lib.optionalString below ''
         # The row runs left to right from +0+0, so its width is the sum of
         # the external widths and its lower edge is the tallest of them —
         # which is exactly where the panel's top edge belongs.
@@ -168,41 +153,16 @@ let
         if [ "''${mode#*x}" -gt "$row_height" ]; then
           row_height=''${mode#*x}
         fi
-      ''}
       done
 
-      # The panel: off, or kept on at the end of the chain it sits next to.
-      # right-of anchors to the last external, left-of to the first, so that
-      # it lands outside the row rather than in the middle of it.
+      # The panel: off, or centred under the row rather than left-aligned
+      # against it, its left edge inset by half the difference in width.
+      # Clamped at zero so a panel wider than the row above it starts at the
+      # origin instead of a negative x, which xrandr rejects.
       if [ -e "$panel_off" ]; then
         args+=(--output "$internal" --off)
       else
-      ${
-        lib.optionalString (!dock.keepInternal) ''
-          args+=(--output "$internal" --off)
-        ''
-      }${
-        lib.optionalString (dock.keepInternal && dock.internalPosition == "right-of") ''
-          args+=(--output "$internal" ${internalModeArg} --right-of "$last")
-        ''
-      }${
-        lib.optionalString (dock.keepInternal && dock.internalPosition == "left-of") ''
-          args+=(--output "$internal" ${internalModeArg} --left-of "$(printf '%s\n' "$external" | head -n1)")
-        ''
-      }${lib.optionalString below ''
-        # Centred under the row rather than left-aligned against it: the
-        # panel's left edge is inset by half the difference in width.
-        # Clamped at zero so a panel wider than the row above it starts at
-        # the origin instead of a negative x, which xrandr rejects.
-        # The width to centre is the one the panel is actually driven at, so
-        # a forced internalMode is read from the config rather than from the
-        # mode the panel would have preferred.
-        int_mode=${
-          if dock.internalMode == null then
-            "$(preferred_mode \"$internal\")"
-          else
-            lib.escapeShellArg dock.internalMode
-        }
+        int_mode=${lib.escapeShellArg dock.internalMode}
         int_width=''${int_mode%x*}
 
         x=$(( (row_width - int_width) / 2 ))
@@ -210,8 +170,7 @@ let
           x=0
         fi
 
-        args+=(--output "$internal" ${internalModeArg} --pos "''${x}x''${row_height}")
-      ''}
+        args+=(--output "$internal" --mode ${dock.internalMode} --pos "''${x}x''${row_height}")
       fi
 
       xrandr "''${args[@]}"
@@ -224,21 +183,14 @@ in
     home.packages = [ script ];
 
     # Applied once when the session comes up.
-    systemd.user.services.display-dock = {
+    systemd.user.services.display-dock = graphicalService {
       Unit = {
-        Description =
-          if dock.keepInternal then
-            "Use the external monitor and extend onto the built-in panel"
-          else
-            "Use the external monitor and switch the built-in panel off";
-        PartOf = [ "graphical-session.target" ];
-        After = [ "graphical-session.target" ];
+        Description = "Use the external monitor and extend onto the built-in panel";
       };
       Service = {
         Type = "oneshot";
         ExecStart = lib.getExe script;
       };
-      Install.WantedBy = [ "graphical-session.target" ];
     };
 
     # And on every hotplug.
@@ -254,11 +206,9 @@ in
     # service is part of the graphical session, so it already has the right
     # DISPLAY and dies with it; `udevadm monitor` needs no privileges to read
     # kernel uevents. One line of output per drm change, one run of the script.
-    systemd.user.services.display-dock-watch = {
+    systemd.user.services.display-dock-watch = graphicalService {
       Unit = {
         Description = "Re-apply the display layout when a monitor is plugged or unplugged";
-        PartOf = [ "graphical-session.target" ];
-        After = [ "graphical-session.target" ];
       };
       Service = {
         # `udevadm monitor` never exits, so this is the long-running half.
@@ -276,7 +226,6 @@ in
         Restart = "always";
         RestartSec = 2;
       };
-      Install.WantedBy = [ "graphical-session.target" ];
     };
   };
 }

@@ -12,7 +12,7 @@
 }:
 let
   cfg = config.nixstart.home;
-  desktop = cfg.desktop;
+  inherit (cfg) desktop;
 
   statusCommand = "${lib.getExe pkgs.i3status-rust} ${
     config.xdg.configFile."i3status-rust/config.toml".source
@@ -227,8 +227,7 @@ in
     bindsym $mod+h split h
     # Hex dictation (Hex is in toggle mode). i3 owns the key, not Hex: Hex's
     # own listener for command+z also fired on Ctrl+Z and swallowed undo.
-    # Only where Hex exists (x86_64; not utm, home/desktop/apps/hex.nix).
-    ${lib.optionalString pkgs.stdenv.hostPlatform.isx86_64 "bindsym $mod+z exec --no-startup-id ${pkgs.hex-bin}/bin/hex dictation toggle"}
+    bindsym $mod+z exec --no-startup-id ${pkgs.hex-bin}/bin/hex dictation toggle
     bindsym $mod+v split v
     bindsym $mod+f fullscreen toggle
     bindsym $mod+g layout tabbed

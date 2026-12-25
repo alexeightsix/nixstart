@@ -533,7 +533,7 @@ _wallpaper_set() {
 
 # --- System: rebuild NixOS from the checkout, or roll back ---
 #
-# The same steps as scripts/apply/apply.sh, minus its terminal output: build as
+# The same steps as hosts/laptop/apply.sh, minus its terminal output: build as
 # this user (root never touches the checkout), then only the switch runs as
 # root. Always asks for the password: `sudo -k -A` forgets any cached sudo and
 # asks through PANEL_ASKPASS (a graphical prompt), and it runs systemd-run,

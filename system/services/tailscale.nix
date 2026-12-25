@@ -39,16 +39,20 @@
     '';
   };
 
-  # vm, the VM (hosts/vm): agents' builds (vm.sh) and ~/dev's backup reach it
-  # as root@vm. By tailnet address, so it works whatever the tailnet calls it
-  # (`studio` is the desktop); its host key is pinned here.
+  # server (hosts/server): agents' builds (server.sh) and ~/dev's backup reach it
+  # as root@server, by tailnet address, with its host key pinned here.
+  # After installing the server, change the address (twice) and the key:
+  # hosts/server/README.md.
   programs.ssh.extraConfig = ''
-    Host vm
+    Host server
       HostName 100.70.108.68
-      HostKeyAlias vm
+      HostKeyAlias server
   '';
-  programs.ssh.knownHosts.vm = {
-    hostNames = [ "vm" "100.70.108.68" ];
+  programs.ssh.knownHosts.server = {
+    hostNames = [
+      "server"
+      "100.70.108.68"
+    ];
     publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKoqQUPVUGcEzJStdHFCVaM+dtk4n8CtD8qz+gUOmZqw";
   };
 

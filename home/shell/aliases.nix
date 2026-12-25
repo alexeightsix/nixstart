@@ -1,16 +1,11 @@
-# One file per alias, named after it, in shared/zsh/alias/, which Windows reads too.
+# One file per alias, named after it, in shared/zsh/alias/, which the Mac and the server read too.
 #
 # The convention is deliberate — "a name you cannot grep for by filename is a
 # name you forget you defined" — and more than half of those files are shell
 # functions with fzf pipelines in them, which Nix could only hold as opaque
 # strings. So the directory stays the source of truth and is sourced at
 # runtime. The NixOS-specific ones are here.
-{
-  config,
-  pkgs,
-  lib,
-  ...
-}:
+{ config, lib, ... }:
 let
   cfg = config.nixstart.home;
 in
@@ -28,12 +23,12 @@ in
     # is invisible until i3 restarts; `restart` is in place and keeps the
     # windows. `|| true` because there is no i3 to reach from a TTY or over
     # SSH, and that must not stop `update` and `sync-nix`, which chain on this.
-    rebuild = "sudo nixos-rebuild switch --flake ${config.home.homeDirectory}/nixstart && systemctl --user try-restart vicinae.service && (i3-msg -q restart || true)";
-    rebuild-test = "sudo nixos-rebuild test --flake ${config.home.homeDirectory}/nixstart";
+    rebuild = "sudo nixos-rebuild switch --flake ${cfg.checkout} && systemctl --user try-restart vicinae.service && (i3-msg -q restart || true)";
+    rebuild-test = "sudo nixos-rebuild test --flake ${cfg.checkout}";
     generations = "nixos-rebuild list-generations";
 
     # Move the lockfile and rebuild.
-    update = "nix flake update --flake ${config.home.homeDirectory}/nixstart && rebuild";
+    update = "nix flake update --flake ${cfg.checkout} && rebuild";
 
     # The whole cycle, in the order the pieces actually depend on each other:
     # move the lockfile, build and activate it, update Pi's user-managed
@@ -46,28 +41,16 @@ in
     # generation this alias just built and has not yet proven — and a
     # generation that builds is not a generation that boots. 30d matches the
     # policy nix.gc already runs weekly, so this only pulls that sweep forward.
-    sync-nix = "nix flake update --flake ${config.home.homeDirectory}/nixstart && rebuild && pi update --extensions && sudo nix-collect-garbage --delete-older-than 30d";
+    sync-nix = "nix flake update --flake ${cfg.checkout} && rebuild && pi update --extensions && sudo nix-collect-garbage --delete-older-than 30d";
 
     # The one input `nix flake update` cannot move. ghostty is pinned to an
     # explicit main revision in flake.nix precisely so the lockfile sweep
     # leaves it alone, which means bumping it is an edit to that line — this
     # is that edit, not a way around it. It rewrites the pin and stops; the
     # rebuild is still a separate, deliberate `sync-nix`.
-    bump-ghostty = "rev=$(git ls-remote https://github.com/ghostty-org/ghostty main | cut -f1) && sed -i \"s|github:ghostty-org/ghostty/[0-9a-f]*|github:ghostty-org/ghostty/$rev|\" ${config.home.homeDirectory}/nixstart/flake.nix && echo \"ghostty pinned to $rev — run sync-nix to build it\"";
+    bump-ghostty = "rev=$(git ls-remote https://github.com/ghostty-org/ghostty main | cut -f1) && sed -i \"s|github:ghostty-org/ghostty/[0-9a-f]*|github:ghostty-org/ghostty/$rev|\" ${cfg.checkout}/flake.nix && echo \"ghostty pinned to $rev — run sync-nix to build it\"";
 
     # ~/.zshrc is a store path, so edit the module that generates it.
-    zsh = "nvim ${config.home.homeDirectory}/nixstart/home/shell/zsh.nix";
+    zsh = "nvim ${cfg.checkout}/home/shell/zsh.nix";
   };
-
-  # The binaries the alias files shell out to. eza, lazygit, gh and fzf come
-  # from their programs.* modules; fd, ripgrep and glow from shared/tools.json.
-  home.packages = with pkgs; [
-    vhs
-
-    # Odds and ends that belong to no toolchain in particular.
-    gettext
-    ncdu
-    witr # "why is this running?" — traces a process/port/container to its origin
-    htop
-  ];
 }

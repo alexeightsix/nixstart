@@ -6,9 +6,6 @@ inputs: final: prev: {
   };
   glow-rose-pine = final.callPackage ./packages/glow-rose-pine { };
 
-  # Only the desktop uses this (system/hardware/rgb.nix), but the overlay is
-  # machine-independent — the module that references it is what is gated.
-  fury-renegade-rgb = final.callPackage ./packages/fury-renegade-rgb { };
   rose-pine-gtk-theme = final.callPackage ./packages/rose-pine-gtk-theme {
     src = inputs.rose-pine-gtk-theme;
   };
@@ -32,6 +29,11 @@ inputs: final: prev: {
     craneLib = inputs.crane.mkLib final;
   };
 
+  computer-use-linux = final.callPackage ./packages/computer-use-linux { };
+  neural-amp-modeler = final.callPackage ./packages/neural-amp-modeler { };
+
+  disbar = final.callPackage ./packages/disbar { };
+  saved-text = final.callPackage ./packages/saved-text { };
   backup-dev = final.callPackage ./packages/backup-dev { };
 
   # Discord 1.0.171 dropped the legacy module updater, so it no longer looks in
@@ -53,5 +55,4 @@ inputs: final: prev: {
       '';
     });
   };
-
 }

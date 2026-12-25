@@ -12,22 +12,22 @@
   pkgs,
   ...
 }:
+let
+  graphicalService = import ../../../lib/graphical-service.nix lib;
+in
 {
-  systemd.user.services.batsignal = {
+  systemd.user.services.batsignal = graphicalService {
     Unit = {
       Description = "Battery threshold notifications";
-      PartOf = [ "graphical-session.target" ];
-      After = [ "graphical-session.target" ];
 
       # Skipped, not failed, if there is no battery; the glob catches BAT1 too.
       ConditionPathExistsGlob = "/sys/class/power_supply/BAT*";
     };
-    Install.WantedBy = [ "graphical-session.target" ];
     Service = {
       Type = "simple";
       # -w warning, -c critical, -d danger (runs -D), -f full.
       # -D is deliberately a notification and not a suspend: upower already
-      # owns the action at 5% (system/hardware/xps13.nix), and two things
+      # owns the action at 5% (hosts/laptop/xps13.nix), and two things
       # racing to suspend the machine is worse than either alone.
       ExecStart = lib.concatStringsSep " " [
         (lib.getExe pkgs.batsignal)

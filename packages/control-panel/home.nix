@@ -22,7 +22,7 @@ let
     repo = cfg.checkout;
     # Thumbnails for the Wallpaper section; picking one goes through
     # wallpaper-apply (home/desktop/display/wallpaper.nix).
-    wallpapers = cfg.wallpapers;
+    wallpapers = ../../wallpapers;
   };
 in
 {

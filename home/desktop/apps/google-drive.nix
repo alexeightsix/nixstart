@@ -4,7 +4,7 @@
 #   ~/dev/spotlight/drive/My Drive
 #   ~/dev/spotlight/drive/Shared with me
 #
-# and, from the personal account (alexlatour@gmail.com), the studio PC's
+# and, from the personal account (alexlatour@gmail.com), the old desktop's
 # audio work (the dev folder that Drive for desktop backs up from "My Computer"):
 #
 #   ~/Audio

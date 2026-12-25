@@ -8,7 +8,7 @@
 # playback and anything else that inhibits the screensaver inhibits this too.
 #
 # Hibernate matches upower's criticalPowerAction; see
-# system/hardware/xps13.nix, including the note on unencrypted swap.
+# hosts/laptop/xps13.nix, including the note on unencrypted swap.
 {
   config,
   lib,
@@ -16,21 +16,18 @@
   ...
 }:
 let
-  cfg = config.nixstart.home;
-  minutes = cfg.desktop.hibernateAfter;
+  graphicalService = import ../../../lib/graphical-service.nix lib;
+  minutes = config.nixstart.home.desktop.hibernateAfter;
 in
 {
   config = lib.mkIf (minutes != null) {
-    systemd.user.services.idle-hibernate = {
+    systemd.user.services.idle-hibernate = graphicalService {
       Unit = {
         Description = "Hibernate after ${toString minutes} minutes of X idle time";
-        PartOf = [ "graphical-session.target" ];
-        After = [ "graphical-session.target" ];
 
         # Same runtime battery check as batsignal.
         ConditionPathExistsGlob = "/sys/class/power_supply/BAT*";
       };
-      Install.WantedBy = [ "graphical-session.target" ];
       Service = {
         Type = "simple";
         ExecStart = lib.concatStringsSep " " [

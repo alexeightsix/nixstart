@@ -13,7 +13,7 @@ in
       user.name = cfg.user.fullName;
       user.email = cfg.user.email;
     };
-    includes = [ { path = "${cfg.shared}/git/config"; } ];
+    includes = [ { path = "${../../shared/git/config}"; } ];
   };
 
   # .gitconfig set core.pager and interactive.diffFilter to delta by hand;

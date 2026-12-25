@@ -1,4 +1,4 @@
-# Environment for every zsh, on NixOS and Windows.
+# Environment for every zsh, on every machine.
 export EDITOR=nvim
 export DISABLE_AUTO_UPDATE=true
 export DISABLE_UPDATE_PROMPT=true

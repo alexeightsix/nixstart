@@ -1,38 +1,38 @@
 ---
 name: compiling-rust
-description: How to build, test, run and work on the Rust apps in ~/nixstart (packages/control-panel, the shared ui crate in packages/ui, weather-wallpaper, computer-use-linux and any other packages/* with a Cargo.toml). All of it runs on the VM (root@vm, the VM, over SSH), in an environment Nix sets up, and is cleaned up after. Use before compiling, testing or running one, before changing its Cargo.toml or Cargo.lock, and before a rebuild that compiles Rust.
+description: How to build, test, run and work on the Rust apps in ~/nixstart (packages/control-panel, the shared ui crate in packages/ui, weather-wallpaper, computer-use-linux and any other packages/* with a Cargo.toml). All of it runs on the server (root@server, the server, over SSH), in an environment Nix sets up, and is cleaned up after. Use before compiling, testing or running one, before changing its Cargo.toml or Cargo.lock, and before a rebuild that compiles Rust.
 ---
 
 # Building and working on the Rust apps in nixstart
 
-## The rule: everything on the VM, set up by Nix, cleaned up after
+## The rule: everything on the server, set up by Nix, cleaned up after
 
-Agents build, test and run the Rust apps **on the VM**, never on this
-laptop. The VM is `root@vm`, a headless NixOS VM on the user's desktop,
+Agents build, test and run the Rust apps **on the server**, never on this
+laptop. The server is `root@server`, a headless NixOS machine,
 reached over Tailscale SSH (no password). It is used for two things: agents'
 work, as here, and the backup of the laptop (this machine's ~/dev, in
 /mnt/backup/hosts/laptop/dev, from packages/backup-dev). Whatever the task is, building, testing,
 running the app, trying a dependency or a script:
 
-1. **On the VM.** Through `vm.sh` (below), which copies the working tree to
+1. **On the server.** Through `server.sh` (below), which copies the working tree to
    a fresh folder there and runs one command in it.
 2. **Set up by Nix.** Every tool comes from Nix: `nix build`, `nix shell
    nixpkgs#…`, `nix develop`, `nix run`. Never `rustup`, `cargo install`,
    `apt`, `pip install`, a downloaded binary or a hand-made toolchain, on the
-   the VM or here. If a tool is missing, it is `nix shell nixpkgs#<tool> -c …`.
+   server or here. If a tool is missing, it is `nix shell nixpkgs#<tool> -c …`.
 3. **Cleaned up after.** Nothing an agent starts outlives its task: no
-   folders, result links, servers, GUIs, background jobs. `vm.sh` does this
+   folders, result links, servers, GUIs, background jobs. `server.sh` does this
    for each run, even on failure or Ctrl-C; at the end of the task, run
-   `vm.sh --sweep` as well.
+   `server.sh --sweep` as well.
 4. **Garbage-collected, always.** Rust builds are big (GPUI's deps layer is
    gigabytes). Every task that built Rust ends with its builds collected:
-   `vm.sh --sweep` runs `nix-collect-garbage` on the VM, and must be the
+   `server.sh --sweep` runs `nix-collect-garbage` on the server, and must be the
    last thing you do there. On the laptop, after `agent-apply`, the
    rebuild's GC step (`sudo nix-collect-garbage --delete-older-than 30d`)
    needs the user's password: tell them to run it, every time. The next
    build compiles the deps again; that is the price, and it is wanted.
 
-The VM is a **headless** VM: no screen, no desktop session. Everything
+The server is **headless**: no screen, no desktop session. Everything
 there is a build, a test or a headless run. Desktop programs never run on
 it: weather-wallpaper (it paints the X root window), the control panel's
 audio, screen and i3 actions, anything that needs the user's session. They
@@ -43,10 +43,10 @@ lives and dies with the run (see Running an app).
 The only step that runs on the laptop is the final `agent-apply`, which
 installs the result on this machine (see Applying).
 
-## vm.sh
+## server.sh
 
-    ~/skills/compiling-rust/vm.sh -- <command…>      # one run, then cleanup
-    ~/skills/compiling-rust/vm.sh --sweep            # end of task: remove every run's leftovers
+    ~/skills/compiling-rust/server.sh -- <command…>      # one run, then cleanup
+    ~/skills/compiling-rust/server.sh --sweep            # end of task: remove every run's leftovers
 
 (`~/skills` and `~/.claude/skills` both lead to this folder.)
 
@@ -57,16 +57,16 @@ installs the result on this machine (see Applying).
   its own. When it ends, the scope is stopped (everything it started is
   killed) and the folder deleted.
 - `--keep` leaves the folder for the next run to read: rerun with
-  `VM_RUN_ID=<the id it printed>`; a run without `--keep`, or the sweep,
+  `SERVER_RUN_ID=<the id it printed>`; a run without `--keep`, or the sweep,
   removes it.
 - Each run also removes runs older than a day that were killed outright,
-  and garbage-collects the VM's store when its disk is over 80% full.
+  and garbage-collects the server's store when its disk is over 80% full.
 
 ## The loop: one binary, with its tests
 
 Build only the app's compiled layer, not the whole system:
 
-    ~/skills/compiling-rust/vm.sh -- sh -c \
+    ~/skills/compiling-rust/server.sh -- sh -c \
       'nix build --no-link -L "path:$PWD#nixosConfigurations.laptop.pkgs.control-panel.passthru.binary" > build.log 2>&1
        rc=$?; grep -E "(error|warning)(\[|:)|Killed" -A8 build.log | head -80; echo "exit $rc"'
 
@@ -78,39 +78,39 @@ To see them, in the same run: `nix log <the .drv it built> | grep -E '^test |tes
 
 - **Each build has two layers.** The deps layer (GPUI and its ~700 crates)
   rebuilds only when `Cargo.lock` or the Rust toolchain moves; a source
-  change rebuilds only the app. Within a task the VM's store keeps the
+  change rebuilds only the app. Within a task the server's store keeps the
   deps layer between runs, so only the task's first build is long; the
   sweep at its end collects it (rule 4). Change `Cargo.lock` only when you
   must.
 - **A long build:** run it in the background and read its log when it
   ends. Don't wait on a foreground timeout.
-- **Memory:** the VM is small. A build killed for memory shows as signal 9
+- **Memory:** the server is small. A build killed for memory shows as signal 9
   / "Killed". Build one thing at a time, and tell the user if it keeps
   happening; don't move the build to the laptop.
 
 ## Running an app
 
-GUI apps run headless on the VM, under Xvfb from nixpkgs, and stop with the
+GUI apps run headless on the server, under Xvfb from nixpkgs, and stop with the
 run:
 
-    ~/skills/compiling-rust/vm.sh -- sh -c '
+    ~/skills/compiling-rust/server.sh -- sh -c '
       bin=$(nix build --no-link --print-out-paths "path:$PWD#nixosConfigurations.laptop.pkgs.control-panel")
       nix shell nixpkgs#xvfb-run nixpkgs#imagemagick -c xvfb-run -a sh -c "
         $bin/bin/control-panel & sleep 5; import -window root /root/work/shot.png"'
-    scp root@vm:/root/work/shot.png /tmp/claude-…/scratchpad/   # then delete it on the VM
+    scp root@server:/root/work/shot.png /tmp/claude-…/scratchpad/   # then delete it on the server
 
-A screenshot or anything else copied off the VM goes in your scratchpad,
-and is deleted on the VM (`ssh root@vm rm -f /root/work/shot.png`).
+A screenshot or anything else copied off the server goes in your scratchpad,
+and is deleted on the server (`ssh root@server rm -f /root/work/shot.png`).
 
 ## Cargo.lock without network
 
 To add a dependency, edit `Cargo.toml`, then let cargo fix the lock offline
-on the VM, with a toolchain from nixpkgs, and copy the lock back:
+on the server, with a toolchain from nixpkgs, and copy the lock back:
 
-    ~/skills/compiling-rust/vm.sh --keep -- sh -c \
+    ~/skills/compiling-rust/server.sh --keep -- sh -c \
       'cd packages/control-panel && nix shell nixpkgs#cargo nixpkgs#rustc -c cargo metadata --offline --format-version 1 >/dev/null'
-    scp root@vm:/root/work/<id>/packages/control-panel/Cargo.lock ~/nixstart/packages/control-panel/
-    ~/skills/compiling-rust/vm.sh --sweep
+    scp root@server:/root/work/<id>/packages/control-panel/Cargo.lock ~/nixstart/packages/control-panel/
+    ~/skills/compiling-rust/server.sh --sweep
 
 ## The shared ui crate
 
@@ -122,7 +122,7 @@ goes in ui, not into the app.
 
 ## Applying
 
-When the change is done and builds on the VM, apply it here with
+When the change is done and builds on the server, apply it here with
 `agent-apply`, following AGENTS.md (full rebuild sequence). It is the one
 build that runs on the laptop, through the Nix daemon and its caps
 (`system/nix/settings.nix`); never raise them, and never start a second
@@ -133,5 +133,5 @@ A running app keeps its old build until it restarts. For the control panel:
 If `i3-msg` says "connection refused", your shell's `I3SOCK` is stale:
 `export I3SOCK=$(command ls -1t /run/user/$UID/i3/ipc-socket.* | head -1)`.
 
-Then `vm.sh --sweep`, so the VM is left as it was found and its builds
+Then `server.sh --sweep`, so the server is left as it was found and its builds
 are garbage-collected, and ask the user to run the laptop's GC.

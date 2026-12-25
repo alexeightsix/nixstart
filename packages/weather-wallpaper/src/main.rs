@@ -1,11 +1,12 @@
 // The weather wallpaper: the base image with the current temperature drawn in
-// the top-right corner of each screen, then set with feh.
+// the top-right corner of each screen, then set with feh. On macOS mac.rs lays
+// it out and sets it instead.
 //
 // Environment:
 //   WALLPAPER_INPUT         base image, .jpg or .png (required)
-//   WALLPAPER_OUTPUT        where the result goes (~/.cache/wallpaper-dynamic.jpg)
+//   WALLPAPER_OUTPUT        Linux: where the result goes (~/.cache/wallpaper-dynamic.jpg)
 //   WALLPAPER_LOCATION      place name for Open-Meteo's geocoder (Montreal)
-//   WALLPAPER_MONITORS      X geometries, "1920x1080+0+0,1680x1050+120+1080";
+//   WALLPAPER_MONITORS      Linux: X geometries, "1920x1080+0+0,1680x1050+120+1080";
 //                           text once per screen and feh --no-xinerama
 //   WALLPAPER_TEXT_COLOR    #RRGGBB, #RGB, white or black (white)
 //   WALLPAPER_SHADOW_COLOR  same (black)
@@ -14,7 +15,12 @@
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
 use image::{Rgb, RgbImage};
 use serde::Deserialize;
-use std::{env, fs, path::PathBuf, process::Command, time::Duration};
+use std::{env, fs, time::Duration};
+#[cfg(not(target_os = "macos"))]
+use std::{path::PathBuf, process::Command};
+
+#[cfg(target_os = "macos")]
+mod mac;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -35,6 +41,7 @@ struct Rect {
 
 /// WALLPAPER_MONITORS as rectangles clipped to the image. Empty means one
 /// rectangle covering the whole image.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn parse_monitors(spec: &str, w: i32, h: i32) -> Result<Vec<Rect>> {
     let whole = Rect { x0: 0, y0: 0, x1: w, y1: h };
     if spec.trim().is_empty() {
@@ -190,17 +197,46 @@ fn text_width(font: &FontVec, scale: PxScale, text: &str) -> i32 {
 }
 
 /// The temperature in the top-right corner of each monitor, shadow first.
-fn render(img: &mut RgbImage, font: &FontVec, text: &str, monitors: &[Rect], fg: Rgb<u8>, shadow: Rgb<u8>) {
+/// `zoom` is 2 on a Retina screen.
+fn render(
+    img: &mut RgbImage,
+    font: &FontVec,
+    text: &str,
+    monitors: &[Rect],
+    zoom: f32,
+    fg: Rgb<u8>,
+    shadow: Rgb<u8>,
+) {
+    let (size, padding) = (FONT_SIZE * zoom, (PADDING as f32 * zoom) as i32);
     // FONT_SIZE is in pixels per em, as freetype at 72 DPI took it; ab_glyph's
     // PxScale is ascent-to-descent, so convert.
-    let scale = PxScale::from(FONT_SIZE * font.height_unscaled() / font.units_per_em().unwrap_or(1.0));
+    let scale = PxScale::from(size * font.height_unscaled() / font.units_per_em().unwrap_or(1.0));
     let width = text_width(font, scale, text);
     for m in monitors {
-        let x = (m.x1 - width - PADDING) as f32;
-        let y = (m.y0 + PADDING) as f32 + FONT_SIZE;
-        draw_text(img, font, scale, text, x + 2.0, y + 2.0, shadow);
+        let x = (m.x1 - width - padding) as f32;
+        let y = (m.y0 + padding) as f32 + size;
+        draw_text(img, font, scale, text, x + 2.0 * zoom, y + 2.0 * zoom, shadow);
         draw_text(img, font, scale, text, x, y, fg);
     }
+}
+
+/// Guessed from content, not extension: the wrapper's canvas is always .jpg but
+/// wallpapers/ also holds .png.
+fn open_image(input: &str) -> Result<RgbImage> {
+    Ok(image::ImageReader::open(input)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| format!("cannot open {input}: {e}"))?
+        .decode()
+        .map_err(|e| format!("cannot decode {input}: {e}"))?
+        .into_rgb8())
+}
+
+fn encode(img: &RgbImage) -> Result<Vec<u8>> {
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95)
+        .encode_image(img)
+        .map_err(|e| format!("cannot encode the image: {e}"))?;
+    Ok(jpeg)
 }
 
 fn run() -> Result<()> {
@@ -209,36 +245,35 @@ fn run() -> Result<()> {
         .filter(|v| !v.is_empty())
         .ok_or("WALLPAPER_INPUT is required (path to the base image)")?;
     let home = env::var("HOME").map_err(|_| "cannot determine home directory")?;
-    let output = PathBuf::from(env_or("WALLPAPER_OUTPUT", &format!("{home}/.cache/wallpaper-dynamic.jpg")));
     let location = env_or("WALLPAPER_LOCATION", "Montreal");
-    let monitors_spec = env::var("WALLPAPER_MONITORS").unwrap_or_default();
     let fg = parse_color(&env_or("WALLPAPER_TEXT_COLOR", "white"))?;
     let shadow = parse_color(&env_or("WALLPAPER_SHADOW_COLOR", "black"))?;
+
+    #[cfg(target_os = "macos")]
+    return mac::run(&input, &home, &location, fg, shadow);
+    #[cfg(not(target_os = "macos"))]
+    set_with_feh(&input, &home, &location, fg, shadow)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_with_feh(input: &str, home: &str, location: &str, fg: Rgb<u8>, shadow: Rgb<u8>) -> Result<()> {
+    let output = PathBuf::from(env_or("WALLPAPER_OUTPUT", &format!("{home}/.cache/wallpaper-dynamic.jpg")));
+    let monitors_spec = env::var("WALLPAPER_MONITORS").unwrap_or_default();
     // Before the network, so a bad setup fails without spending a request.
     let font = load_font()?;
 
     eprintln!("Getting weather for {location}...");
-    let weather = get_weather(&location)?;
+    let weather = get_weather(location)?;
     eprintln!("Weather: {weather}");
 
-    // Guessed from content, not extension: the wrapper's canvas is always .jpg
-    // but wallpapers/ also holds .png.
-    let mut img = image::ImageReader::open(&input)
-        .and_then(|r| r.with_guessed_format())
-        .map_err(|e| format!("cannot open {input}: {e}"))?
-        .decode()
-        .map_err(|e| format!("cannot decode {input}: {e}"))?
-        .into_rgb8();
+    let mut img = open_image(input)?;
     let monitors = parse_monitors(&monitors_spec, img.width() as i32, img.height() as i32)?;
-    render(&mut img, &font, &weather, &monitors, fg, shadow);
+    render(&mut img, &font, &weather, &monitors, 1.0, fg, shadow);
 
     if let Some(dir) = output.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
-    let file = fs::File::create(&output).map_err(|e| format!("cannot write {}: {e}", output.display()))?;
-    image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), 95)
-        .encode_image(&img)
-        .map_err(|e| format!("cannot encode {}: {e}", output.display()))?;
+    fs::write(&output, encode(&img)?).map_err(|e| format!("cannot write {}: {e}", output.display()))?;
     eprintln!("Saved {}", output.display());
 
     // The wrapper lays the image out for the whole root window when it knows the
@@ -304,7 +339,7 @@ mod tests {
         let font = load_font().expect("set WALLPAPER_FONT to run this test");
         let mut img = RgbImage::new(400, 400);
         let mons = parse_monitors("400x200+0+0,200x200+0+200", 400, 400).unwrap();
-        render(&mut img, &font, "-3°C", &mons, Rgb([255, 255, 255]), Rgb([255, 0, 0]));
+        render(&mut img, &font, "-3°C", &mons, 1.0, Rgb([255, 255, 255]), Rgb([255, 0, 0]));
         let lit = |x0: u32, y0: u32, x1: u32, y1: u32| {
             (x0..x1).flat_map(|x| (y0..y1).map(move |y| (x, y))).any(|(x, y)| img.get_pixel(x, y)[1] > 0)
         };

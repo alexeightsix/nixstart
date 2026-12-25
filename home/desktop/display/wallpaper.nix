@@ -6,12 +6,12 @@
   ...
 }:
 let
-  cfg = config.nixstart.home;
-  desktop = cfg.desktop;
+  inherit (config.nixstart.home) desktop;
+  graphicalService = import ../../../lib/graphical-service.nix lib;
 
   # "The last one, by name." wallpaper-4.jpg and wallpaper-5.jpg break a plain
   # sort against wallpaper-10.png, so the numeric part is compared as a number.
-  wallpapers = builtins.attrNames (builtins.readDir cfg.wallpapers);
+  wallpapers = builtins.attrNames (builtins.readDir ../../../wallpapers);
   indexOf =
     name:
     let
@@ -32,7 +32,7 @@ let
   # $base.
   state = "${config.xdg.stateHome}/nixstart/wallpaper";
   resolve = ''
-    dir=${lib.escapeShellArg "${cfg.wallpapers}"}
+    dir=${../../../wallpapers}
     state=${lib.escapeShellArg state}
     chosen=$(cat "$state" 2>/dev/null || true)
     if [ -z "$chosen" ] || [ ! -f "$dir/$chosen" ]; then
@@ -250,11 +250,9 @@ in
   };
 
   # Redraw when the screens change, not only when the timer comes round.
-  systemd.user.services.weather-wallpaper-watch = lib.mkIf desktop.weather.enable {
+  systemd.user.services.weather-wallpaper-watch = lib.mkIf desktop.weather.enable (graphicalService {
     Unit = {
       Description = "Redraw the weather wallpaper when the display layout changes";
-      PartOf = [ "graphical-session.target" ];
-      After = [ "graphical-session.target" ];
     };
     Service = {
       # `udevadm monitor` never exits, so this is the long-running half.
@@ -262,8 +260,7 @@ in
       Restart = "always";
       RestartSec = 2;
     };
-    Install.WantedBy = [ "graphical-session.target" ];
-  };
+  });
 
   systemd.user.timers.weather-wallpaper = lib.mkIf desktop.weather.enable {
     Unit.Description = "Refresh the weather wallpaper";

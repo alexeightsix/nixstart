@@ -17,6 +17,18 @@ in
         default = "Alexander Latour";
         description = "Description on the account.";
       };
+      initialPassword = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = ''
+          Password set on first boot, in the clear and world-readable in the Nix
+          store. Run `passwd` on first login; it is ignored from then on.
+
+          Prefer a `user-password` secret in secrets/<hostname>.yaml, which is
+          used in preference to this when present. Generate the hash with
+          `mkpasswd -m yescrypt`.
+        '';
+      };
       extraGroups = mkOption {
         type = types.listOf types.str;
         default = [ ];

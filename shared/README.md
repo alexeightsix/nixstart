@@ -1,28 +1,30 @@
 # shared
 
-Settings that NixOS, Windows and the VM read. Change something here and it applies
-to all of them; what only one system needs stays in `home/` (NixOS) or `windows/`.
+Settings that NixOS, the Mac and the server read. Change something here and it applies
+to all of them; what only NixOS needs stays in `home/`.
 
-| Path | What it holds | NixOS reads it in | Windows reads it in |
-| --- | --- | --- | --- |
-| `tools.json` | Command-line tools, with each one's package name | `home/shell/shared.nix` | `windows/shell/install.ps1` |
-| `zsh/env.zsh` | Environment variables, fzf colours | `home/shell/zsh.nix` | `windows/shell/zshrc` |
-| `zsh/options.zsh` | History size and options | `home/shell/zsh.nix` | `windows/shell/zshrc` |
-| `zsh/plugins.txt` | oh-my-zsh plugins, one per line | `home/shell/zsh.nix` | `windows/shell/zshrc` |
-| `zsh/aliases.zsh`, `zsh/alias/` | Aliases, one file each | `home/shell/aliases.nix` | `windows/shell/zshrc` |
-| `zsh/rc.zsh` | The whole startup, for systems without home-manager | not used | `windows/shell/zshrc` |
-| `zsh/functions.zsh` | Shell functions | `home/shell/tools.nix` | `windows/shell/zshrc` |
-| `atuin/config.toml` | Atuin settings | `home/shell/atuin.nix` | `ATUIN_CONFIG_DIR` |
-| `git/config` | git and delta settings, without name or email | `home/dev/git.nix` | `include.path` in `~/.gitconfig` |
-| `nvim/` | The Neovim config | `home/dev/neovim.nix` | `~/.config/nvim` junction |
+| Path | What it holds | NixOS reads it in |
+| --- | --- | --- |
+| `tools.json` | Command-line tools, with each one's package name | `home/shell/tools.nix` |
+| `zsh/env.zsh` | Environment variables, fzf colours | `home/shell/zsh.nix` |
+| `zsh/options.zsh` | History size and options | `home/shell/zsh.nix` |
+| `zsh/plugins.txt` | oh-my-zsh plugins, one per line | `home/shell/zsh.nix` |
+| `zsh/aliases.zsh`, `zsh/alias/` | Aliases, one file each | `home/shell/aliases.nix` |
+| `zsh/rc.zsh` | The whole startup, for systems without home-manager | not used |
+| `zsh/functions.zsh` | Shell functions | `home/shell/tools.nix` |
+| `atuin/config.toml` | Atuin settings | `home/shell/atuin.nix` |
+| `git/config` | git and delta settings, without name or email | `home/dev/git.nix` |
+| `nvim/` | The Neovim config | `home/dev/neovim.nix` |
+| `dotfiles/` | Config files used as they are: Rex, Karabiner, Pi, Ghostty shaders, dunst, lazydocker | the program's own module |
+| `password.sh` | Changes your password, on the Mac or Linux | run by hand |
+| `keyboard/` | The Keychron's key layout, for VIA | not used |
+| `chrome-extensions/` | Settings to import into Chrome extensions (Responsive Viewer) | not used |
 
 `$NIXSTART_SHARED` is this folder, on every system.
 
-The VM (`hosts/vm/zsh.nix`) uses `zsh/`, `atuin/` and `tools.json`, without the
-language toolchains, and starts zsh from `zsh/rc.zsh` like Windows. A new
-startup step goes in both `rc.zsh` and `home/shell/`.
+The Mac and the server (both through `hosts/common/zsh.nix`) use `zsh/`, `atuin/` and
+`tools.json`, and start zsh from `zsh/rc.zsh`. The server leaves out the language toolchains. A new startup step goes in both `rc.zsh` and `home/shell/`.
 
-In `tools.json`, `nix` is a nixpkgs attribute, `msys2` a UCRT64 package (or an
-MSYS one with `"msys": true`) and `winget` a WinGet ID. A tool without `nix` is
-installed on NixOS by its home-manager module. `language` ties a tool to
-`nixstart.home.languages`; Windows installs it regardless.
+In `tools.json`, `nix` is a nixpkgs attribute. A tool without it is installed on
+NixOS by its home-manager module. `language` ties a tool to
+`nixstart.home.languages`.

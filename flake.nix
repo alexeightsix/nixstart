@@ -1,11 +1,11 @@
 {
-  description = "nixstart — Alex's workstation, as NixOS";
+  description = "nixstart: all of Alex's machines";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-    # The VM (hosts/vm), stays on stable, the release it was installed with.
-    nixpkgs-vm.url = "github:NixOS/nixpkgs/nixos-26.11";
+    # The server (hosts/server) stays on stable.
+    nixpkgs-server.url = "github:NixOS/nixpkgs/nixos-26.11";
 
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -17,10 +17,6 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    # No dotfiles input: they live in this repository at `${self}/dotfiles`.
-    # Trees that must stay editable at runtime go through
-    # `nixstart.home.checkout`.
 
     # Pi: not in nixpkgs, and its npm tarball has no lockfile; this flake
     # builds it from source. Only its pi package is used, not the overlay.
@@ -57,7 +53,7 @@
     # Rex, Superlogical's terminal multiplexer: its own prebuilt flake, with
     # the home-manager module used in home/dev/rex.nix. The channel URL locks
     # to a per-release URL, so `nix flake update` moves it to the newest preview.
-    # Preview, not stable: custom Lua block types (dotfiles/rex/agent-widgets) need
+    # Preview, not stable: custom Lua block types (shared/dotfiles/rex/agent-widgets) need
     # 1.1.0-preview.2 or newer.
     rex = {
       url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
@@ -74,6 +70,15 @@
     nix-darwin = {
       url = "github:nix-darwin/nix-darwin/master";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # Homebrew itself and its cask list, pinned, so the Mac installs the same
+    # app versions, by checksum, until these move. `nix flake update` won't
+    # move homebrew-cask while its URL names a commit: edit it to upgrade apps.
+    nix-homebrew.url = "github:zhaofengli/nix-homebrew/b279e781fbfede43b2b20e7278cf3c5312ca3301";
+    homebrew-cask = {
+      url = "github:Homebrew/homebrew-cask/9c385c70b6c94c8d8f55817eca2482176c60c6d5";
+      flake = false;
     };
 
     # Hex, local voice dictation, with its home-manager module used in
@@ -96,121 +101,96 @@
     let
       inherit (nixpkgs) lib;
 
-      systems = [ "x86_64-linux" ];
-      forAllSystems = lib.genAttrs systems;
+      # What nixpkgs allows and adds, on every machine.
+      nixpkgsConfig = {
+        overlays = [ (import ./overlays.nix inputs) ];
+        config = {
+          allowUnfreePredicate = import ./lib/unfree.nix lib;
 
-      overlays = [ (import ./overlays.nix inputs) ];
-
-      pkgsFor =
-        system:
-        import nixpkgs {
-          inherit system overlays;
-          config = {
-            allowUnfreePredicate = import ./lib/unfree.nix lib;
-
-            # androidenv reads this directly; lib/unfree.nix alone does not
-            # open it. Set here, beside the allowlist, as acceptance of the SDK terms.
-            android_sdk.accept_license = true;
-          };
+          # androidenv reads this directly; lib/unfree.nix alone does not
+          # open it. Set here, beside the allowlist, as acceptance of the SDK terms.
+          android_sdk.accept_license = true;
         };
+      };
 
-      # ---------------------------------------------------------- system ---
-      # Two machines, one set of modules. `./system` is everything shared;
-      # the machine file beside it holds the facts true of that machine and
-      # no other, including which hardware module to import — xps13.nix and
-      # desktop.nix contradict each other and cannot both be in ./system.
-      #
-      # home-manager comes along as a NixOS module so `nixos-rebuild switch`
-      # does both halves.
-      #
-      # `utm`, the UTM guest on the Mac mini, is the same modules on
-      # aarch64-linux (Apple Silicon); mkMachineFor takes the platform.
-      mkMachineFor =
-        system: machine:
-        lib.nixosSystem {
-          inherit system;
-          specialArgs = { inherit inputs; };
+      # The start of every machine: hosts/common, plus what only it has in
+      # hosts/<name>.
+      host = name: {
+        imports = [
+          ./hosts/common
+          ./hosts/${name}
+        ];
+        networking.hostName = name;
+        nixpkgs = nixpkgsConfig;
+        # The nixstart commit, for `nixos-version --json` and `darwin-version --json`
+        # ("<rev>-dirty" when applied from uncommitted changes).
+        system.configurationRevision = self.rev or self.dirtyRev or null;
+      };
+
+      specialArgs = { inherit inputs; };
+
+      # home-manager as a module, so one switch does both halves.
+      homeManager = {
+        home-manager = {
+          useGlobalPkgs = true;
+          useUserPackages = true;
+          backupFileExtension = "backup";
+          extraSpecialArgs = specialArgs;
+        };
+      };
+
+      forAllSystems =
+        f:
+        lib.genAttrs [ "x86_64-linux" "aarch64-darwin" ] (
+          system: f (import nixpkgs (nixpkgsConfig // { inherit system; }))
+        );
+    in
+    {
+      # sudo nixos-rebuild switch --flake ~/nixstart#<name>
+      nixosConfigurations = {
+        # The desktop: all of ./system and ./home.
+        laptop = lib.nixosSystem {
+          inherit specialArgs;
           modules = [
-            { nixpkgs.pkgs = pkgsFor system; }
+            (host "laptop")
             ./system
-            machine
             home-manager.nixosModules.home-manager
-            {
-              home-manager = {
-                useGlobalPkgs = true;
-                useUserPackages = true;
-                backupFileExtension = "backup";
-                extraSpecialArgs = { inherit inputs self; };
-              };
-            }
+            homeManager
           ];
         };
 
-      mkMachine = mkMachineFor "x86_64-linux";
-
-      laptop = mkMachine ./system/machine-laptop.nix;
-      studio = mkMachine ./system/machine-studio.nix;
-      utm = mkMachineFor "aarch64-linux" ./system/machine-utm.nix;
-    in
-    {
-      nixosConfigurations = {
-        inherit laptop studio utm;
-
-        # The VM: its own small config with none of the laptop's modules.
-        # nixos-rebuild switch --flake ~/nixstart#vm --target-host root@vm
-        vm = inputs.nixpkgs-vm.lib.nixosSystem {
-          system = "x86_64-linux";
-          modules = [ ./hosts/vm ];
-          specialArgs = {
-            rev = self.rev or self.dirtyRev or null;
-            inherit (inputs) rex;
-          };
+        # Headless, on the stable release, without ./system and ./home. From the
+        # laptop: nixos-rebuild switch --flake ~/nixstart#server --target-host root@server
+        server = inputs.nixpkgs-server.lib.nixosSystem {
+          inherit specialArgs;
+          modules = [ (host "server") ];
         };
       };
 
-      # The Mac mini: nix-darwin + home-manager, Homebrew casks for GUI apps
-      # (hosts/macmini, mac/README.md).
       # sudo darwin-rebuild switch --flake ~/nixstart#macmini
       darwinConfigurations.macmini = inputs.nix-darwin.lib.darwinSystem {
-        specialArgs = {
-          inherit inputs self;
-          user = "alex"; # the short name of the account made in Setup Assistant
-          rev = self.rev or self.dirtyRev or null;
-        };
+        inherit specialArgs;
         modules = [
-          ./hosts/macmini
+          (host "macmini")
+          inputs.nix-homebrew.darwinModules.nix-homebrew
           home-manager.darwinModules.home-manager
-          {
-            home-manager = {
-              useGlobalPkgs = true;
-              useUserPackages = true;
-              backupFileExtension = "backup";
-              extraSpecialArgs = { inherit inputs self; };
-            };
-          }
+          homeManager
         ];
       };
 
-      formatter = forAllSystems (system: (pkgsFor system).nixfmt);
+      formatter = forAllSystems (pkgs: pkgs.nixfmt);
 
-      devShells = forAllSystems (
-        system:
-        let
-          pkgs = pkgsFor system;
-        in
-        {
-          # Working on this repository itself. `pkgs.home-manager` is
-          # qualified: a bare `home-manager` would be the flake input.
-          nix = pkgs.mkShellNoCC {
-            packages = [
-              pkgs.nixd
-              pkgs.nixfmt
-              pkgs.home-manager
-              pkgs.sops
-              pkgs.age
-            ];
-          };
-        }
-      );
+      # Working on this repository itself.
+      devShells = forAllSystems (pkgs: {
+        nix = pkgs.mkShellNoCC {
+          packages = with pkgs; [
+            nixd
+            nixfmt
+            home-manager
+            sops
+            age
+          ];
+        };
+      });
     };
 }
