@@ -81,7 +81,6 @@ Option is the Win key on the Keychron.
 | Workspace | Apps |
 | --- | --- |
 | 1 | Live |
-| 2 | TONEX |
 | 3 | Chrome |
 | 4 | Rex, Claude, ChatGPT |
 | 5 | Calendar |

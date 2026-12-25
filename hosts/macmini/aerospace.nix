@@ -54,10 +54,6 @@ let
     "if".app-id = appId;
     run = [ "move-node-to-workspace ${toString n}" ];
   };
-  assignByName = name: n: {
-    "if".app-name-regex-substring = name;
-    run = [ "move-node-to-workspace ${toString n}" ];
-  };
 in
 {
   services.aerospace = {
@@ -191,9 +187,6 @@ in
             "move-node-to-workspace 1"
           ];
         }
-
-        # 2: TONEX standalone.
-        (assignByName "TONEX" 2)
 
         # 3: browsers.
         (assign "com.google.Chrome" 3)
