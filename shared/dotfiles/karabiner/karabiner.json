@@ -2047,6 +2047,62 @@
                 ]
               }
             ]
+          },
+          {
+            "description": "Mouse, as on Linux: Ctrl+click opens in a new tab or adds to the selection, and a plain right-click opens the menu in terminals even when a program like Claude Code has the mouse",
+            "manipulators": [
+              {
+                "type": "basic",
+                "from": {
+                  "pointing_button": "button1",
+                  "modifiers": {
+                    "mandatory": [
+                      "control"
+                    ],
+                    "optional": [
+                      "any"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "pointing_button": "button1",
+                    "modifiers": [
+                      "left_command"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "pointing_button": "button2",
+                  "modifiers": {
+                    "optional": [
+                      "any"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "pointing_button": "button2",
+                    "modifiers": [
+                      "left_shift"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.superlogical\\.rex",
+                      "^com\\.mitchellh\\.ghostty$",
+                      "^com\\.apple\\.Terminal$"
+                    ]
+                  }
+                ]
+              }
+            ]
           }
         ]
       },

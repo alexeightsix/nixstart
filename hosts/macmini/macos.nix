@@ -53,6 +53,8 @@ in
       InitialKeyRepeat = 15;
       # The mouse wheel scrolls the way it does on Linux.
       "com.apple.swipescrolldirection" = false;
+      # Clicking beside a scroll bar's handle jumps there, as in GTK.
+      AppleScrollerPagingBehavior = true;
       # No animation when windows open or a workspace changes. home.nix also
       # turns on Reduce Motion, for the slide between Spaces.
       NSAutomaticWindowAnimationsEnabled = false;
@@ -60,6 +62,9 @@ in
       NSAutomaticQuoteSubstitutionEnabled = false;
       NSAutomaticDashSubstitutionEnabled = false;
     };
+
+    # Clicking the wallpaper doesn't push every window away.
+    WindowManager.EnableStandardClickToShowDesktop = false;
 
     # Screenshots from the built-in tool (Cmd+Shift+4) land here, not on the desktop.
     screencapture.location = "~/Pictures/Screenshots";
