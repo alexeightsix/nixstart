@@ -78,9 +78,12 @@ save_key() {
   local key
   /usr/bin/open "https://login.tailscale.com/admin/settings/keys"
   echo "In the page: Generate auth key, turn on Reusable and Ephemeral, then Generate key."
-  read -rsp "Paste it here (it stays hidden): " key
-  echo
-  [[ $key == tskey-auth-* ]] || { echo "That isn't a Tailscale auth key."; return 1; }
+  while true; do
+    read -rsp "Paste it here and press Enter (it stays hidden): " key
+    echo
+    key=$(grep -oE 'tskey-auth-[A-Za-z0-9-]+' <<<"$key" | head -1) && break
+    echo "That isn't a Tailscale auth key: it starts with tskey-auth-. Try again."
+  done
   mkdir -p "$(dirname "$tskey")"
   (umask 077; printf '%s' "$key" >"$tskey")
   echo "Saved. New Orbs join Tailscale by themselves."
