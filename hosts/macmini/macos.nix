@@ -68,6 +68,8 @@ in
       InitialKeyRepeat = 15;
       # The mouse wheel scrolls the way it does on Linux.
       "com.apple.swipescrolldirection" = false;
+      # F1 to F12 are F-keys; volume and the rest are with Fn.
+      "com.apple.keyboard.fnState" = true;
       # Clicking beside a scroll bar's handle jumps there, as in GTK.
       AppleScrollerPagingBehavior = true;
       AppleShowScrollBars = "Always";

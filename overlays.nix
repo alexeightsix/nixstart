@@ -31,6 +31,7 @@ inputs: final: prev: {
 
   computer-use-linux = final.callPackage ./packages/computer-use-linux { };
   neural-amp-modeler = final.callPackage ./packages/neural-amp-modeler { };
+  midi-volume = final.callPackage ./packages/midi-volume { };
 
   disbar = final.callPackage ./packages/disbar { };
   rustyfiles = final.callPackage ./packages/rustyfiles { };

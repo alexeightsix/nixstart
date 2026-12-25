@@ -38,6 +38,17 @@ in
       || echo "Blue Yeti not found; left the microphone as it was" >&2
   '';
 
+  # The MPK mini's far right knob (CC 77) is the Mac's volume.
+  launchd.user.agents.midi-volume.serviceConfig = {
+    ProgramArguments = [
+      "${pkgs.midi-volume}/bin/midi-volume"
+      "MPK mini"
+      "77"
+    ];
+    RunAtLoad = true;
+    KeepAlive = true;
+  };
+
   homebrew.casks = [
     # Live 12 Suite, your licence (authorize in the app or
     # with an offline .auz from the Ableton account). 12.4.17.

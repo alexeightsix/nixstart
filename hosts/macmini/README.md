@@ -39,6 +39,8 @@
 
 **Volume slider and keys:** open **Proxy Audio Device Settings**, pick Scarlett Solo USB as its output, then choose **Proxy Audio Device** as the Mac's output (menu bar or `SwitchAudioSource -s "Proxy Audio Device"`). Live stays on the Scarlett. If it crackles, make its buffer larger. To go back: `SwitchAudioSource -s "Scarlett Solo USB"`.
 
+**Volume knob:** the far right knob on the MPK mini.
+
 | Plug-in | Install with |
 | --- | --- |
 | Steven Slate Drums 5, EZdrummer 3 | `hosts/macmini/drums.sh` ([SSD5 notes](ssd5/README.md)) |
@@ -65,6 +67,9 @@ Option is the Win key on the Keychron.
 | Option+Q | Close the window or app |
 | Command+F4 | Quit the app |
 | Option+D, or Ctrl+D outside terminals | Tinycast |
+| Ctrl+Option+1 to 0, in the VM | Switch the Mac's workspace |
+| F11 | Full screen |
+| Fn+F-key | Volume, brightness, media |
 | Option+Enter | Rex |
 | Option+A | Workspace 4 |
 | Option+E | Finder |
