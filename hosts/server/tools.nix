@@ -20,6 +20,7 @@ in
     bun
     nodejs # npm comes with nodejs
     claude-code
+    codex # the migrated sessions in ~/.codex: codex resume
     git
     uv # for brief (brief.nix): its summaries, and working on it
   ]);

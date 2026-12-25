@@ -24,7 +24,7 @@ What the backup drive holds under `hosts/`:
 
 - **Backup checked** read-only before anything was erased. (Not compared with the Google Drive copies.)
 - **Server installed** on the SN770 from the live ISO: `install.sh server /dev/nvme0n1`, then `nixos-install --flake .#server`. Deviation from the original plan: the SATA disks stayed plugged in (the Backup disk stayed unmounted and was not written to during the install).
-- **Swap is 4 GB**: `hosts/server/default.nix` declares one `/var/lib/swapfile` of `4 * 1024` MiB. Not yet checked on a running system.
+- **Swap is 4 GB**: `hosts/server/default.nix` declares one `/var/lib/swapfile` of `4 * 1024` MiB; `swapon --show` confirmed it on the running server.
 - **Secure Boot is off** (the owner confirmed). The "Linux Boot Manager" entry is first in the boot order.
 - **Config committed to `main`:** `hosts/server/{default,hardware,detected}.nix`.
 - **Files copied onto the new disk:**
@@ -38,41 +38,42 @@ What the backup drive holds under `hosts/`:
   - `my-app` and `dogfood-app` are **backup-only** at the owner's choice.
 - Ignore the missing `dev/agent-widgets` and `dev/test/roles-demo-tmp` folders. They were not in the VM image, and the owner said to ignore them.
 
+## Done (2026-12-25, on the booted server)
+
+- **Backup drive** is mounted at `/mnt/backup` (btrfs, rw) and holds `hosts/{desktop-wipe-2026-12-25,laptop,legacy,vm}`.
+- **The server backs itself up** (`hosts/server/backup.nix`): `backup-server.timer` runs daily. It mirrors `/home/server` and `/root` into the subvolume `hosts/server/current`, then takes a read-only snapshot in `hosts/server/snapshots/`, keeping the last 30. The first run made `2026-12-25T193652Z` (3.7 GB home, 59 MB root).
+- **Codex** is in `hosts/server/tools.nix`.
+- **The password** for `server` was changed (it was `changeme`). **The console logs in as `server` by itself** (`services.getty.autologinUser`), since there is no screen manager.
+- **The old Windows Codex sessions** (145 files, 665 MB) are in `/home/server/codex-desktop-sessions/`, kept apart from `~/.codex`.
+- **Checked:** swap is 4 GB. `claude --resume` works under `/home/server` (23 project folders in `~/.claude/projects`). `git -C ~/dev/test/blockwire-framework worktree list` lists them; 10 are prunable `/tmp` scratchpads.
+- **The VM had no Codex sessions to migrate:** its `.codex` (on the server and in `hosts/vm/home-vm/` on the backup) holds only lock files. There is no Codex login (`~/.codex/auth.json`); run `codex login` if you want Codex.
+
 **Gotcha for `install.sh`:** do not pass `/dev/disk/by-id/…`. It names partitions `${DEVICE}p1` for any path containing `nvme`, which is wrong for by-id links (`…-part1`). Pass `/dev/nvme0n1` after checking the serial with `lsblk -dno NAME,SERIAL`. It also exits 1 after a successful install, because its last line is `[ $KEEP_HOME -eq 1 ] && echo …`.
 
 ## Resuming the old sessions on the server
 
-Not tested yet. The server had not booted when this was written.
-
 - **Claude Code** (`claude-code` is in `hosts/server/tools.nix`). Sessions are listed per working folder, so `cd` into the project first, then `claude --resume`. The 13 migrated project folders in `~/.claude/projects/` map to these directories under `/home/server`: `~` itself, `dev/nixstart`, `dev/nixstart` subfolders (agent-roles, blockwire-workspace, bookmarks, compose-logs, wtf), `dev/test`, `dev/test/blockwire-framework` (plus its `.claude/worktrees/release` worktree) and `dev/test/my-app`. Two have no folder on disk: `dev/agent-widgets` and `dev/test/roles-demo-tmp` (not in the VM image, ignore them).
 - **Login.** The Claude login may need doing again. It was not confirmed that a login file came across (`~/.claude/.credentials.json`), and expired logins are likely. Ask the owner to sign in. Never put credentials anywhere shared.
 - **Root's sessions** (for the brief bot) are in `/root/.claude` and resume from `/root/brief`.
-- **Codex** was not found in the server's system packages, so install it before `codex resume`. The migrated Codex sessions are already in `~/.codex`.
+- **Codex** is installed, but the VM had no Codex sessions, so there is nothing to resume.
 - **Not rewritten:** the `.agentsview` databases still contain `/home/vm` paths, and conversation text inside the sessions still mentions `/home/vm`. Resuming works from the `cwd` fields, which were rewritten (223 session files).
-- **The old Windows Codex history** is separate: see "Left" item 6.
+- **The old Windows Codex history** is separate, in `/home/server/codex-desktop-sessions/`.
 - **Original copy:** if a session looks wrong, the untouched originals (with `/home/vm` paths) are in `hosts/vm/home-vm/` on the backup drive.
 
 ## Left
 
 Run these on the booted server, in order.
 
-1. **First boot.** Log in as `server` (password `changeme`) and run `shared/password.sh`.
-2. **Tailscale.** `sudo tailscale up --ssh --hostname=server`. Put the server's address (`tailscale ip -4`) and host key (`/etc/ssh/ssh_host_ed25519_key.pub`) in `system/services/tailscale.nix`, commit, and apply from the laptop (`nixos-rebuild switch --flake ~/nixstart#server --target-host root@server`). Remove the old `vm` machine in the Tailscale admin console.
-3. **Check the backup drive.** `backup.nix` mounts it by UUID at `/mnt/backup` (`nofail`). Check `findmnt /mnt/backup` (btrfs, rw), `ls /mnt/backup/hosts`, then `sudo smbpasswd -a server` for the read-only share.
-4. **Back up the server to the backup drive.** Add a daily systemd timer in `hosts/server/backup.nix` that rsyncs `/home/server` and `/root` to `/mnt/backup/hosts/server/`, the way the laptop pushes to `hosts/laptop`. Skip it when `/mnt/backup` isn't mounted (`ConditionPathIsMountPoint`). Exclude caches (`.cache`, `go/pkg`, `.npm`, `node_modules`, `target`), and take a read-only btrfs snapshot after each run so deletions can be undone. Test one run.
-5. **Check the migrated state.**
-   - `swapon --show` lists one 4 GB `/var/lib/swapfile`.
-   - `claude --resume` opens the old sessions in `~/dev/nixstart` (`claude-code` is in `hosts/server/tools.nix`). `codex` was **not** found in the server's system packages, so `codex resume` needs it installed first (the sessions are already in `~/.codex`).
-   - `git -C ~/dev/test/blockwire-framework worktree list` lists the worktrees. About ten `/tmp/…/scratchpad` entries are expected to be prunable (`git worktree prune` is optional).
-   - If the Claude or Codex logins have expired, ask the owner to sign in again. Never put credentials anywhere shared.
-6. **Old Windows Codex sessions.** Copy `/mnt/backup/hosts/desktop-wipe-2026-12-25/Backup/codex-sessions-2026-12-25/` to `/home/server/codex-desktop-sessions/` to browse. It is a separate history, so do not merge it into `~/.codex`.
-7. **Unpushed work.** The blockwire worktrees have uncommitted files (2 to 22 per checkout; they are on the server disk and in `hosts/vm/`). Ask the owner before committing or pushing them.
-8. **Audio to the Mac mini** (once Tailscale is set up there: `ssh macmini`). Read `hosts/macmini/README.md` and `home.nix`. Its `~/Audio` is a link to the Google Drive folder `Other computers/My Computer/dev`, which was the old desktop's `Desktop/dev`; it syncs both ways, with Keep Downloaded on. Projects already there (demo1, beat3 Dry, LiveGuitar, Clips, FreeBass, Live Recordings, vicentino-love-you, User Library) don't need copying, but check they're complete against the backup. Copy from `hosts/desktop-wipe-2026-12-25/Audio/` (the old home folder's layout):
+1. **Tailscale.** `sudo tailscale up --ssh --hostname=server`. Put the server's address (`tailscale ip -4`) and host key (`/etc/ssh/ssh_host_ed25519_key.pub`) in `system/services/tailscale.nix`, commit, and apply from the laptop (`nixos-rebuild switch --flake ~/nixstart#server --target-host root@server`). Remove the old `vm` machine in the Tailscale admin console.
+2. **Samba password**, for the read-only share of the backup drive: `sudo smbpasswd -a server`.
+3. **Power-on after a power cut.** In the BIOS (MSI: Settings > Advanced > Power Management), set Restore after AC Power Loss to Power On. Everything after that needs no one: the boot menu times out in 5 s, nothing is encrypted, the backup drive is `nofail`, and the console logs in as `server` on its own.
+4. **Unpushed work.** The blockwire worktrees have uncommitted files (2 to 22 per checkout; they are on the server disk and in `hosts/vm/`). Ask the owner before committing or pushing them.
+5. **Audio to the Mac mini** (once Tailscale is set up there: `ssh macmini`). Read `hosts/macmini/README.md` and `home.nix`. Its `~/Audio` is a link to the Google Drive folder `Other computers/My Computer/dev`, which was the old desktop's `Desktop/dev`; it syncs both ways, with Keep Downloaded on. Projects already there (demo1, beat3 Dry, LiveGuitar, Clips, FreeBass, Live Recordings, vicentino-love-you, User Library) don't need copying, but check they're complete against the backup. Copy from `hosts/desktop-wipe-2026-12-25/Audio/` (the old home folder's layout):
    - **Into `~/Audio`:** `Desktop/Sessions`, `Desktop/Song Ideas`, `Desktop/Templates`, the loose `Desktop/*.mp3`, `moon-midi.mid`, `Downloads/level-check`, `Documents/Ableton/Live Recordings`, `Documents/Sound Recordings` and `Documents/RipX`. Keep each folder's name, and skip anything already there with the same name and size.
    - **Ableton User Library:** merge `Documents/Ableton/User Library` into the Mac's User Library. Ask Live where it is (Settings → Library).
    - **Presets into each app's own folder on the Mac** (look up each location; don't guess): TONEX tones from `Documents/IK Multimedia`, NAM captures from `Documents/NAM` and `AppData/Roaming/TONE3000`, and the SSD5 kits (`Desktop/moon-ssd5.ssd5kit`, `Desktop/SSD5/ssd5-settings.ssd5kit`). Installers are listed in `hosts/macmini/audio.sh` and `drums.sh`.
    - **Don't** copy `AppData/Roaming/Ableton` (old preferences) or `Documents/Codex` (agent scratch renders that duplicate `beat3 Dry`).
    - Then open a few sets in Live on the Mac and check for missing samples.
-9. **Report back:** for each repo, what was uncommitted, what you pushed (commit hashes) and anything you couldn't push. For sessions, how many from each source and where you put them. For audio, what you copied to the Mac and anything missing.
+6. **Report back:** for each repo, what was uncommitted, what you pushed (commit hashes) and anything you couldn't push. For sessions, how many from each source and where you put them. For audio, what you copied to the Mac and anything missing.
 
 Rules: never rebuild from `/etc/nixos`. Push to `main`. The one exception is `vm-work-2026-12-25`, a branch made at the owner's request so its conflicts can be resolved in PR #1.
