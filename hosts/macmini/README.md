@@ -44,22 +44,6 @@
 | HALion Sonic, Groove Agent SE, Iconica Sketch | Steinberg Download Assistant |
 | Neural Amp Modeler, TONE3000, TDR Nova, Valhalla Supermassive, Youlean Loudness Meter, Splice | `hosts/macmini/setup.sh` |
 
-## Copy from the old PC before wiping it
-
-| What | Where |
-| --- | --- |
-| User Library | `Documents\Ableton\User Library` |
-| SSD5 kits | `Desktop\SSD5\ssd5-settings.ssd5kit`, `moon-ssd5.ssd5kit`, `SSD5Library\DrumKitPresets\User.lib\test.ssd5kit`, `Desktop\moon-midi.mid` |
-| a2 | `Desktop\Ableton`: push all branches and the uncommitted work in the daw-foundation, daw-guest-driver and daw-interface worktrees; copy `.lead` |
-| Scripts | `fixvel.py`, `trimtakes.py` in `AppData\Local\Temp\claude\s\780451606835\scratchpad` |
-| Tones | `Documents\IK Multimedia\TONEX`, `Documents\NAM`, `%APPDATA%\TONE3000\Presets` and `LocalModels` |
-| Ideas and masters | `Desktop\Song Ideas`, `Sound Recordings`, `Downloads\level-check`, RipX rips, EZdrummer user presets |
-| `root@server` | `/root/brief` with `secrets/`, `/var/lib/brief`, `/var/lib/signal-cli`, root's Claude login, `~/dev`, `~/test` |
-
-- In sets that point at `C:\…\Documents\Codex\…`, run **File → Collect All and Save** first.
-- Revoke the Claude token pasted into a session on December 16.
-- Don't copy Codex's `auth.json` or the vault's credential notes.
-
 ## Keys
 
 Option is the Win key on the Keychron.
