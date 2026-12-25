@@ -33,5 +33,10 @@
 
 **Saved text for scripts:** `saved-text set`, then `saved-text type` or `saved-text print`
 
+**TV and PS5** (`$mod+d`: TV On, TV Off, Switch to Laptop, Switch to PS5, PS5 Off):
+
+1. Run `tv pair ADDRESS` with the TV's IP address, and accept on the TV. If the laptop is plugged into it, add its port: `tv pair ADDRESS hdmi2`.
+2. On the PS5: Settings → System → Remote Play → **Link Device**. Run `tv ps5-link` and type its code.
+
 **Apply changes:** `hosts/laptop/apply.sh`, then reboot. `hosts/laptop/apply.sh switch` applies
 them right away.

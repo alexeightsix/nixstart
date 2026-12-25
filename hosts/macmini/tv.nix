@@ -1,37 +1,6 @@
-# The LG TV and the PS5: the `tv` command, and its apps for Tinycast.
+# The LG TV and the PS5: the `tv` command (packages/tv), and its apps for Tinycast.
 { lib, pkgs, ... }:
 let
-  # `tv on`, `tv off`, `tv hdmi1`: the LG TV, over the network (tv.py). HDMI
-  # alone can't do it, since macOS has no way to send the TV commands over the cable.
-  tvScreen = pkgs.runCommandCC "tv-screen" { } ''
-    mkdir -p $out/bin
-    $CC -Wall -framework ApplicationServices ${./tv-screen.c} -o $out/bin/tv-screen
-  '';
-  playactor = pkgs.callPackage ./playactor.nix { };
-  # The link is a key to the PS5, in ~/.config/playactor, readable by you only and
-  # never in the repo. tv.py does the waking.
-  tv = pkgs.writeShellScriptBin "tv" ''
-    ps5() {
-      umask 077
-      ${lib.getExe playactor} "$@" --ps5 --timeout 10000
-    }
-    case "$1" in
-      ps5-link) ps5 login; exit ;;
-      ps5-off)
-        # For a while after it starts, the PS5 refuses.
-        for _ in 1 2 3 4 5; do
-          ps5 standby --no-auth && exit
-          sleep 4
-        done
-        exit 1
-        ;;
-      monitor) exec ${tvScreen}/bin/tv-screen off ;;
-      mac) ${tvScreen}/bin/tv-screen on ;;
-      mirror) ${tvScreen}/bin/tv-screen mirror || exit 1 ;;
-    esac
-    exec ${pkgs.python3.withPackages (p: [ p.aiowebostv ])}/bin/python3 ${./tv.py} "$@"
-  '';
-
   # An app for Tinycast, which lists apps, that runs a script. Compiled, since macOS
   # only offers a real program access to the home network.
   app =
@@ -69,7 +38,7 @@ let
       ps5-off) what="The PS5" ;;
       *) what="The TV" ;;
     esac
-    ${tv}/bin/tv "$TV_COMMAND" ||
+    ${lib.getExe pkgs.tv} "$TV_COMMAND" ||
       /usr/bin/osascript -e "display notification \"$what did not answer.\" with title \"TV\""
   '';
   tvApp =
@@ -80,7 +49,7 @@ let
 in
 {
   environment.systemPackages = [
-    tv
+    pkgs.tv
     tvOn
     (tvApp "TV Off" "off")
     (tvApp "Switch to Mac" "mac")

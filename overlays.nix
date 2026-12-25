@@ -34,6 +34,7 @@ inputs: final: prev: {
 
   disbar = final.callPackage ./packages/disbar { };
   saved-text = final.callPackage ./packages/saved-text { };
+  tv = final.callPackage ./packages/tv { };
   backup-dev = final.callPackage ./packages/backup-dev { };
 
   # Discord 1.0.171 dropped the legacy module updater, so it no longer looks in

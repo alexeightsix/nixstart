@@ -16,7 +16,7 @@ in
     ./capso.nix
     ./audio.nix
     ./macos.nix
-    ./tv
+    ./tv.nix
     ../common/fonts.nix
     ../common/zsh.nix
   ];

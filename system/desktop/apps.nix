@@ -3,6 +3,7 @@
 {
   environment.systemPackages = with pkgs; [
     saved-text # a text from the keyring, for scripts
+    tv # the LG TV and the PS5, also in the launcher
     # browsers (Firefox comes from programs.firefox below)
     google-chrome
 
