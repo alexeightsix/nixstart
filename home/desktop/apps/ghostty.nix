@@ -18,8 +18,8 @@
   ...
 }:
 let
-  cfg = config.nixstart.home;
-  shader = cfg.desktop.ghosttyShader;
+  shader = config.nixstart.home.desktop.ghosttyShader;
+  shaders = ../../../shared/dotfiles/ghostty/shaders;
 
   # Ghostty is built against its own nixpkgs pin (see flake.nix), but GL
   # drivers are loaded at runtime from /run/opengl-driver, which is the
@@ -72,40 +72,24 @@ in
     # one this configures cannot drift apart.
     package = ghosttyPackage;
 
-    settings = {
+    settings = import ./ghostty-look.nix // {
       app-notifications = "no-clipboard-copy";
-
-      background-blur = 10;
-      background-opacity = 0.95;
 
       clipboard-paste-protection = false;
       clipboard-trim-trailing-spaces = true;
       confirm-close-surface = true;
-      copy-on-select = "clipboard";
 
-      cursor-style = "bar";
-      cursor-style-blink = false;
-
-      font-family = "JetBrainsMono Nerd Font";
-      font-feature = [
-        "-dlig"
-        "-calt"
-        "-liga"
-      ];
       font-size = 10;
 
       gtk-tabs-location = "bottom";
       gtk-wide-tabs = false;
 
       minimum-contrast = 1.1;
-      mouse-hide-while-typing = true;
 
       quit-after-last-window-closed = true;
       quit-after-last-window-closed-delay = "15s";
 
       scrollback-limit = 10000000;
-      shell-integration-features = "no-cursor";
-      theme = "Rose Pine";
 
       window-decoration = false;
       window-padding-balance = true;
@@ -116,10 +100,10 @@ in
 
       # Absolute store path, so the shader and the line naming it move
       # together.
-      custom-shader = lib.mkIf (shader != null) "${cfg.dotfiles}/ghostty/shaders/${shader}.glsl";
+      custom-shader = lib.mkIf (shader != null) "${shaders}/${shader}.glsl";
 
-      # Ghostty's own tabs and splits, driven by the tmux bindings in
-      # home/shell/tmux.nix so the muscle memory is one set of keys whether
+      # Ghostty's own tabs and splits, driven by tmux's bindings
+      # so the muscle memory is one set of keys whether
       # or not a multiplexer is running. tmux window -> Ghostty tab,
       # tmux pane -> Ghostty split.
       #
@@ -192,7 +176,7 @@ in
   # Both tracked shaders are installed, not just the selected one, so
   # switching is an option change rather than a file copy.
   xdg.configFile = {
-    "ghostty/shaders/bloom.glsl".source = "${cfg.dotfiles}/ghostty/shaders/bloom.glsl";
-    "ghostty/shaders/water.glsl".source = "${cfg.dotfiles}/ghostty/shaders/water.glsl";
+    "ghostty/shaders/bloom.glsl".source = "${shaders}/bloom.glsl";
+    "ghostty/shaders/water.glsl".source = "${shaders}/water.glsl";
   };
 }

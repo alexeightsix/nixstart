@@ -1,45 +1,38 @@
 # The graphical applications.
+{ pkgs, ... }:
 {
-  lib,
-  pkgs,
-  ...
-}:
-{
-  # Filtered to what the platform has: Slack, Discord and Zoom ship x86_64
-  # Linux builds only, so utm (aarch64, the Mac's VM) goes without them.
-  environment.systemPackages = lib.filter (lib.meta.availableOn pkgs.stdenv.hostPlatform) (
-    with pkgs;
-    [
-      # browsers (Firefox comes from programs.firefox below)
-      google-chrome
+  environment.systemPackages = with pkgs; [
+    saved-text # a text from the keyring, for scripts
+    tv # the LG TV and the PS5, also in the launcher
+    # browsers (Firefox comes from programs.firefox below)
+    google-chrome
 
-      # chat and meetings
-      slack
-      discord
-      zoom-us
-      teams-for-linux # Microsoft dropped its Linux client; this is the community wrapper
-      telegram-desktop
-      signal-desktop
+    # chat and meetings
+    slack
+    discord
+    zoom-us
+    teams-for-linux # Microsoft dropped its Linux client; this is the community wrapper
+    telegram-desktop
+    signal-desktop
 
-      # notes, api, db
-      obsidian
-      postman
-      beekeeper-studio
-      transmission_4
+    # notes, api, db
+    obsidian
+    postman
+    beekeeper-studio
+    transmission_4
 
-      # media and images
-      vlc
-      gimp
+    # media and images
+    vlc
+    gimp
 
-      # system
-      gnome-system-monitor
-      gnome-tweaks
-      gparted
-      filezilla
-      cameractrls
-      piper # the Logitech mouse configurator, with its ratbagd below
-    ]
-  );
+    # system
+    gnome-system-monitor
+    gnome-tweaks
+    gparted
+    filezilla
+    cameractrls
+    piper # the Logitech mouse configurator, with its ratbagd below
+  ];
 
   # The file manager. The module rather than `xfce.thunar` in the list
   # above: it is what registers the plugins and Thunar's own D-Bus and

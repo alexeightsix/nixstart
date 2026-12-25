@@ -214,12 +214,23 @@ stdenvNoCC.mkDerivation {
       } \
       --prefix PATH : /run/wrappers/bin:/run/current-system/sw/bin \
       --set PANEL_ASKPASS ${askpass} \
-      ${lib.optionalString (internalOutput != null) "--set PANEL_INTERNAL_OUTPUT ${lib.escapeShellArg internalOutput}"} \
+      ${
+        lib.optionalString (
+          internalOutput != null
+        ) "--set PANEL_INTERNAL_OUTPUT ${lib.escapeShellArg internalOutput}"
+      } \
       ${lib.optionalString (repo != null) "--set PANEL_REPO ${lib.escapeShellArg repo}"} \
       ${lib.optionalString (wallpapers != null) "--set PANEL_WALLPAPER_THUMBS ${thumbs}"}
   '';
 
-  passthru = { inherit binary deps cargoVendorDir overrideVendorCargoPackage; };
+  passthru = {
+    inherit
+      binary
+      deps
+      cargoVendorDir
+      overrideVendorCargoPackage
+      ;
+  };
 
   meta = {
     description = "Control panel: audio devices, laptop screen, NixOS rebuild and disk encryption";

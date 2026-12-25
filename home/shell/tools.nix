@@ -1,4 +1,4 @@
-# The small shell tools.
+# The command-line tools: shared/tools.json, and those with settings of their own.
 {
   config,
   lib,
@@ -16,10 +16,22 @@ let
   '';
 in
 {
+  # Tools without a `nix` attribute come from their programs.* modules, below and
+  # beside this file.
+  home.packages =
+    import ../../lib/tools.nix {
+      inherit lib pkgs;
+      wanted = t: t ? nix && (!(t ? language) || builtins.elem t.language cfg.languages);
+    }
+    ++ [
+      pkgs.vhs
+      pkgs.witr # "why is this running?": traces a process, port or container to its origin
+    ];
+
   # A store symlink rather than seeded like flameshot.ini: lazydocker
   # rewrites this file with its full defaults on exit, and the read-only
   # store path is what makes that write fail and keeps the setting.
-  xdg.configFile."lazydocker/config.yml".source = "${cfg.dotfiles}/lazydocker/config.yml";
+  xdg.configFile."lazydocker/config.yml".source = ../../shared/dotfiles/lazydocker/config.yml;
 
   programs.zoxide = {
     enable = true;
@@ -39,6 +51,6 @@ in
 
   programs.zsh.initContent = lib.mkMerge [
     (lib.mkOrder 1000 "source ${zoxideInit}")
-    "source ${cfg.shared}/zsh/functions.zsh"
+    "source ${../../shared/zsh/functions.zsh}"
   ];
 }

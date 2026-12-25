@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "brew-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795051546,
+        "narHash": "sha256-8qp8StbMuOtXNqnfLa2ABjB+pIdHJBax5LJCs2eMhKQ=",
+        "owner": "Homebrew",
+        "repo": "brew",
+        "rev": "3e47189a707c739ee1278a28a3b845f5834574e6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Homebrew",
+        "ref": "7.0.15",
+        "repo": "brew",
+        "type": "github"
+      }
+    },
     "coding-agents": {
       "inputs": {
         "flake-compat": "flake-compat",
@@ -245,6 +262,23 @@
         "type": "github"
       }
     },
+    "homebrew-cask": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798155063,
+        "narHash": "sha256-J5AAXc7SROTycdkRQKYhxF9JABktCl45ZENB2zbR6UA=",
+        "owner": "Homebrew",
+        "repo": "homebrew-cask",
+        "rev": "9c385c70b6c94c8d8f55817eca2482176c60c6d5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Homebrew",
+        "repo": "homebrew-cask",
+        "rev": "9c385c70b6c94c8d8f55817eca2482176c60c6d5",
+        "type": "github"
+      }
+    },
     "nix-darwin": {
       "inputs": {
         "nixpkgs": [
@@ -263,6 +297,25 @@
         "owner": "nix-darwin",
         "ref": "master",
         "repo": "nix-darwin",
+        "type": "github"
+      }
+    },
+    "nix-homebrew": {
+      "inputs": {
+        "brew-src": "brew-src"
+      },
+      "locked": {
+        "lastModified": 1795755327,
+        "narHash": "sha256-qpfNQ5tFivEE9t7CsQcir3FTCr6zYji53YS9pm3AzyA=",
+        "owner": "zhaofengli",
+        "repo": "nix-homebrew",
+        "rev": "b279e781fbfede43b2b20e7278cf3c5312ca3301",
+        "type": "github"
+      },
+      "original": {
+        "owner": "zhaofengli",
+        "repo": "nix-homebrew",
+        "rev": "b279e781fbfede43b2b20e7278cf3c5312ca3301",
         "type": "github"
       }
     },
@@ -298,7 +351,7 @@
         "type": "github"
       }
     },
-    "nixpkgs-vm": {
+    "nixpkgs-server": {
       "locked": {
         "lastModified": 1797808816,
         "narHash": "sha256-vJFigjmXHH8iHNqF5rExgZeRZktXNgyxaGLo+jFnY28=",
@@ -394,6 +447,26 @@
       "original": {
         "owner": "jeslie0",
         "repo": "npm-lockfile-fix",
+        "type": "github"
+      }
+    },
+    "orbs": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs-server"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798192135,
+        "narHash": "sha256-SAb15lJ7wXLy9b8IT/8xZ/TuP4TixAV3IO7p5kHOUeI=",
+        "owner": "alexeightsix",
+        "repo": "orbchestra",
+        "rev": "c6992610601d460156938a3c723da438c629483a",
+        "type": "github"
+      },
+      "original": {
+        "owner": "alexeightsix",
+        "repo": "orbchestra",
         "type": "github"
       }
     },
@@ -516,10 +589,10 @@
         ]
       },
       "locked": {
-        "lastModified": 1797883982,
-        "narHash": "sha256-PMagWZLYoebw1nVbPOkaR0i7EnpnfqS8SmvKY4l23R4=",
+        "lastModified": 1798065474,
+        "narHash": "sha256-mJdTPiEArASip9q7YkH3/cNtzQUdn/zAWI/bGW0VjRg=",
         "type": "tarball",
-        "url": "https://pkgs.superlogical.com/rex/nix/preview/1.1.0-preview.2.tar.gz"
+        "url": "https://pkgs.superlogical.com/rex/nix/preview/1.1.0-preview.4.tar.gz"
       },
       "original": {
         "type": "tarball",
@@ -552,9 +625,12 @@
         "ghostty": "ghostty",
         "hex": "hex",
         "home-manager": "home-manager_3",
+        "homebrew-cask": "homebrew-cask",
         "nix-darwin": "nix-darwin",
+        "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs_4",
-        "nixpkgs-vm": "nixpkgs-vm",
+        "nixpkgs-server": "nixpkgs-server",
+        "orbs": "orbs",
         "rex": "rex",
         "rex-wine": "rex-wine",
         "rose-pine-gtk-theme": "rose-pine-gtk-theme",

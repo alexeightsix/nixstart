@@ -6,9 +6,6 @@ inputs: final: prev: {
   };
   glow-rose-pine = final.callPackage ./packages/glow-rose-pine { };
 
-  # Only the desktop uses this (system/hardware/rgb.nix), but the overlay is
-  # machine-independent — the module that references it is what is gated.
-  fury-renegade-rgb = final.callPackage ./packages/fury-renegade-rgb { };
   rose-pine-gtk-theme = final.callPackage ./packages/rose-pine-gtk-theme {
     src = inputs.rose-pine-gtk-theme;
   };
@@ -22,8 +19,13 @@ inputs: final: prev: {
   android-sdk = final.callPackage ./packages/android-sdk { };
 
   # nixpkgs' Claude Code, with its alsa-lib LD_LIBRARY_PATH kept from the
-  # processes it starts (packages/claude-code). hosts/vm/tools.nix uses it too.
-  claude-code = final.callPackage ./packages/claude-code { inherit (prev) claude-code; };
+  # processes it starts (packages/claude-code). Linux only: the Mac's wrapper
+  # sets no LD_LIBRARY_PATH, so it has nothing to fix there.
+  claude-code =
+    if prev.stdenv.hostPlatform.isLinux then
+      final.callPackage ./packages/claude-code { inherit (prev) claude-code; }
+    else
+      prev.claude-code;
   claude-desktop = final.callPackage ./packages/claude-desktop { };
   # Hex from upstream's prebuilt binary; the flake input gives its module and
   # desktop entry (packages/hex).
@@ -39,6 +41,18 @@ inputs: final: prev: {
     craneLib = inputs.crane.mkLib final;
   };
 
+  computer-use-linux = final.callPackage ./packages/computer-use-linux { };
+  neural-amp-modeler = final.callPackage ./packages/neural-amp-modeler { };
+  midi-volume = final.callPackage ./packages/midi-volume { };
+
+  disbar = final.callPackage ./packages/disbar { };
+  rustyfiles = final.callPackage ./packages/rustyfiles { };
+  saved-text = final.callPackage ./packages/saved-text { };
+  healthcheck = final.callPackage ./packages/healthcheck { };
+  move-checkout = final.callPackage ./packages/move-checkout { };
+  rex-float = final.callPackage ./packages/rex-float { };
+  creds = final.callPackage ./packages/creds { };
+  tv = final.callPackage ./packages/tv { };
   backup-dev = final.callPackage ./packages/backup-dev { };
 
   # Discord 1.0.171 dropped the legacy module updater, so it no longer looks in
@@ -60,5 +74,4 @@ inputs: final: prev: {
       '';
     });
   };
-
 }

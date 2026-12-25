@@ -1,6 +1,6 @@
-# The whole zsh startup, for systems without home-manager: Windows
-# (windows/shell/zshrc) and the VM (hosts/vm/zsh.nix). NixOS machines with
-# home-manager get the same steps, in the same order, from home/shell/.
+# The whole zsh startup, for systems that do not take it from home/shell/:
+# the Mac and the server (hosts/common/zsh.nix). NixOS machines with home-manager
+# get the same steps, in the same order, from home/shell/.
 #
 # Set before sourcing: NIXSTART_SHARED, ZSH (oh-my-zsh), ZSH_CUSTOM (holding
 # themes/dracula.zsh-theme) and NIXSTART_ZSH_HIGHLIGHT (the plugin's file).

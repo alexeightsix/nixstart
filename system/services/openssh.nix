@@ -8,6 +8,8 @@
     openFirewall = false;
     settings = {
       PasswordAuthentication = lib.mkDefault false;
+      # The other way to be asked for a password.
+      KbdInteractiveAuthentication = lib.mkDefault false;
       PermitRootLogin = lib.mkDefault "no";
     };
   };

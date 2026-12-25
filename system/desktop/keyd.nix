@@ -12,10 +12,7 @@
 #
 # The one cost of overload(): a tap sends Escape on release rather than on
 # press, because until the key comes up keyd cannot know whether it is a tap.
-{
-  ...
-}:
-{
+_: {
   services.keyd = {
     enable = true;
     keyboards.default = {

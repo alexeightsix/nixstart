@@ -7,7 +7,7 @@
 
   systemd.user.services.backup-dev = {
     Unit = {
-      Description = "Back up ~/dev to the VM (rsync, one way)";
+      Description = "Back up ~/dev to the server (rsync, one way)";
       After = [ "network-online.target" ];
     };
     Service = {
@@ -20,7 +20,7 @@
   };
 
   systemd.user.timers.backup-dev = {
-    Unit.Description = "Back up ~/dev to the VM at login and hourly";
+    Unit.Description = "Back up ~/dev to the server at login and hourly";
     Timer = {
       # A couple of minutes after login, once the network (and Tailscale) is
       # up, then an hour after each run.

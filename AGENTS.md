@@ -1,5 +1,7 @@
 # Notes for agents working in this repository
 
+`shared/agents.md` applies here too: how to ask the user for something, among others.
+
 ## New programs go in the launcher
 
 Every new program added here must be reachable from the launcher: vicinae
@@ -46,13 +48,13 @@ and hand the apply back to them.
 A full rebuild is the `sync-nix` sequence (`home/shell/aliases.nix`), every
 time, not just a switch of the current lockfile:
 
-1. `nix flake update --flake ~/nixstart`, so every input, including the
+1. `nix flake update --flake ~/dev/nixstart`, so every input, including the
    custom packages, moves to its latest master
 2. `agent-apply` (below), never `nixos-rebuild` or the `rebuild` alias
 3. `pi update --extensions`
 4. Garbage collection: `sudo nix-collect-garbage --delete-older-than 30d`
 5. Check the result. `agent-apply` restarts vicinae itself
-   (`scripts/apply/apply.sh`): vicinae caches each entry's `Exec`, which is
+   (`hosts/xps/apply.sh`): vicinae caches each entry's `Exec`, which is
    a store path, so until it restarts it keeps running the old build.
 
 To apply:
@@ -61,7 +63,7 @@ To apply:
     agent-apply test      # live, leaving the boot menu alone
 
 Why it is done this way (the long version is at the top of
-`scripts/apply/agent-apply.sh`):
+`hosts/xps/agent-apply.sh`):
 
 - **It outlives your terminal.** Activation can restart X, which kills every
   terminal on it, yours included, and a rebuild still running in one. The
@@ -76,9 +78,9 @@ Why it is done this way (the long version is at the top of
 tmux is not installed on this machine. `agent-apply` carries its own copy for
 the detached session, so do not reach for `tmux` directly.
 
-## Settings Windows uses too go in `shared/`
+## Settings other machines use too go in `shared/`
 
 zsh, aliases, Atuin, git, Neovim and the command-line tool list are read by
-NixOS, Windows and the VM from `shared/` (see `shared/README.md`). Change them
+NixOS, the Mac and the server from `shared/` (see `shared/README.md`). Change them
 there, not in `home/`, and add a new command-line tool to `shared/tools.json`
 unless it only makes sense on Linux.

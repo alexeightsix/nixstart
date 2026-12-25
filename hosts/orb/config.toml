@@ -1,0 +1,29 @@
+# The Orbs: https://github.com/alexeightsix/orbchestra. Linked to ~/.config/orbs/config.toml on
+# the Mac and the server, so an edit applies at once. The laptop gets it at a rebuild, with
+# its own cpu and memory (nixstart.system.orbs in hosts/xps/default.nix).
+
+open = "mkdir -p ~/dev; cd ~/dev; claude" # what a tab opens, where projects go; leaving it gives you the shell
+flake = "github:alexeightsix/nixstart"
+user = "server"
+uid = 501
+tailscale = true
+authorized_keys = ["~/.ssh/id_ed25519.pub"]
+
+# The shared logins (packages/creds). Copies: what an agent does to them stays in its Orb.
+[copy]
+"~/Creds/home" = "~"
+"~/Creds/env" = "~/Creds/env"
+
+# On the Mac. All Orbs share these cores and MiB.
+[orbstack]
+machine = "orb"
+cpu = 10
+memory = 8192
+busy_app = "Live" # while Ableton Live is open, they get busy_cpu cores
+busy_cpu = 4
+
+# On the server. 0 is all it can spare.
+[incus]
+machine = "orb-incus"
+cpu = 0
+memory = 0

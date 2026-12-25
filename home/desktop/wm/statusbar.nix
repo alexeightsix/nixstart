@@ -63,13 +63,7 @@ let
 
   # Rex (home/dev/rex.nix): the laptop's server and the ssh hosts saved on it,
   # and the Windows client (rex-wine) that shows them.
-  rex = lib.getExe config.programs.rex.package;
-  # Without rex-wine (utm, aarch64) a click only focuses; nothing to start.
-  rexWine =
-    if config.programs.rex-wine.enable then
-      lib.getExe config.programs.rex-wine.finalPackage
-    else
-      "true";
+  rexWine = lib.getExe config.programs.rex-wine.finalPackage;
   rexLabel = config.programs.rex-wine.settings."client.label";
 
   # Runs on any Rex machine (here, or on a host through `ssh … bash -s`, with

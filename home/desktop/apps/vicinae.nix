@@ -3,15 +3,9 @@
 # Same shape as flameshot: vicinae's own documentation says the file "may be
 # written to by vicinae when a configuration change is made through the GUI",
 # so it is seeded rather than linked.
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
+{ config, pkgs, ... }:
 let
   cfg = config.nixstart.home;
-  helpers = import ../../../lib/home.nix { inherit lib config; };
 
   settings = {
     "$schema" = "https://vicinae.com/schemas/config.json";
@@ -63,8 +57,5 @@ in
 {
   home.packages = [ pkgs.vicinae ];
 
-  home.activation.seedVicinae = helpers.mkSeededFile {
-    target = "${config.xdg.configHome}/vicinae/settings.json";
-    source = json;
-  };
+  nixstart.seededFiles."vicinae/settings.json" = json;
 }

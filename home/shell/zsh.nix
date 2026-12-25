@@ -54,11 +54,11 @@ in
       SBX_WORKSPACE_ROOT = "${config.home.homeDirectory}/dev/spotlight-workspaces";
     };
 
-    envExtra = "source ${cfg.shared}/zsh/env.zsh";
+    envExtra = "source ${../../shared/zsh/env.zsh}";
 
     initContent = lib.mkMerge [
       # After home-manager's own history settings.
-      (lib.mkOrder 1000 "source ${cfg.shared}/zsh/options.zsh")
+      (lib.mkOrder 1000 "source ${../../shared/zsh/options.zsh}")
 
       # Machine-local secrets. Guarded: a missing file should cost you the
       # keys, not the shell.

@@ -1,6 +1,6 @@
 # The `nixstart.home.*` namespace. system/home.nix sets these from
 # `nixstart.system.*`; the home layer never reads the system layer.
-{ lib, ... }:
+{ config, lib, ... }:
 let
   inherit (lib) mkOption types;
 in
@@ -10,12 +10,10 @@ in
     user = {
       name = mkOption {
         type = types.str;
-        default = "alex";
         description = "Account name.";
       };
       fullName = mkOption {
         type = types.str;
-        default = "Alexander Latour";
         description = "Name recorded in git commits.";
       };
       email = mkOption {
@@ -25,35 +23,14 @@ in
       };
     };
 
-    # The dotfiles, in their two forms: a store path Nix reads (pinned, frozen
-    # until the next rebuild) and a checkout read at runtime (editable).
-
-    dotfiles = mkOption {
-      type = types.path;
-      description = ''
-        Store path of dotfiles/ in this repository. Read at build time:
-        dunstrc, the Ghostty shaders and the wallpapers.
-      '';
-    };
-
-    shared = mkOption {
-      type = types.path;
-      description = "Store path of shared/ in this repository, the settings Windows reads too.";
-    };
-
     checkout = mkOption {
       type = types.str;
-      default = "/home/alex/nixstart";
+      default = "${config.home.homeDirectory}/${import ../lib/checkout.nix}";
       description = ''
         Working checkout of this repository, referred to by path and never
-        read. shared/nvim and dotfiles/pi are linked from here so an edit
+        read. shared/nvim and shared/dotfiles/pi are linked from here so an edit
         takes effect on save rather than on `nixos-rebuild`.
       '';
-    };
-
-    wallpapers = mkOption {
-      type = types.path;
-      description = "Store path of wallpapers/ in this repository.";
     };
 
     desktop = {
@@ -78,7 +55,7 @@ in
         default = "bloom";
         description = ''
           Fragment shader Ghostty runs over the terminal, from
-          dotfiles/ghostty/shaders/. null turns the shader off.
+          shared/dotfiles/ghostty/shaders/. null turns the shader off.
         '';
       };
 
@@ -179,76 +156,28 @@ in
           type = types.bool;
           default = false;
           description = ''
-            Follow the external monitor: when one is connected, use it and
-            switch the internal panel off; when the last one is unplugged,
-            switch the panel back on. Applied at login and on every hotplug.
-            It needs no saved profile, so it works on a monitor it has never seen.
+            Follow the external monitor: when one is connected it is the main
+            screen, with the built-in panel centred below it; when the last one is
+            unplugged, the panel is the only screen. Applied at login and on every
+            hotplug, with no saved profile.
           '';
         };
 
         internal = mkOption {
           type = types.str;
-          default = "eDP-1";
-          example = "LVDS-1";
-          description = ''
-            The built-in panel — the output that gets switched off while an
-            external monitor is connected. `xrandr --query` names it.
-          '';
-        };
-
-        keepInternal = mkOption {
-          type = types.bool;
-          default = false;
-          description = ''
-            Keep the internal panel on when docked, extending onto it rather
-            than switching it off, positioned per `internalPosition`.
-          '';
-        };
-
-        internalPosition = mkOption {
-          type = types.enum [
-            "left-of"
-            "right-of"
-            "below"
-          ];
-          default = "right-of";
-          description = ''
-            Where the built-in panel sits physically relative to the external
-            monitor, when `keepInternal` is true. `below` is centred, computed
-            as an explicit `--pos` since xrandr's `--below` left-aligns — see
-            home/desktop/display/dock.nix.
-          '';
+          example = "eDP-1";
+          description = "The built-in panel, as `xrandr --query` names it.";
         };
 
         internalMode = mkOption {
-          type = types.nullOr types.str;
-          default = null;
+          type = types.str;
           example = "1680x1050";
           description = ''
-            Force a mode on the built-in panel instead of `--auto` (null).
-            Enlarges text on the panel alone, which `dpi` cannot since
-            Xft.dpi is global. Must be listed by `xrandr --query` and should
-            keep the panel's aspect ratio.
+            The mode the built-in panel runs at. One below native enlarges text on
+            the panel alone, which `dpi` cannot since Xft.dpi is global. Must be
+            listed by `xrandr --query` and should keep the panel's aspect ratio.
           '';
         };
-      };
-
-      monitors = mkOption {
-        type = types.nullOr types.lines;
-        default = null;
-        example = ''
-          xrandr --output DP-1 --mode 3840x2160 --pos 0x0 --primary \
-                 --output HDMI-A-0 --mode 1920x1080 --pos 3840x0
-        '';
-        description = ''
-          A fixed display layout, applied once at login. For a machine whose
-          outputs are all permanently attached, where `dock` has nothing to
-          follow — it keys off an internal panel being plugged and unplugged,
-          which a desktop does not have.
-
-          Mutually exclusive with `dock.enable`; setting both is a build
-          error, since each would fight the other on every drm event.
-        '';
       };
 
       dpi = mkOption {

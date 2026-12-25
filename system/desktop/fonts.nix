@@ -1,14 +1,10 @@
+{ pkgs, ... }:
 {
-  pkgs,
-  ...
-}:
-{
+  imports = [ ../../hosts/common/fonts.nix ];
+
   fonts = {
     packages = with pkgs; [
-      nerd-fonts.jetbrains-mono
-      jetbrains-mono
       noto-fonts
-      inter # the control panel's interface font (packages/ui)
       noto-fonts-color-emoji
     ];
 

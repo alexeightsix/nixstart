@@ -1,8 +1,12 @@
 {
+  config,
   lib,
   pkgs,
   ...
 }:
+let
+  nftables = config.networking.nftables.enable;
+in
 {
   networking.networkmanager.enable = true;
   networking.firewall.enable = true;
@@ -41,16 +45,22 @@
   # already trusted, so a phone on the tailnet needs none of this. Only
   # inbound connections are affected.
   #
-  # extraCommands and not extraInputRules: the latter is read only by the
-  # nftables backend, and this machine is on iptables, where it is accepted as
-  # a valid option and then silently does nothing.
+  # Orbs are the exception: agents run freely in them, so their bridge gets only
+  # the DNS and DHCP that the orbs module opens.
   #
+  # Each backend reads only its own option: extraInputRules is nftables, which
+  # Incus needs (system/services/orbs.nix), and extraCommands is iptables.
+  networking.firewall.extraInputRules = lib.mkIf nftables ''
+    iifname != "incusbr0" ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    iifname != "incusbr0" ip6 saddr { fc00::/7, fe80::/10 } accept
+  '';
+
   # Appending is correct here. The module emits its own rules first, runs
   # extraCommands, and only then appends the `-j nixos-fw-log-refuse` that
   # ends the chain — so these land ahead of the catch-all rather than after
   # it, where they would never be reached. `iptables` and `ip6tables` are the
   # module's own helpers, already carrying -w.
-  networking.firewall.extraCommands = ''
+  networking.firewall.extraCommands = lib.mkIf (!nftables) ''
     iptables -A nixos-fw -s 10.0.0.0/8 -j nixos-fw-accept
     iptables -A nixos-fw -s 172.16.0.0/12 -j nixos-fw-accept
     iptables -A nixos-fw -s 192.168.0.0/16 -j nixos-fw-accept

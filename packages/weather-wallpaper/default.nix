@@ -1,8 +1,10 @@
 # The weather wallpaper: the base image with the current temperature drawn in
-# the top-right corner of each screen, refreshed on a schedule. See src/main.rs
+# the top-right corner of each screen, refreshed on a schedule. src/mac.rs is the
+# Mac's half. See src/main.rs
 # for the environment it reads.
 {
   lib,
+  stdenv,
   craneLib,
   makeWrapper,
   feh,
@@ -24,8 +26,8 @@ craneLib.buildPackage {
 
   nativeBuildInputs = [ makeWrapper ];
 
-  # It runs feh to apply the result, so feh has to be on its own PATH.
-  postInstall = ''
+  # On Linux it runs feh to apply the result, so feh has to be on its own PATH.
+  postInstall = lib.optionalString stdenv.hostPlatform.isLinux ''
     wrapProgram "$out/bin/wallpaper" --prefix PATH : ${lib.makeBinPath [ feh ]}
   '';
 
