@@ -41,6 +41,9 @@
     };
   };
 
+  # Without a ~/.zshrc, zsh asks how to set itself up.
+  systemd.tmpfiles.rules = [ "f /home/server/.zshrc 0644 server users -" ];
+
   # OrbStack logs in as this user, with the Mac's user ID.
   users.defaultUserShell = pkgs.zsh;
   users.users.server = {

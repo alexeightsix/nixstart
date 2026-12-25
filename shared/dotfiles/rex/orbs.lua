@@ -1,4 +1,9 @@
 -- The Orb machines in Rex's menu (hosts/orb/orb.sh): New, Go to and Destroy.
+-- Only on a Rex server whose machine has OrbStack.
+local orb = io.open("/opt/homebrew/bin/orb")
+if not orb then return end
+orb:close()
+
 local script = os.getenv("HOME") .. "/nixstart/hosts/orb/orb.sh"
 
 local function run(...)

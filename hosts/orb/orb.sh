@@ -6,7 +6,7 @@
 #   orb.sh update NAME    apply the latest nixstart from GitHub
 #   orb.sh list           the machines, one per line
 #   orb.sh sync           give every running machine a tab (watch.lua runs it)
-set -euo pipefail
+set -Eeuo pipefail
 export PATH=/opt/homebrew/bin:/etc/profiles/per-user/$USER/bin:/run/current-system/sw/bin:/usr/bin:/bin
 here=$(cd "$(dirname "$0")" && pwd)
 self=$here/orb.sh
@@ -47,7 +47,6 @@ create() {
   # Identities a copy must not share.
   root "$1" bash -c 'systemctl stop tailscaled; rm -rf /var/lib/tailscale/* /home/server/.local/{state,share}/rex /etc/machine-id; systemd-machine-id-setup >/dev/null 2>&1'
   orb restart "$1" >/dev/null
-  tailnet "$1"
 }
 
 # With a Tailscale auth key in this file there is no link to approve.
@@ -65,7 +64,13 @@ tailnet() {
 
 # Runs in the machine's tab. dtach keeps the shell going when the tab closes.
 enter() {
-  exists "$1" || create "$1"
+  if ! exists "$1"; then
+    # Keeps the reason on screen if it fails.
+    trap 'echo "Making '"$1"' failed. Press Enter to close."; read -r' ERR
+    locked create "$1"
+    tailnet "$1"
+    trap - ERR
+  fi
   exec orb -m "$1" -w /home/server dtach -A .orb-tab -r winch zsh -ic "$open; exec zsh"
 }
 
@@ -90,32 +95,29 @@ tab() {
   echo "$id $window"
 }
 
-# One at a time, so a machine never gets two tabs.
+# One of each function at a time, so a machine never gets two tabs.
 locked() {
-  local lock=${TMPDIR:-/tmp}/orb-tabs.lock
-  find "$lock" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null || true
-  for _ in {1..50}; do
-    if mkdir "$lock" 2>/dev/null; then
-      trap "rmdir '$lock'" EXIT
-      "$@"
-      return
-    fi
-    sleep 0.2
-  done
-  return 1
+  local lock=${TMPDIR:-/tmp}/orb-$1.lock
+  until /usr/bin/shlock -f "$lock" -p $$; do sleep 0.3; done
+  "$@"
+  rm -f "$lock"
 }
 
-sync() {
-  [[ $(orb status 2>/dev/null) == Running ]] || return 0 # asking for the list would start it
+# tabs NAME: that machine's tab, in front. Without a name, one for every running machine.
+tabs() {
   local name
-  for name in $(machines --running); do tab "$name" false >/dev/null; done
+  if [[ -n ${1:-} ]]; then
+    tab "$1" true
+  elif [[ $(orb status 2>/dev/null) == Running ]]; then # asking for the list would start it
+    for name in $(machines --running); do tab "$name" false >/dev/null; done
+  fi
 }
 
 command=${1:-}
 name=${2:-}
 case $command in
 list) machines; exit ;;
-sync) locked sync; exit ;;
+sync) locked tabs; exit ;;
 open | enter | destroy | update) ;;
 *) sed -n '2,9s/^# \{0,1\}//p' "$self"; exit 1 ;;
 esac
@@ -123,7 +125,7 @@ esac
 [[ $name == orb-* ]] || name=orb-$name
 [[ $name =~ ^orb-[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || { echo "Use small letters, digits and dashes." >&2; exit 1; }
 case $command in
-open) locked tab "$name" true ;;
+open) locked tabs "$name" ;;
 enter) enter "$name" ;;
 update) update "$name" ;;
 destroy)
