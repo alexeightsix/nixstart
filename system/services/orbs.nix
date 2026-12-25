@@ -10,9 +10,13 @@
 }:
 let
   cfg = config.nixstart.system;
-  # hosts/orb/config.toml with what these may take of this machine.
+  # hosts/orb/config.toml with what these may take of this machine. The server's disk isn't
+  # here.
   settings = lib.recursiveUpdate (lib.importTOML ../../hosts/orb/config.toml) {
-    incus = { inherit (cfg.orbs) cpu memory; };
+    incus = {
+      inherit (cfg.orbs) cpu memory;
+      share = [ ];
+    };
   };
 in
 {

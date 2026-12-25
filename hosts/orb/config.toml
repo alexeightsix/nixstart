@@ -21,9 +21,14 @@ cpu = 10
 memory = 8192
 busy_app = "Live" # while Ableton Live is open, they get busy_cpu cores
 busy_cpu = 4
+# The server's Samsung SSD (hosts/studio/samsung.nix), live and read-write in each Orb. Left
+# out of an Orb that starts while it isn't mounted.
+share = ["/Volumes/samsung:/mnt/samsung"]
 
 # On the server. 0 is all it can spare.
 [incus]
 machine = "orb-incus"
 cpu = 0
 memory = 0
+# The Samsung SSD (hosts/server/samsung.nix), at the same path in each Orb.
+share = ["/mnt/samsung"]
