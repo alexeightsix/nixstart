@@ -165,6 +165,12 @@
           inherit specialArgs;
           modules = [ (host "server") ];
         };
+
+        # Every OrbStack machine on the Mac: hosts/orb/orb.sh
+        orb = inputs.nixpkgs-server.lib.nixosSystem {
+          inherit specialArgs;
+          modules = [ (host "orb") ];
+        };
       };
 
       # sudo darwin-rebuild switch --flake ~/nixstart#macmini

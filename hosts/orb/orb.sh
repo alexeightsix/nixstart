@@ -1,0 +1,133 @@
+#!/bin/bash
+# The Orb machines and their tabs in Rex. Rex's menu runs this (shared/dotfiles/rex/orbs.lua):
+#
+#   orb.sh open NAME      go to the machine's tab, making the machine if it's new
+#   orb.sh destroy NAME   delete the machine and everything in it
+#   orb.sh update NAME    apply the latest nixstart from GitHub
+#   orb.sh list           the machines, one per line
+#   orb.sh sync           give every running machine a tab (watch.lua runs it)
+set -euo pipefail
+export PATH=/opt/homebrew/bin:/etc/profiles/per-user/$USER/bin:/run/current-system/sw/bin:/usr/bin:/bin
+here=$(cd "$(dirname "$0")" && pwd)
+self=$here/orb.sh
+source "$here/config.sh"
+base=nixos-base # built once; new machines are copies of it
+session=Orbs
+
+machines() { orb list -q "$@" | grep '^orb-' || true; }
+exists() { orb info "$1" >/dev/null 2>&1; }
+root() { local m=$1; shift; orb -m "$m" -u root -w / "$@"; }
+
+update() {
+  root "$1" env NIX_CONFIG="experimental-features = nix-command flakes" \
+    nixos-rebuild switch --refresh --flake "${NIXSTART_FLAKE:-github:alexeightsix/nixstart}#orb"
+}
+
+create() {
+  local rev built=$HOME/.local/state/orb-base
+  if ! exists "$base"; then
+    echo "First machine: building the base. This takes a few minutes, once."
+    rm -f "$built"
+    # Isolated: agents in it can't read the Mac's files or run commands on the Mac.
+    orb create --isolated --user server nixos "$base"
+  fi
+  rev=$(git ls-remote https://github.com/alexeightsix/nixstart HEAD | cut -f1)
+  if [[ $rev != "$(cat "$built" 2>/dev/null)" ]]; then
+    orb start "$base" >/dev/null
+    update "$base"
+    mkdir -p "$(dirname "$built")"
+    echo "$rev" >"$built"
+  fi
+  orb stop "$base" >/dev/null 2>&1 || true
+
+  echo "Making $1..."
+  orb clone "$base" "$1" >/dev/null
+  orb config set "machine.$1.cpu" "$machine_cpu" >/dev/null
+  orb config set "machine.$1.memory_mib" "$machine_memory" >/dev/null
+  # Identities a copy must not share.
+  root "$1" bash -c 'systemctl stop tailscaled; rm -rf /var/lib/tailscale/* /home/server/.local/{state,share}/rex /etc/machine-id; systemd-machine-id-setup >/dev/null 2>&1'
+  orb restart "$1" >/dev/null
+  tailnet "$1"
+}
+
+# With a Tailscale auth key in this file there is no link to approve.
+tailnet() {
+  local key=$HOME/.config/orb/tailscale-key up='until systemctl is-active -q tailscaled; do sleep 0.2; done; tailscale up --ssh --hostname="$1"'
+  if [[ -s $key ]]; then
+    root "$1" bash -c "umask 077; cat >/run/ts-key; $up --auth-key=file:/run/ts-key; rm -f /run/ts-key" -- "$1" <"$key" || true
+  else
+    echo "Open the link to put $1 on Tailscale, or press Ctrl+C to skip it."
+    trap : INT
+    root "$1" bash -c "$up" -- "$1" || true
+    trap - INT
+  fi
+}
+
+# Runs in the machine's tab. dtach keeps the shell going when the tab closes.
+enter() {
+  exists "$1" || create "$1"
+  exec orb -m "$1" -w /home/server dtach -A .orb-tab -r winch zsh -ic "$open; exec zsh"
+}
+
+session_id() { rex ls --json | jq -r --arg l "$session" 'first(.sessions[] | select(.label == $l) | .session_id) // empty'; }
+
+# tab NAME FOCUS: the machine's tab, opened if it has none. Prints "session window".
+tab() {
+  local id window="" made
+  id=$(session_id)
+  if [[ -z $id ]]; then
+    made=$(rex new "$session" --window "$1" --json -- "$self" enter "$1")
+    id=$(session_id)
+  else
+    window=$(rex window ls -s "$id" --json | jq -r --arg l "$1" 'first(.windows[] | select(.label == $l) | .window_id) // empty')
+    if [[ -z $window ]]; then
+      made=$(rex run -s "$id" --focus="$2" --label "$1" --json -- "$self" enter "$1")
+      window=$(jq -r '.window_id // .window_ids[0]' <<<"$made")
+      rex window rename -s "$id" -w "$window" "$1" >/dev/null
+    fi
+  fi
+  [[ -n $window ]] || window=$(rex window ls -s "$id" --json | jq -r --arg l "$1" 'first(.windows[] | select(.label == $l) | .window_id)')
+  echo "$id $window"
+}
+
+# One at a time, so a machine never gets two tabs.
+locked() {
+  local lock=${TMPDIR:-/tmp}/orb-tabs.lock
+  find "$lock" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null || true
+  for _ in {1..50}; do
+    if mkdir "$lock" 2>/dev/null; then
+      trap "rmdir '$lock'" EXIT
+      "$@"
+      return
+    fi
+    sleep 0.2
+  done
+  return 1
+}
+
+sync() {
+  [[ $(orb status 2>/dev/null) == Running ]] || return 0 # asking for the list would start it
+  local name
+  for name in $(machines --running); do tab "$name" false >/dev/null; done
+}
+
+command=${1:-}
+name=${2:-}
+case $command in
+list) machines; exit ;;
+sync) locked sync; exit ;;
+open | enter | destroy | update) ;;
+*) sed -n '2,9s/^# \{0,1\}//p' "$self"; exit 1 ;;
+esac
+
+[[ $name == orb-* ]] || name=orb-$name
+[[ $name =~ ^orb-[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || { echo "Use small letters, digits and dashes." >&2; exit 1; }
+case $command in
+open) locked tab "$name" true ;;
+enter) enter "$name" ;;
+update) update "$name" ;;
+destroy)
+  root "$name" timeout 5 tailscale logout >/dev/null 2>&1 || true
+  orb delete --force "$name"
+  ;;
+esac

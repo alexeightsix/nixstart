@@ -44,6 +44,7 @@ in
     "Workspace.windowTransparencyPercent" = 20;
   };
   xdg.configFile."rex/init.lua".source = ../../shared/dotfiles/rex/init.lua;
+  xdg.configFile."rex/orbs.lua".source = ../../shared/dotfiles/rex/orbs.lua;
   xdg.configFile."rex/agentwidgets".source = ../../shared/dotfiles/rex/agent-widgets;
 
   # Ghostty, the look of home/desktop/apps/ghostty.nix. The app is a cask.

@@ -1,0 +1,70 @@
+# orb: every Linux machine in OrbStack on the Mac. The server's tools and shell,
+# without its disks, backups and brief bot. orb.sh makes them, orb-<name>, and that is
+# also its name on Tailscale.
+{
+  lib,
+  modulesPath,
+  pkgs,
+  ...
+}:
+{
+  imports = [
+    "${modulesPath}/virtualisation/lxc-container.nix"
+    ./orbstack.nix
+    ../server/tools.nix
+    ../common/zsh.nix
+  ];
+
+  nixpkgs.hostPlatform = "aarch64-linux";
+
+  # OrbStack names each machine.
+  networking.hostName = lib.mkForce "";
+
+  # Reached over Tailscale only, with Tailscale's own SSH.
+  services.tailscale.enable = true;
+  networking.firewall.trustedInterfaces = [ "tailscale0" ];
+
+  networking = {
+    dhcpcd.enable = false;
+    useDHCP = false;
+    useHostResolvConf = false;
+  };
+  systemd.network = {
+    enable = true;
+    networks."50-eth0" = {
+      matchConfig.Name = "eth0";
+      networkConfig = {
+        DHCP = "ipv4";
+        IPv6AcceptRA = true;
+      };
+      linkConfig.RequiredForOnline = "routable";
+    };
+  };
+
+  # OrbStack logs in as this user, with the Mac's user ID.
+  users.defaultUserShell = pkgs.zsh;
+  users.users.server = {
+    uid = 501;
+    isSystemUser = true; # a normal user's ID starts at 1000
+    group = "users";
+    createHome = true;
+    home = "/home/server";
+    homeMode = "700";
+    useDefaultShell = true;
+    extraGroups = [
+      "wheel"
+      "docker"
+      "orbstack"
+    ];
+  };
+  users.mutableUsers = false;
+  security.sudo.wheelNeedsPassword = false;
+
+  virtualisation.docker.enable = true;
+  environment.systemPackages = [ pkgs.dtach ]; # orb.sh: a shell that outlives its tab
+
+  nixstart.languageTools = false; # tools.nix has the few it needs
+
+  time.timeZone = "America/Toronto";
+  system.stateVersion = "25.11";
+}
