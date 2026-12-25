@@ -1,5 +1,6 @@
 -- Keeps a tab in Rex for every running Orb machine (orb.sh sync). Close one and it
 -- comes back, with its shell still going; "Destroy Orb…" is what gets rid of it.
+-- Renaming a tab renames the machine, and the other way round.
 -- launchd runs this: hosts/macmini/orb.nix
 local script = os.getenv("HOME") .. "/nixstart/hosts/orb/orb.sh"
 
@@ -14,7 +15,7 @@ local function soon()
   pending = rex.after(0.5, sync)
 end
 
-for _, event in ipairs({ "block_closed", "window_closed", "session_destroyed", "client_connected" }) do
+for _, event in ipairs({ "block_closed", "window_closed", "window_label_changed", "session_destroyed", "client_connected" }) do
   rex.on(event, soon)
 end
 rex.every(20, sync) -- machines started elsewhere

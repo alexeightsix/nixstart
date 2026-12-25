@@ -7,9 +7,11 @@ In Rex's menu (Cmd+Shift+P):
 
 | | |
 | --- | --- |
-| **New Orb…** | Type `xyz` for `orb-xyz`. The first time, open the Tailscale link it prints |
+| **New Orb…** | Type `xyz` for `orb-xyz`. Without a Tailscale key, open the link it prints |
 | **Go to Orb…** | Its tab |
 | **Destroy Orb…** | Deletes it and everything in it |
+
+**Rename one:** rename its tab in Rex, or the machine in OrbStack.
 
 **What a tab opens, and CPU and memory:** `config.sh`
 
@@ -17,4 +19,4 @@ In Rex's menu (Cmd+Shift+P):
 
 **From another machine:** `ssh server@orb-xyz`
 
-**No Tailscale link:** put a reusable, ephemeral auth key in `~/.config/orb/tailscale-key` on the Mac.
+**Join and leave Tailscale by themselves:** `hosts/orb/orb.sh key`, once every 90 days.
