@@ -60,6 +60,8 @@
   users.mutableUsers = false;
   security.sudo.wheelNeedsPassword = false;
 
+  systemd.suppressedSystemUnits = [ "sys-kernel-debug.mount" ]; # not allowed in a container
+
   virtualisation.docker.enable = true;
   environment.systemPackages = [ pkgs.dtach ]; # orb.sh: a shell that outlives its tab
 
