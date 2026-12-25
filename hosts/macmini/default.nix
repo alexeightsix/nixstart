@@ -19,6 +19,7 @@ in
     ./orb.nix
     ./tv.nix
     ../common/fonts.nix
+    ../common/ssh.nix
     ../common/zsh.nix
   ];
 

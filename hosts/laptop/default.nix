@@ -4,6 +4,8 @@
   imports = [
     ./hardware.nix
     ./xps13.nix
+    (import ../common/creds.nix "alex")
+    ../common/ssh.nix
     ../../packages/control-panel/easy-boot-flag.nix
   ];
 

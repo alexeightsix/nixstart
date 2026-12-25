@@ -18,6 +18,10 @@ machines() { orb list -q "$@" | grep '^orb-' || true; }
 exists() { orb info "$1" >/dev/null 2>&1; }
 root() { local m=$1; shift; orb -m "$m" -u root -w / "$@"; }
 
+# status STATE TEXT: the tab's spinner or mark in Rex. notify TEXT: a Mac notification.
+status() { printf '\e]7501;state=%s:app=orb:msg=%s\e\\' "$1" "$(printf %s "$2" | base64)"; }
+notify() { printf '\e]777;notify;Orb;%s\e\\' "$1"; }
+
 update() {
   root "$1" env NIX_CONFIG="experimental-features = nix-command flakes" \
     nixos-rebuild switch --refresh --flake "${NIXSTART_FLAKE:-github:alexeightsix/nixstart}#orb"
@@ -55,6 +59,8 @@ tailnet() {
   if [[ -s $key ]]; then
     root "$1" bash -c "umask 077; cat >/run/ts-key; $up --auth-key=file:/run/ts-key; rm -f /run/ts-key" -- "$1" <"$key" || true
   else
+    status blocked "$1 needs its Tailscale link opened"
+    notify "$1 needs its Tailscale link opened"
     echo "Open the link to put $1 on Tailscale, or press Ctrl+C to skip it."
     trap : INT
     root "$1" bash -c "$up" -- "$1" || true
@@ -62,15 +68,27 @@ tailnet() {
   fi
 }
 
+# A copy of ~/Creds, the shared logins (packages/creds), each time the tab opens. A copy,
+# not a mount: what an agent writes there must not reach the other machines.
+logins() {
+  [[ -d $HOME/Creds/home ]] || return 0
+  tar -C "$HOME/Creds" --exclude '.syncthing.*' --exclude '*.sync-conflict-*' --no-xattrs -cf - env home |
+    orb -m "$1" -w /home/server bash -c 'umask 077; mkdir -p Creds .ssh; tar -xf - -C Creds; cp -r Creds/home/. .; rm -r Creds/home; chmod 700 .ssh'
+}
+
 # Runs in the machine's tab. dtach keeps the shell going when the tab closes.
 enter() {
   if ! exists "$1"; then
     # Keeps the reason on screen if it fails.
-    trap 'echo "Making '"$1"' failed. Press Enter to close."; read -r' ERR
+    trap 'status error "'"$1"' failed"; notify "'"$1"' failed"; echo "Making '"$1"' failed. Press Enter to close."; read -r' ERR
+    status working "Making $1"
     locked create "$1"
     tailnet "$1"
+    status "done" "$1 is ready"
+    notify "$1 is ready"
     trap - ERR
   fi
+  logins "$1"
   exec orb -m "$1" -w /home/server dtach -A .orb-tab -r winch zsh -ic "$open; exec zsh"
 }
 
@@ -78,20 +96,18 @@ session_id() { rex ls --json | jq -r --arg l "$session" 'first(.sessions[] | sel
 
 # tab NAME FOCUS: the machine's tab, opened if it has none. Prints "session window".
 tab() {
-  local id window="" made
+  local id window
   id=$(session_id)
   if [[ -z $id ]]; then
-    made=$(rex new "$session" --window "$1" --json -- "$self" enter "$1")
+    rex new "$session" --window "$1" --json -- "$self" enter "$1" >/dev/null
     id=$(session_id)
-  else
-    window=$(rex window ls -s "$id" --json | jq -r --arg l "$1" 'first(.windows[] | select(.label == $l) | .window_id) // empty')
-    if [[ -z $window ]]; then
-      made=$(rex run -s "$id" --focus="$2" --label "$1" --json -- "$self" enter "$1")
-      window=$(jq -r '.window_id // .window_ids[0]' <<<"$made")
-      rex window rename -s "$id" -w "$window" "$1" >/dev/null
-    fi
   fi
-  [[ -n $window ]] || window=$(rex window ls -s "$id" --json | jq -r --arg l "$1" 'first(.windows[] | select(.label == $l) | .window_id)')
+  window=$(rex window ls -s "$id" --json | jq -r --arg l "$1" 'first(.windows[] | select(.label == $l) | .window_id) // empty')
+  if [[ -z $window ]]; then
+    window=$(rex run -s "$id" --focus="$2" --label "$1" --json -- "$self" enter "$1" | jq -r .window_id)
+    # A tab without its name would be made again and again.
+    rex window rename -s "$id" "$window" "$1" >/dev/null || { rex window close -s "$id" "$window"; return 1; }
+  fi
   echo "$id $window"
 }
 

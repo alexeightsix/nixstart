@@ -25,6 +25,14 @@ in
     sshGuard = false; # it would take over ~/.ssh/config, as on Linux
   };
 
+  # ~/Creds, the shared logins (packages/creds). `creds` adds the machines and the folder.
+  home.packages = [ pkgs.creds ];
+  services.syncthing = {
+    enable = true;
+    overrideDevices = false;
+    overrideFolders = false;
+  };
+
   # git and delta settings from shared/, without name or email.
   programs.git = {
     enable = true;

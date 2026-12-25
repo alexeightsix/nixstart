@@ -36,6 +36,7 @@ inputs: final: prev: {
   disbar = final.callPackage ./packages/disbar { };
   rustyfiles = final.callPackage ./packages/rustyfiles { };
   saved-text = final.callPackage ./packages/saved-text { };
+  creds = final.callPackage ./packages/creds { };
   tv = final.callPackage ./packages/tv { };
   backup-dev = final.callPackage ./packages/backup-dev { };
 

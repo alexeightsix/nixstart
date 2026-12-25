@@ -12,6 +12,7 @@
     "${modulesPath}/virtualisation/lxc-container.nix"
     ./orbstack.nix
     ../server/tools.nix
+    ../common/ssh.nix
     ../common/zsh.nix
   ];
 
@@ -42,7 +43,12 @@
   };
 
   # Without a ~/.zshrc, zsh asks how to set itself up.
-  systemd.tmpfiles.rules = [ "f /home/server/.zshrc 0644 server users -" ];
+  # Claude skips its welcome, and uses the shared login (orb.sh).
+  systemd.tmpfiles.rules = [
+    "f /home/server/.zshrc 0644 server users -"
+    "f /home/server/.claude.json 0600 server users - {\"hasCompletedOnboarding\":true}"
+  ];
+  programs.git.config.credential."https://github.com".helper = "!gh auth git-credential";
 
   # OrbStack logs in as this user, with the Mac's user ID.
   users.defaultUserShell = pkgs.zsh;

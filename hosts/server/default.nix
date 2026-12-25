@@ -14,6 +14,8 @@
     ./tools.nix
     ./backup.nix
     ./brief.nix
+    (import ../common/creds.nix "server")
+    ../common/ssh.nix
     ../common/zsh.nix
     ../../system/boot/loader.nix
     ../../system/services/openssh.nix # keys only, closed to the home network
