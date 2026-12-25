@@ -21,6 +21,9 @@ in
     CustomUserPreferences."com.stuible.Disbar".SUEnableAutomaticChecks = false;
     # The same for packages/rustyfiles.
     CustomUserPreferences."com.rustyfiles.mac".autoUpdate = false;
+    # "Show in Finder" in other apps opens RustyFiles. Finder keeps the desktop and the
+    # Open and Save panels, and macOS 27.3 lets no other app open folders.
+    CustomUserPreferences.NSGlobalDomain.NSFileViewer = "com.rustyfiles.mac";
 
     # No .DS_Store files on network drives and USB sticks.
     CustomUserPreferences."com.apple.desktopservices" = {
