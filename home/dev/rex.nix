@@ -32,7 +32,7 @@
       version = "0.1.1-preview.61";
     };
     defaultShell = "zsh";
-    settings."client.label" = "laptop";
+    settings."client.label" = "xps";
     # Written only when the prefix has no config.ini yet.
     initialConfig = builtins.readFile ../../shared/dotfiles/rex/config.ini;
     # Its Include needs home-manager's programs.ssh, which nixstart leaves off;

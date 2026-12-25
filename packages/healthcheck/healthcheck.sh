@@ -19,7 +19,7 @@ sign_in() { limit 12 ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$1" true; }
 # My machines on Tailscale: name and whether it's on.
 machines() {
   tailscale status --json | jq -r '[.Self, .Peer[]?][] | [(.DNSName | split(".")[0]), (.Online | tostring)] | @tsv' |
-    grep -E '^(laptop|macmini|server|orb-[a-z0-9-]+)\s' | sort
+    grep -E '^(xps|studio|server|orb-[a-z0-9-]+)\s' | sort
 }
 
 here() {

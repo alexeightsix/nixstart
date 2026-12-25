@@ -27,7 +27,7 @@
    ```
 5. Wi‑Fi stays off: use Ethernet, or `nmcli radio wifi on`.
 6. Run `sudo tailscale up`.
-7. Commit the generated `hosts/laptop/hardware.nix` and `detected.nix`.
+7. Commit the generated `hosts/xps/hardware.nix` and `detected.nix`.
 
 **Change your password:** `shared/password.sh`
 
@@ -38,5 +38,5 @@
 1. Run `tv pair ADDRESS` with the TV's IP address, and accept on the TV. If the laptop is plugged into it, add its port: `tv pair ADDRESS hdmi2`.
 2. On the PS5: Settings → System → Remote Play → **Link Device**. Run `tv ps5-link` and type its code.
 
-**Apply changes:** `hosts/laptop/apply.sh`, then reboot. `hosts/laptop/apply.sh switch` applies
+**Apply changes:** `hosts/xps/apply.sh`, then reboot. `hosts/xps/apply.sh switch` applies
 them right away.

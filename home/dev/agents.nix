@@ -28,7 +28,7 @@ let
       pkgs.coreutils
     ];
     text = ''
-      exec ${cfg.checkout}/hosts/laptop/agent-apply.sh "$@"
+      exec ${cfg.checkout}/hosts/xps/agent-apply.sh "$@"
     '';
   };
 in
@@ -50,7 +50,7 @@ in
       pkgs.computer-use-linux
 
       # Applying a nix change is part of an agent's work here, not something
-      # handed back to be run by hand. See hosts/laptop/agent-apply.sh for what it
+      # handed back to be run by hand. See hosts/xps/agent-apply.sh for what it
       # does about the two things that otherwise stop it — the terminal dying
       # mid-rebuild, and a sudo prompt nothing can answer.
       agentApply

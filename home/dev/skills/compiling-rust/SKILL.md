@@ -11,7 +11,7 @@ Agents build, test and run the Rust apps **on the server**, never on this
 laptop. The server is `root@server`, a headless NixOS machine,
 reached over Tailscale SSH (no password). It is used for two things: agents'
 work, as here, and the backup of the laptop (this machine's ~/dev, in
-/mnt/backup/hosts/laptop/dev, from packages/backup-dev). Whatever the task is, building, testing,
+/mnt/backup/hosts/xps/dev, from packages/backup-dev). Whatever the task is, building, testing,
 running the app, trying a dependency or a script:
 
 1. **On the server.** Through `server.sh` (below), which copies the working tree to
@@ -67,7 +67,7 @@ installs the result on this machine (see Applying).
 Build only the app's compiled layer, not the whole system:
 
     ~/skills/compiling-rust/server.sh -- sh -c \
-      'nix build --no-link -L "path:$PWD#nixosConfigurations.laptop.pkgs.control-panel.passthru.binary" > build.log 2>&1
+      'nix build --no-link -L "path:$PWD#nixosConfigurations.xps.pkgs.control-panel.passthru.binary" > build.log 2>&1
        rc=$?; grep -E "(error|warning)(\[|:)|Killed" -A8 build.log | head -80; echo "exit $rc"'
 
 Write the log to a file and filter that. Never pipe `nix build` straight
@@ -94,7 +94,7 @@ GUI apps run headless on the server, under Xvfb from nixpkgs, and stop with the
 run:
 
     ~/skills/compiling-rust/server.sh -- sh -c '
-      bin=$(nix build --no-link --print-out-paths "path:$PWD#nixosConfigurations.laptop.pkgs.control-panel")
+      bin=$(nix build --no-link --print-out-paths "path:$PWD#nixosConfigurations.xps.pkgs.control-panel")
       nix shell nixpkgs#xvfb-run nixpkgs#imagemagick -c xvfb-run -a sh -c "
         $bin/bin/control-panel & sleep 5; import -window root /root/work/shot.png"'
     scp root@server:/root/work/shot.png /tmp/claude-…/scratchpad/   # then delete it on the server

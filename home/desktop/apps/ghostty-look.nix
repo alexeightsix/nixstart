@@ -1,5 +1,5 @@
 # How Ghostty looks and behaves on every machine: ./ghostty.nix on Linux,
-# hosts/macmini/home.nix on the Mac.
+# hosts/studio/home.nix on the Mac.
 {
   theme = "Rose Pine";
   background-opacity = 0.95;

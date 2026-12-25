@@ -1,10 +1,10 @@
 # The studio half of the Mac: Ableton Live and the vendor managers that
 # install and authorize the plug-ins. What the managers install (the plug-ins
 # themselves, libraries, licences) is per account and stays manual: see
-# hosts/macmini/README.md, "Audio".
+# hosts/studio/README.md, "Audio".
 #
 # Not here because Homebrew has no cask for them (checked December 22, 2026):
-# Toontrack Product Manager and Steven Slate Audio Center. hosts/macmini/audio.sh walks
+# Toontrack Product Manager and Steven Slate Audio Center. hosts/studio/audio.sh walks
 # through those.
 #
 # No Focusrite package: the Scarlett Solo 3rd Gen is class compliant on macOS

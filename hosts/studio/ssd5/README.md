@@ -1,6 +1,6 @@
 # Steven Slate Drums 5
 
-Install it with [`hosts/macmini/drums.sh`](../drums.sh). It was SSD5 Free (`SSDSampler5`, kit Deluxe 2 Free) before,
+Install it with [`hosts/studio/drums.sh`](../drums.sh). It was SSD5 Free (`SSDSampler5`, kit Deluxe 2 Free) before,
 and the saved sets use it 28 times. Shortcuts below are the Mac ones.
 
 **Bring over from the old PC** (only copies): `Desktop\SSD5\ssd5-settings.ssd5kit`, `moon-ssd5.ssd5kit`,

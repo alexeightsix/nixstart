@@ -17,7 +17,7 @@
 
   # First-boot password only, and world-readable in the store: run `passwd` on the
   # first login and it is ignored from then on. A `user-password` secret in
-  # secrets/laptop.yaml wins over it (system/core/secrets.nix).
+  # secrets/xps.yaml wins over it (system/core/secrets.nix).
   nixstart.system.user.initialPassword = "changeme";
 
   home-manager.users.alex.nixstart.home = {

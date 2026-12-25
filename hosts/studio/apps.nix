@@ -51,7 +51,7 @@
       cleanup = "none";
     };
     casks = [
-      "tailscale-app" # standalone Tailscale; sign in, name the machine macmini
+      "tailscale-app" # standalone Tailscale; sign in, name the machine studio
       "rex-app" # the default terminal; the stable channel, build 2522
       "ghostty"
       "tinycast" # the Vicinae of the Mac: Option+D and Ctrl+D (home.nix)

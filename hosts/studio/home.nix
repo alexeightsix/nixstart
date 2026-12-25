@@ -42,7 +42,7 @@ in
   # Neovim config from shared/.
   xdg.configFile."nvim".source = ../../shared/nvim;
 
-  # Rex's keys. Its theme and font are app settings: hosts/macmini/rex-settings.sh, which
+  # Rex's keys. Its theme and font are app settings: hosts/studio/rex-settings.sh, which
   # needs Remote Control (Settings > General): it lets the rex command, so any
   # program running as you, change the app.
   # Window transparency has no rex command, so it is set here; Rex reads it when it starts.
@@ -180,7 +180,7 @@ in
   # ~/Audio: the music projects in Google Drive (the personal account), the same
   # folder the laptop mounts there. Here it syncs both ways, and "Keep Downloaded"
   # holds every file on disk, so Live never waits for a download. After Drive's
-  # sign-in, press Enable on its folder in Finder, then run hosts/macmini/setup.sh again.
+  # sign-in, press Enable on its folder in Finder, then run hosts/studio/setup.sh again.
   home.file."Audio".source = config.lib.file.mkOutOfStoreSymlink audioInDrive;
   home.activation.keepAudioDownloaded = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     if [[ -d "${audioInDrive}" ]]; then

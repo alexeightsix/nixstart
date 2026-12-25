@@ -13,6 +13,7 @@
     ./hardware.nix
     ./tools.nix
     ./backup.nix
+    ./samsung.nix
     ./brief.nix
     (import ../common/creds.nix "server")
     ../common/ssh.nix
@@ -47,6 +48,15 @@
   };
   security.sudo.wheelNeedsPassword = false;
 
+  # No screen manager, so the console logs straight in as server: the way in
+  # at the machine itself, or when the network is down. Nothing else waits on
+  # a login: Rex and the other user services start at boot (linger,
+  # tools.nix), and nothing on the disk is encrypted, so after a power cut it
+  # comes back with no one there. The BIOS has to power it on again by itself
+  # (MSI: Settings > Advanced > Power Management > Restore after AC Power Loss
+  # = Power On).
+  services.getty.autologinUser = "server";
+
   nixstart.languageTools = false; # tools.nix has the few it needs
 
   # Agents' builds can spike, so memory swaps instead of something being killed.
@@ -54,7 +64,7 @@
   swapDevices = [
     {
       device = "/var/lib/swapfile";
-      size = 8 * 1024;
+      size = 4 * 1024;
     }
   ];
   boot.kernel.sysctl."vm.swappiness" = 10;

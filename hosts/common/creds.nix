@@ -1,5 +1,5 @@
 # creds.nix USER: ~/Creds on the laptop and the server (packages/creds): Syncthing as the user,
-# set up by the `creds` command. The Mac's is in hosts/macmini/home.nix.
+# set up by the `creds` command. The Mac's is in hosts/studio/home.nix.
 user:
 { pkgs, ... }:
 let

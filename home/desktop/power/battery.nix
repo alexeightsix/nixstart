@@ -27,7 +27,7 @@ in
       Type = "simple";
       # -w warning, -c critical, -d danger (runs -D), -f full.
       # -D is deliberately a notification and not a suspend: upower already
-      # owns the action at 5% (hosts/laptop/xps13.nix), and two things
+      # owns the action at 5% (hosts/xps/xps13.nix), and two things
       # racing to suspend the machine is worse than either alone.
       ExecStart = lib.concatStringsSep " " [
         (lib.getExe pkgs.batsignal)

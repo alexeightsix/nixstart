@@ -1,7 +1,7 @@
 #!/bin/bash
 # Bootstraps the Mac: only what has to exist before Nix can take over, which is
 # Apple's Command Line Tools and Nix itself (a pinned release). Everything else,
-# Homebrew included, comes from the macmini config at the versions flake.nix and
+# Homebrew included, comes from the studio config at the versions flake.nix and
 # flake.lock pin. Run it in a terminal; it asks for your password. Safe to rerun.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -28,7 +28,7 @@ export PATH="/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
 # shows up before anything changes. path: so files not yet in git count too.
 [[ -O $repo/flake.lock ]] || sudo chown "$(id -un)" "$repo/flake.lock"
 system=$(nix --extra-experimental-features 'nix-command flakes' \
-  build "path:$repo#darwinConfigurations.macmini.system" --no-link --print-out-paths)
+  build "path:$repo#darwinConfigurations.studio.system" --no-link --print-out-paths)
 
 # Chrome updates itself, and the switch below puts back the version Nix pins. Doing
 # that under a running Chrome breaks it: no sound in videos, and it keeps launching
@@ -85,7 +85,7 @@ kill "$progress_pid" 2>/dev/null || true
 
 [[ -z ${reopen_chrome:-} ]] || open -g "/Applications/Nix Apps/Google Chrome.app"
 
-"$repo/hosts/macmini/cleanup.sh" || true
+"$repo/hosts/studio/cleanup.sh" || true
 
 # Hex keeps its settings in the app too. Win+Z is AeroSpace's (aerospace.nix), so
 # Hex's own key is parked on one nobody presses: by default it would use Option.
@@ -100,9 +100,9 @@ if [[ -x $hex ]]; then
 fi
 
 # Rex keeps its theme and font in the app, out of Nix's reach.
-if "$repo/hosts/macmini/rex-settings.sh"; then
+if "$repo/hosts/studio/rex-settings.sh"; then
   echo "Done."
 else
   echo "Done, except Rex's theme: quit and reopen Rex so it sees that Remote Control is on, then run"
-  echo "  $repo/hosts/macmini/rex-settings.sh"
+  echo "  $repo/hosts/studio/rex-settings.sh"
 fi

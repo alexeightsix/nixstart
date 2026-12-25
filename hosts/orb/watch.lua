@@ -1,7 +1,7 @@
 -- Keeps a tab in Rex for every running Orb machine (orb.sh sync). Close one and it
 -- comes back, with its shell still going; "Destroy Orb…" is what gets rid of it.
 -- Renaming a tab renames the machine, and the other way round.
--- launchd runs this: hosts/macmini/orb.nix
+-- launchd runs this: hosts/studio/orb.nix
 local script = os.getenv("HOME") .. "/nixstart/hosts/orb/orb.sh"
 
 local function sync()

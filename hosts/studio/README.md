@@ -8,13 +8,13 @@
    ```sh
    xcode-select --install
    git clone https://github.com/alexeightsix/nixstart ~/nixstart
-   bash ~/nixstart/hosts/macmini/setup.sh
+   bash ~/nixstart/hosts/studio/setup.sh
    ```
 
 3. Allow what macOS asks for: AeroSpace, Tinycast, Karabiner, Capso, TV On, Hex.
-4. Sign in to Tailscale (name it `macmini`) and Google Drive (personal account).
+4. Sign in to Tailscale (name it `studio`) and Google Drive (personal account).
 5. In Finder, open Google Drive and press **Enable**.
-6. Run `hosts/macmini/setup.sh` again. Your music is in `~/Audio`.
+6. Run `hosts/studio/setup.sh` again. Your music is in `~/Audio`.
 7. In System Settings → Internet Accounts, add Google and leave only **Calendars** on.
 8. In System Settings → Menu Bar → **Menu Bar Controls**, turn off all but KeepingYouAwake.
 9. Open Disbar, click **Allow…** for the two settings files, skip Protection Override, and choose **None** for **All Apps**. Turn on **Open at login**.
@@ -22,13 +22,13 @@
 
 **Change your password:** `shared/password.sh`
 
-**Apply changes:** `hosts/macmini/setup.sh`
+**Apply changes:** `hosts/studio/setup.sh`
 
 **Upgrade apps:** change the `homebrew-cask` commit in `flake.nix`.
 
 ## Audio
 
-`hosts/macmini/audio.sh` lists what's missing; `hosts/macmini/audio.sh --open` opens the downloads.
+`hosts/studio/audio.sh` lists what's missing; `hosts/studio/audio.sh --open` opens the downloads.
 
 **Live → Settings:**
 
@@ -43,10 +43,10 @@
 
 | Plug-in | Install with |
 | --- | --- |
-| Steven Slate Drums 5, EZdrummer 3 | `hosts/macmini/drums.sh` ([SSD5 notes](ssd5/README.md)) |
+| Steven Slate Drums 5, EZdrummer 3 | `hosts/studio/drums.sh` ([SSD5 notes](ssd5/README.md)) |
 | TONEX | IK Product Manager |
 | HALion Sonic, Groove Agent SE, Iconica Sketch | Steinberg Download Assistant |
-| Neural Amp Modeler, TONE3000, TDR Nova, Valhalla Supermassive, Youlean Loudness Meter, Splice | `hosts/macmini/setup.sh` |
+| Neural Amp Modeler, TONE3000, TDR Nova, Valhalla Supermassive, Youlean Loudness Meter, Splice | `hosts/studio/setup.sh` |
 
 ## Keys
 

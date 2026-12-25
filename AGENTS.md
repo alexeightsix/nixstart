@@ -52,7 +52,7 @@ time, not just a switch of the current lockfile:
 3. `pi update --extensions`
 4. Garbage collection: `sudo nix-collect-garbage --delete-older-than 30d`
 5. Check the result. `agent-apply` restarts vicinae itself
-   (`hosts/laptop/apply.sh`): vicinae caches each entry's `Exec`, which is
+   (`hosts/xps/apply.sh`): vicinae caches each entry's `Exec`, which is
    a store path, so until it restarts it keeps running the old build.
 
 To apply:
@@ -61,7 +61,7 @@ To apply:
     agent-apply test      # live, leaving the boot menu alone
 
 Why it is done this way (the long version is at the top of
-`hosts/laptop/agent-apply.sh`):
+`hosts/xps/agent-apply.sh`):
 
 - **It outlives your terminal.** Activation can restart X, which kills every
   terminal on it, yours included, and a rebuild still running in one. The

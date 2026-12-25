@@ -1,6 +1,6 @@
 # tv: the LG TV and the PS5, over the home network, on the Mac and Linux. HDMI alone
 # can't do it: neither can send the TV commands over the cable. On Linux it brings
-# its launcher entries; the Mac's are in hosts/macmini/tv.nix.
+# its launcher entries; the Mac's are in hosts/studio/tv.nix.
 {
   lib,
   stdenv,

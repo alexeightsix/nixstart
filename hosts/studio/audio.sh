@@ -2,8 +2,8 @@
 # The audio software Nix can't install: no cask or fixed download exists, only
 # installers behind a vendor account. Shows what is there, and opens the page
 # for each missing one. Installs nothing itself. Safe to rerun.
-#   hosts/macmini/audio.sh         list only
-#   hosts/macmini/audio.sh --open  also open the pages of what is missing
+#   hosts/studio/audio.sh         list only
+#   hosts/studio/audio.sh --open  also open the pages of what is missing
 #
 # For the agent: driving the browser is your job, not the user's. Use Claude in
 # Chrome (the session must be started with `claude --chrome`) to open each page,
@@ -27,21 +27,21 @@ check() {
   if [[ $open_pages == --open ]]; then open "$get"; fi
 }
 
-echo "From Nix (hosts/macmini/setup.sh):"
-check "Ableton Live 12 Suite" "/Applications/Ableton Live 12*.app" "https://www.ableton.com/en/account/" "Run hosts/macmini/setup.sh, then authorize Live with the Ableton account."
-check "Neural Amp Modeler" "$plug/VST3/NeuralAmpModeler.vst3" "https://github.com/sdatkinson/NeuralAmpModelerPlugin/releases" "Run hosts/macmini/setup.sh."
-check "TONE3000" "$plug/VST3/TONE3000*.vst3;$plug/Components/TONE3000*.component" "https://www.tone3000.com" "Run hosts/macmini/setup.sh."
-check "TDR Nova" "$plug/VST3/TDR Nova.vst3;$plug/Components/TDR Nova.component" "https://www.tokyodawn.net/tdr-nova/" "Run hosts/macmini/setup.sh."
-check "Valhalla Supermassive" "$plug/VST3/ValhallaSupermassive.vst3;$plug/Components/ValhallaSupermassive.component" "https://valhalladsp.com/shop/reverb/valhalla-supermassive/" "Run hosts/macmini/setup.sh."
-check "Youlean Loudness Meter" "$plug/VST3/Youlean*.vst3;$plug/Components/Youlean*.component" "https://youlean.co/youlean-loudness-meter/" "Run hosts/macmini/setup.sh."
+echo "From Nix (hosts/studio/setup.sh):"
+check "Ableton Live 12 Suite" "/Applications/Ableton Live 12*.app" "https://www.ableton.com/en/account/" "Run hosts/studio/setup.sh, then authorize Live with the Ableton account."
+check "Neural Amp Modeler" "$plug/VST3/NeuralAmpModeler.vst3" "https://github.com/sdatkinson/NeuralAmpModelerPlugin/releases" "Run hosts/studio/setup.sh."
+check "TONE3000" "$plug/VST3/TONE3000*.vst3;$plug/Components/TONE3000*.component" "https://www.tone3000.com" "Run hosts/studio/setup.sh."
+check "TDR Nova" "$plug/VST3/TDR Nova.vst3;$plug/Components/TDR Nova.component" "https://www.tokyodawn.net/tdr-nova/" "Run hosts/studio/setup.sh."
+check "Valhalla Supermassive" "$plug/VST3/ValhallaSupermassive.vst3;$plug/Components/ValhallaSupermassive.component" "https://valhalladsp.com/shop/reverb/valhalla-supermassive/" "Run hosts/studio/setup.sh."
+check "Youlean Loudness Meter" "$plug/VST3/Youlean*.vst3;$plug/Components/Youlean*.component" "https://youlean.co/youlean-loudness-meter/" "Run hosts/studio/setup.sh."
 
 echo "From a vendor app Nix installs (sign in and click Install there):"
 check "TONEX" "$plug/VST3/TONEX*.vst3;$plug/Components/TONEX*.component" "/Applications/IK Product Manager.app" "IK Product Manager. Restore the MESA/Boogie Reference purchase too."
 check "HALion Sonic" "$plug/VST3/*/HALion Sonic*.vst3;$plug/VST3/HALion Sonic*.vst3" "/Applications/Steinberg Download Assistant.app" "Steinberg Download Assistant. Also get Acoustic Grand Piano."
 
 echo "From the vendor's site:"
-check "Steven Slate Drums 5" "$plug/VST3/SSD*.vst3;$plug/Components/SSD*.component" "https://my.stevenslateaudio.com" "Run hosts/macmini/drums.sh. 28 uses in your sets."
-check "EZdrummer 3" "$plug/VST3/EZdrummer*.vst3;$plug/VST3/*/EZdrummer*.vst3;$plug/Components/EZdrummer*.component" "https://www.toontrack.com/product-manager/" "Run hosts/macmini/drums.sh. About 30 GB with the Core Library."
+check "Steven Slate Drums 5" "$plug/VST3/SSD*.vst3;$plug/Components/SSD*.component" "https://my.stevenslateaudio.com" "Run hosts/studio/drums.sh. 28 uses in your sets."
+check "EZdrummer 3" "$plug/VST3/EZdrummer*.vst3;$plug/VST3/*/EZdrummer*.vst3;$plug/Components/EZdrummer*.component" "https://www.toontrack.com/product-manager/" "Run hosts/studio/drums.sh. About 30 GB with the Core Library."
 
 echo
 echo "Devices plugged in:"

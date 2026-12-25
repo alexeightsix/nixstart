@@ -1,17 +1,17 @@
-# `ssh laptop`, `ssh macmini`, `ssh server` and `ssh orb-xyz` from any machine, by
+# `ssh xps`, `ssh studio`, `ssh server` and `ssh orb-xyz` from any machine, by
 # Tailscale name and with the right user. `healthcheck` tries them all.
 { pkgs, ... }:
 {
   environment.systemPackages = [ pkgs.healthcheck ];
 
   programs.ssh.extraConfig = ''
-    Host laptop
+    Host xps
       User alex
-    Host macmini
+    Host studio
       User studio
     Host server
       User root
-    Host laptop macmini server
+    Host xps studio server
       StrictHostKeyChecking accept-new
     # A new Orb can have an old one's name. Tailscale already proves which machine it is.
     Host orb-*

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Removes what this Mac shouldn't have, which Nix can't do: Apple's preinstalled
 # apps, casks dropped from the config (it never uninstalls: cleanup = "none"), and
-# old downloads. hosts/macmini/setup.sh runs it. Safe to rerun; asks for your password only
+# old downloads. hosts/studio/setup.sh runs it. Safe to rerun; asks for your password only
 # when there is something to remove. Apple's apps come back from the App Store.
 set -uo pipefail
 [[ $EUID -ne 0 ]] || { echo "Run this as yourself, not with sudo."; exit 1; }
