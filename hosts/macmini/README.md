@@ -37,6 +37,8 @@
 
 **Guitar and bass:** Input 2, INST on, 48V off.
 
+**Volume slider and keys:** open **Proxy Audio Device Settings**, pick Scarlett Solo USB as its output, then choose **Proxy Audio Device** as the Mac's output (menu bar or `SwitchAudioSource -s "Proxy Audio Device"`). Live stays on the Scarlett. If it crackles, make its buffer larger. To go back: `SwitchAudioSource -s "Scarlett Solo USB"`.
+
 | Plug-in | Install with |
 | --- | --- |
 | Steven Slate Drums 5, EZdrummer 3 | `hosts/macmini/drums.sh` ([SSD5 notes](ssd5/README.md)) |

@@ -10,6 +10,12 @@
 # No Focusrite package: the Scarlett Solo 3rd Gen is class compliant on macOS
 # and Focusrite Control doesn't support it, so it needs no driver.
 #
+# The Scarlett gives macOS no volume control, so the menu bar slider and the
+# volume keys do nothing on it. Proxy Audio Device (below) is a virtual output
+# that has a volume and passes everything on to the Scarlett: make it the Mac's
+# output and the slider and keys work. Live keeps the Scarlett itself, so it
+# skips the proxy and its buffer. In use since December 24, 2026.
+#
 # Live can't reopen the last set by itself: use File > Open Recent Set.
 { config, pkgs, ... }:
 let
@@ -36,6 +42,10 @@ in
     # Live 12 Suite, your licence (authorize in the app or
     # with an offline .auz from the Ableton account). 12.4.17.
     "ableton-live-suite"
+
+    # Volume slider and keys for the Scarlett (see the top of this file). 1.1.0.1.
+    # Installing or removing it restarts macOS's audio, which cuts the sound for a moment.
+    "proxy-audio-device"
 
     # TONEX (and the MESA/Boogie Reference collection), from IK's account.
     "ik-product-manager"
