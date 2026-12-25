@@ -19,6 +19,8 @@ in
   system.defaults = {
     # Its version is pinned in packages/disbar.
     CustomUserPreferences."com.stuible.Disbar".SUEnableAutomaticChecks = false;
+    # The same for packages/rustyfiles.
+    CustomUserPreferences."com.rustyfiles.mac".autoUpdate = false;
 
     # No .DS_Store files on network drives and USB sticks.
     CustomUserPreferences."com.apple.desktopservices" = {

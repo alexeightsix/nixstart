@@ -33,6 +33,7 @@ inputs: final: prev: {
   neural-amp-modeler = final.callPackage ./packages/neural-amp-modeler { };
 
   disbar = final.callPackage ./packages/disbar { };
+  rustyfiles = final.callPackage ./packages/rustyfiles { };
   saved-text = final.callPackage ./packages/saved-text { };
   tv = final.callPackage ./packages/tv { };
   backup-dev = final.callPackage ./packages/backup-dev { };
