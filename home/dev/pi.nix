@@ -21,6 +21,7 @@ let
   # The Mac (hosts/macmini/home.nix) imports this file without the nixstart options,
   # and always has the agents.
   cfg = config.nixstart.home or { };
+  inherit (pkgs.stdenv.hostPlatform) system;
   checkout = cfg.checkout or "${config.home.homeDirectory}/nixstart";
   piRepo = "${checkout}/shared/dotfiles/pi";
 in
@@ -29,10 +30,11 @@ in
     home.packages = [
       pkgs.nodejs
       pkgs.bun
-
-      # pi itself.
-      inputs.coding-agents.packages.${pkgs.stdenv.hostPlatform.system}.pi
-    ];
+    ]
+    # pi itself, which has no ARM Linux build.
+    ++ lib.optional (
+      inputs.coding-agents.packages ? ${system}
+    ) inputs.coding-agents.packages.${system}.pi;
 
     home.activation.linkPi = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       if [ -x ${piRepo}/link.sh ]; then

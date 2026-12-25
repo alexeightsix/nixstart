@@ -11,6 +11,7 @@ builtins.elem name [
   "discord-unwrapped"
   "obsidian"
   "postman"
+  "prl-tools"
   "beekeeper-studio"
   "claude-code"
   "claude-desktop"

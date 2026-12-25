@@ -63,7 +63,12 @@ let
 
   # Rex (home/dev/rex.nix): the laptop's server and the ssh hosts saved on it,
   # and the Windows client (rex-wine) that shows them.
-  rexWine = lib.getExe config.programs.rex-wine.finalPackage;
+  # Off in the Mac's VM, which has no Wine.
+  rexWine =
+    if config.programs.rex-wine.enable then
+      lib.getExe config.programs.rex-wine.finalPackage
+    else
+      "true";
   rexLabel = config.programs.rex-wine.settings."client.label";
 
   # Runs on any Rex machine (here, or on a host through `ssh … bash -s`, with
