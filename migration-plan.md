@@ -2,7 +2,35 @@
 
 The desktop's old OS was wiped and replaced with the **server** (`hosts/server`). Before the wipe, the old NixOS VM (`hosts/vm`) and the audio were backed up. This plan moves the agent sessions, repos and audio to where they belong.
 
-Give the prompt below to the agent that does the migration. Delete this file when everything is done.
+Delete this file when everything is done.
+
+## The disks
+
+| Disk | What | During the install |
+| --- | --- | --- |
+| WD_BLACK SN770 1 TB, NVMe | the old OS; **becomes the server's system disk** | erased |
+| WD Blue SA510 1 TB, SATA | **the backup drive**: btrfs, label `Backup`, UUID `9e0a2469-3e12-4cda-871b-1bb91a782ead` (checked 2026-12-25), laptop backups plus `hosts/desktop-wipe-2026-12-25` | **unplug it** |
+| Samsung 850 EVO 250 GB, SATA | blank, no partitions | unplug it |
+
+Unplugging both SATA disks means the installer can only see the NVMe, so no backup can be erased by mistake.
+
+## Steps
+
+1. **Before wiping:** check that `hosts/desktop-wipe-2026-12-25/` on the backup drive is complete (VM image about 17 GB, plus `Backup/` and `Audio/`). Google Drive was throttling uploads, so the backup drive is the copy to trust.
+2. **Wipe and install NixOS on the NVMe.** Power off, unplug the WD Blue and Samsung SATA cables, and boot the NixOS installer from USB. Use `hosts/server/install-iso.sh /dev/sdX` from any Linux machine, or the NixOS ISO on the Ventoy stick. Connect Ethernet.
+3. **Install the server target** (`hosts/server/README.md`):
+   ```sh
+   lsblk -o NAME,SIZE,MODEL,SERIAL          # only the WD_BLACK SN770 should be listed
+   nix-shell -p git
+   git clone https://github.com/alexeightsix/nixstart && cd nixstart
+   sudo hosts/server/install.sh server /dev/disk/by-id/nvme-WD_BLACK_SN770_1TB_<serial> --dry-run
+   sudo hosts/server/install.sh server /dev/disk/by-id/nvme-WD_BLACK_SN770_1TB_<serial>
+   ```
+   Reboot, log in as `server` (password `changeme`), run `shared/password.sh`, then `sudo tailscale up --ssh --hostname=server`. Put its Tailscale IP and host key in `system/services/tailscale.nix`, commit the generated `hosts/server/hardware.nix` and `detected.nix`, push to main, and apply from the laptop. In the Tailscale admin console, remove the old `vm` machine.
+4. **Remount the backup drive.** Power off, plug the WD Blue back in (the Samsung too, or leave it out), and boot. `backup.nix` mounts it by UUID at `/mnt/backup`, with `nofail`. Check with `findmnt /mnt/backup` (btrfs, rw), then `ls /mnt/backup/hosts` (`laptop`, `legacy`, `desktop-wipe-2026-12-25`). Run `sudo smbpasswd -a server` for the read-only share. Never format or repartition this disk.
+5. **Back up the server to the backup drive.** Add a daily systemd timer in `hosts/server/backup.nix` that rsyncs `/home/server` and `/root` to `/mnt/backup/hosts/server/`, the way the laptop pushes to `hosts/laptop`. Skip it when `/mnt/backup` isn't mounted (`ConditionPathIsMountPoint`). Exclude caches (`.cache`, `go/pkg`, `.npm`, `node_modules`, `target`), and take a read-only btrfs snapshot after each run so deletions can be undone. Test one run, then push to main.
+6. **Migrate files to the server:** the prompt below, tasks 1–3 and 5.
+7. **Migrate files to the Mac mini once Tailscale is set up there** (`ssh macmini` works): task 4 of the prompt.
 
 ## Prompt
 
