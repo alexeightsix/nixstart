@@ -28,8 +28,24 @@ update() {
     nixos-rebuild switch --refresh --flake "${NIXSTART_FLAKE:-github:alexeightsix/nixstart}#orb"
 }
 
+# The size of the pool every machine shares. OrbStack only resizes it when it restarts.
+pool() {
+  local now
+  now=$(orb config show)
+  if grep -qx "cpu: $cpu" <<<"$now" && grep -qx "memory_mib: $memory" <<<"$now"; then return; fi
+  orb config set cpu "$cpu" >/dev/null 2>&1
+  orb config set memory_mib "$memory" >/dev/null 2>&1
+  if [[ -z $(orb list -q --running) ]]; then
+    orb stop
+    orb start
+  else
+    echo "The new pool size applies after: orb stop && orb start (it stops every Orb for a moment)"
+  fi
+}
+
 create() {
   local rev built=$HOME/.local/state/orb-base
+  pool
   if ! exists "$base"; then
     echo "First machine: building the base. This takes a few minutes, once."
     rm -f "$built"
@@ -47,8 +63,6 @@ create() {
 
   echo "Making $1..."
   orb clone "$base" "$1" >/dev/null
-  orb config set "machine.$1.cpu" "$machine_cpu" >/dev/null
-  orb config set "machine.$1.memory_mib" "$machine_memory" >/dev/null
   # Identities a copy must not share.
   root "$1" bash -c 'systemctl stop tailscaled; rm -rf /var/lib/tailscale/* /home/server/.local/{state,share}/rex /etc/machine-id; systemd-machine-id-setup >/dev/null 2>&1'
   orb restart "$1" >/dev/null

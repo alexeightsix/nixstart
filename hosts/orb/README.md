@@ -13,7 +13,7 @@ In Rex's menu (Cmd+Shift+P):
 
 **Rename one:** rename its tab in Rex, or the machine in OrbStack.
 
-**What a tab opens, and CPU and memory:** `config.sh`
+**What a tab opens, and how much of the Mac they share:** `config.sh`. The sharing adjusts by itself every few seconds.
 
 **Apply changes:** push, then `hosts/orb/orb.sh update xyz`. New machines get them by themselves.
 
