@@ -9,6 +9,41 @@
       "complex_modifications": {
         "rules": [
           {
+            "description": "Parallels: Win+D goes to the VM instead of opening Tinycast",
+            "manipulators": [
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "d",
+                  "modifiers": {
+                    "mandatory": [
+                      "option"
+                    ],
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "d",
+                    "modifiers": [
+                      "left_command"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
             "description": "Caps Lock and Escape: tap for Escape, hold for h/j/k/l arrows (system/desktop/keyd.nix)",
             "manipulators": [
               {
@@ -270,7 +305,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
