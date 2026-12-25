@@ -9,15 +9,15 @@
       "complex_modifications": {
         "rules": [
           {
-            "description": "Parallels: Win+D goes to the VM instead of opening Tinycast",
+            "description": "Parallels in front: the Mac's shortcuts are off. Win and Alt reach the VM as F18 and F17 (hosts/macvm); Ctrl+Win+1..0 switches the Mac's workspace",
             "manipulators": [
               {
                 "type": "basic",
                 "from": {
-                  "key_code": "d",
+                  "key_code": "1",
                   "modifiers": {
                     "mandatory": [
-                      "option"
+                      "control"
                     ],
                     "optional": [
                       "caps_lock"
@@ -26,10 +26,454 @@
                 },
                 "to": [
                   {
-                    "key_code": "d",
+                    "key_code": "1",
                     "modifiers": [
-                      "left_command"
+                      "left_option"
                     ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  },
+                  {
+                    "type": "variable_if",
+                    "name": "vm_win",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "2",
+                  "modifiers": {
+                    "mandatory": [
+                      "control"
+                    ],
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "2",
+                    "modifiers": [
+                      "left_option"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  },
+                  {
+                    "type": "variable_if",
+                    "name": "vm_win",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "3",
+                  "modifiers": {
+                    "mandatory": [
+                      "control"
+                    ],
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "3",
+                    "modifiers": [
+                      "left_option"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  },
+                  {
+                    "type": "variable_if",
+                    "name": "vm_win",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "4",
+                  "modifiers": {
+                    "mandatory": [
+                      "control"
+                    ],
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "4",
+                    "modifiers": [
+                      "left_option"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  },
+                  {
+                    "type": "variable_if",
+                    "name": "vm_win",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "5",
+                  "modifiers": {
+                    "mandatory": [
+                      "control"
+                    ],
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "5",
+                    "modifiers": [
+                      "left_option"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  },
+                  {
+                    "type": "variable_if",
+                    "name": "vm_win",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "6",
+                  "modifiers": {
+                    "mandatory": [
+                      "control"
+                    ],
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "6",
+                    "modifiers": [
+                      "left_option"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  },
+                  {
+                    "type": "variable_if",
+                    "name": "vm_win",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "7",
+                  "modifiers": {
+                    "mandatory": [
+                      "control"
+                    ],
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "7",
+                    "modifiers": [
+                      "left_option"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  },
+                  {
+                    "type": "variable_if",
+                    "name": "vm_win",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "8",
+                  "modifiers": {
+                    "mandatory": [
+                      "control"
+                    ],
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "8",
+                    "modifiers": [
+                      "left_option"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  },
+                  {
+                    "type": "variable_if",
+                    "name": "vm_win",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "9",
+                  "modifiers": {
+                    "mandatory": [
+                      "control"
+                    ],
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "9",
+                    "modifiers": [
+                      "left_option"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  },
+                  {
+                    "type": "variable_if",
+                    "name": "vm_win",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "0",
+                  "modifiers": {
+                    "mandatory": [
+                      "control"
+                    ],
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "0",
+                    "modifiers": [
+                      "left_option"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  },
+                  {
+                    "type": "variable_if",
+                    "name": "vm_win",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "left_option",
+                  "modifiers": {
+                    "optional": [
+                      "any"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "set_variable": {
+                      "name": "vm_win",
+                      "value": 1
+                    }
+                  },
+                  {
+                    "key_code": "f18"
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  }
+                ],
+                "to_after_key_up": [
+                  {
+                    "set_variable": {
+                      "name": "vm_win",
+                      "value": 0
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "right_command",
+                  "modifiers": {
+                    "optional": [
+                      "any"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "set_variable": {
+                      "name": "vm_win",
+                      "value": 1
+                    }
+                  },
+                  {
+                    "key_code": "f18"
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  }
+                ],
+                "to_after_key_up": [
+                  {
+                    "set_variable": {
+                      "name": "vm_win",
+                      "value": 0
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "left_command",
+                  "modifiers": {
+                    "optional": [
+                      "any"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "f17"
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "right_option",
+                  "modifiers": {
+                    "optional": [
+                      "any"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "f17"
                   }
                 ],
                 "conditions": [
@@ -339,7 +783,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -373,7 +818,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -407,7 +853,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -441,7 +888,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -475,7 +923,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -509,7 +958,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -543,7 +993,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -577,7 +1028,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -611,7 +1063,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -645,7 +1098,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -679,7 +1133,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -713,7 +1168,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -747,7 +1203,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -781,7 +1238,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -815,7 +1273,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -849,7 +1308,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -883,7 +1343,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -917,7 +1378,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -951,7 +1413,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -985,7 +1448,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1019,7 +1483,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1053,7 +1518,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1087,7 +1553,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1121,7 +1588,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1155,7 +1623,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1189,7 +1658,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1223,7 +1693,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1257,7 +1728,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1291,7 +1763,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1325,7 +1798,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1359,7 +1833,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1393,7 +1868,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1427,7 +1903,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1461,7 +1938,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1495,7 +1973,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1529,7 +2008,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1563,7 +2043,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1648,7 +2129,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1757,7 +2239,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1795,7 +2278,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1828,7 +2312,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1861,7 +2346,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1894,7 +2380,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1927,7 +2414,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1960,7 +2448,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -1990,7 +2479,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -2020,7 +2510,8 @@
                     "bundle_identifiers": [
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
-                      "^com\\.apple\\.Terminal$"
+                      "^com\\.apple\\.Terminal$",
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -2057,6 +2548,12 @@
                     "type": "variable_unless",
                     "name": "nav",
                     "value": 1
+                  },
+                  {
+                    "type": "frontmost_application_unless",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
                   }
                 ]
               },
@@ -2078,6 +2575,14 @@
                     "key_code": "q",
                     "modifiers": [
                       "left_command"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_unless",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
                     ]
                   }
                 ]
@@ -2107,6 +2612,14 @@
                       "left_command"
                     ]
                   }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_unless",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  }
                 ]
               },
               {
@@ -2134,6 +2647,68 @@
                       "^com\\.superlogical\\.rex",
                       "^com\\.mitchellh\\.ghostty$",
                       "^com\\.apple\\.Terminal$"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "description": "F11 is full screen; F5 reloads in browsers",
+            "manipulators": [
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "f11",
+                  "modifiers": {
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "f",
+                    "modifiers": [
+                      "left_control",
+                      "left_command"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_unless",
+                    "bundle_identifiers": [
+                      "^com\\.parallels\\.desktop\\.console$"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "f5",
+                  "modifiers": {
+                    "optional": [
+                      "caps_lock"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "r",
+                    "modifiers": [
+                      "left_command"
+                    ]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.google\\.Chrome$",
+                      "^org\\.mozilla\\.firefox$",
+                      "^com\\.apple\\.Safari$"
                     ]
                   }
                 ]

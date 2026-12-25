@@ -28,6 +28,13 @@ in
   # First login only, as on the laptop: run `passwd`.
   nixstart.system.user.initialPassword = "changeme";
 
+  # Karabiner on the Mac sends Win and Alt as F18 and F17 while the VM is in
+  # front, so none of the Mac's shortcuts catch them.
+  services.keyd.keyboards.default.settings.main = {
+    f18 = "layer(meta)";
+    f17 = "layer(alt)";
+  };
+
   # The Mac has the radios, the battery and the mouse.
   hardware.bluetooth.enable = lib.mkForce false;
   systemd.services.wifi-radio-off.enable = false;
