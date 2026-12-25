@@ -37,6 +37,16 @@ in
   # Nix from the upstream installer (setup.sh), so nix-darwin manages it.
   nix.settings.trusted-users = [ user ];
 
+  # SSH from my other machines: with the shared key (packages/creds), over Tailscale only.
+  services.openssh = {
+    enable = true;
+    extraConfig = ''
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      AllowUsers ${user}@100.64.0.0/10 ${user}@fd7a:115c:a1e0::/48
+    '';
+  };
+
   # Touch ID for sudo, also inside Rex and tmux-like multiplexers.
   security.pam.services.sudo_local = {
     touchIdAuth = true;

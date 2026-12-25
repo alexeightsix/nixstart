@@ -60,7 +60,7 @@ tskey=$HOME/.config/orb/tailscale-key
 tailnet() {
   local up='until systemctl is-active -q tailscaled; do sleep 0.2; done
     [[ $(tailscale status --json | jq -r .BackendState) != Running ]] || exit 0
-    tailscale up --ssh --hostname="$1"'
+    tailscale up --hostname="$1"'
   if [[ -s $tskey ]]; then
     root "$1" bash -c "umask 077; cat >/run/ts-key; trap 'rm -f /run/ts-key' EXIT; $up --auth-key=file:/run/ts-key --timeout=20s" -- "$1" <"$tskey" && return
     echo "The Tailscale key didn't work. They last 90 days at most: orb.sh key saves a new one."
@@ -91,7 +91,8 @@ save_key() {
 logins() {
   [[ -d $HOME/Creds/home ]] || return 0
   tar -C "$HOME/Creds" --exclude '.syncthing.*' --exclude '*.sync-conflict-*' --no-xattrs -cf - env home |
-    orb -m "$1" -w /home/server bash -c 'umask 077; mkdir -p Creds .ssh; tar -xf - -C Creds; cp -r Creds/home/. .; rm -r Creds/home; chmod 700 .ssh'
+    orb -m "$1" -w /home/server bash -c 'umask 077; mkdir -p Creds .ssh; tar -xf - -C Creds; cp -r Creds/home/. .; rm -r Creds/home; chmod 700 .ssh
+      touch .ssh/authorized_keys; grep -qxFf .ssh/id_ed25519.pub .ssh/authorized_keys || cat .ssh/id_ed25519.pub >>.ssh/authorized_keys'
   local key value
   for key in user.name user.email; do
     value=$(git config --global "$key") && orb -m "$1" -w /home/server git config --global "$key" "$value"

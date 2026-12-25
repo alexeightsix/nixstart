@@ -14,6 +14,7 @@
     ../server/tools.nix
     ../common/ssh.nix
     ../common/zsh.nix
+    ../../system/services/openssh.nix # keys only
   ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
@@ -21,8 +22,13 @@
   # OrbStack names each machine.
   networking.hostName = lib.mkForce "";
 
-  # Reached over Tailscale only, with Tailscale's own SSH.
+  # Reached over Tailscale only, with the shared key (orb.sh). Not Tailscale's own SSH,
+  # which asks for the browser now and then.
+  services.openssh.enable = lib.mkForce true; # orbstack.nix turns it off
   services.tailscale.enable = true;
+
+  # OrbStack's DNS to start with, in a file Tailscale can change: machines by name.
+  environment.etc."resolv.conf".enable = lib.mkForce false;
   networking.firewall.trustedInterfaces = [ "tailscale0" ];
 
   networking = {
@@ -45,6 +51,7 @@
   # Without a ~/.zshrc, zsh asks how to set itself up.
   # Claude skips its welcome, and uses the shared login (orb.sh).
   systemd.tmpfiles.rules = [
+    "C /etc/resolv.conf 0644 root root - /opt/orbstack-guest/etc/resolv.conf"
     "f /home/server/.zshrc 0644 server users -"
     "f /home/server/.claude.json 0600 server users - {\"hasCompletedOnboarding\":true}"
   ];
