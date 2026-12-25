@@ -40,6 +40,18 @@ What the backup drive holds under `hosts/`:
 
 **Gotcha for `install.sh`:** do not pass `/dev/disk/by-id/…`. It names partitions `${DEVICE}p1` for any path containing `nvme`, which is wrong for by-id links (`…-part1`). Pass `/dev/nvme0n1` after checking the serial with `lsblk -dno NAME,SERIAL`. It also exits 1 after a successful install, because its last line is `[ $KEEP_HOME -eq 1 ] && echo …`.
 
+## Resuming the old sessions on the server
+
+Not tested yet. The server had not booted when this was written.
+
+- **Claude Code** (`claude-code` is in `hosts/server/tools.nix`). Sessions are listed per working folder, so `cd` into the project first, then `claude --resume`. The 13 migrated project folders in `~/.claude/projects/` map to these directories under `/home/server`: `~` itself, `dev/nixstart`, `dev/nixstart` subfolders (agent-roles, blockwire-workspace, bookmarks, compose-logs, wtf), `dev/test`, `dev/test/blockwire-framework` (plus its `.claude/worktrees/release` worktree) and `dev/test/my-app`. Two have no folder on disk: `dev/agent-widgets` and `dev/test/roles-demo-tmp` (not in the VM image, ignore them).
+- **Login.** The Claude login may need doing again. It was not confirmed that a login file came across (`~/.claude/.credentials.json`), and expired logins are likely. Ask the owner to sign in. Never put credentials anywhere shared.
+- **Root's sessions** (for the brief bot) are in `/root/.claude` and resume from `/root/brief`.
+- **Codex** was not found in the server's system packages, so install it before `codex resume`. The migrated Codex sessions are already in `~/.codex`.
+- **Not rewritten:** the `.agentsview` databases still contain `/home/vm` paths, and conversation text inside the sessions still mentions `/home/vm`. Resuming works from the `cwd` fields, which were rewritten (223 session files).
+- **The old Windows Codex history** is separate: see "Left" item 6.
+- **Original copy:** if a session looks wrong, the untouched originals (with `/home/vm` paths) are in `hosts/vm/home-vm/` on the backup drive.
+
 ## Left
 
 Run these on the booted server, in order.
