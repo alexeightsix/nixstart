@@ -1,5 +1,5 @@
 // How this Mac uses the LG TV: tv-screen on | mirror | off | status
-// "on" gives it its own desktop, "mirror" shows the monitor's picture on it, and
+// "on" gives it its own desktop next to the monitor, which is the main screen, "mirror" shows the monitor's picture on it, and
 // "off" leaves only the monitor; windows on the TV move to it. The TV itself is
 // not touched. Logging out also undoes it. macOS has no public call for turning a
 // screen off, so it uses the one System Settings and display utilities use.
@@ -40,11 +40,19 @@ static CGError mirror(CGDisplayConfigRef c, bool on) {
   return CGConfigureDisplayMirrorOfDisplay(c, tv, on ? monitor : kCGNullDirectDisplay);
 }
 
+// The main screen is the one at 0,0. macOS may pick the TV, and all windows go there.
+static CGError monitor_main(CGDisplayConfigRef c, bool on) {
+  CGPoint m = CGDisplayBounds(monitor).origin, t = CGDisplayBounds(tv).origin;
+  CGError e = CGConfigureDisplayOrigin(c, monitor, 0, 0);
+  return e ? e : CGConfigureDisplayOrigin(c, tv, t.x - m.x, t.y - m.y);
+}
+
 static bool apply(CGError (*change)(CGDisplayConfigRef, bool), bool on) {
   CGDisplayConfigRef config;
   CGError e = CGBeginDisplayConfiguration(&config);
   if (!e && (e = change(config, on))) CGCancelDisplayConfiguration(config);
-  else if (!e) e = CGCompleteDisplayConfiguration(config, kCGConfigureForSession);
+  else if (!e) e = CGCompleteDisplayConfiguration(
+      config, change == monitor_main ? kCGConfigurePermanently : kCGConfigureForSession);
   if (e) fprintf(stderr, "macOS refused (error %d).\n", e);
   return !e;
 }
@@ -70,5 +78,7 @@ int main(int argc, char **argv) {
     if (!apply(enable, true)) return 1;
     for (int i = 0; i < 25 && !in_use; i++) usleep(200000), look(); // it takes a moment
   }
-  return mirroring && !mirrored && !apply(mirror, true);
+  if (mirroring) return !mirrored && !apply(mirror, true);
+  look(); // the end of mirroring moves them too
+  return monitor && in_use && !mirrored && CGMainDisplayID() == tv && !apply(monitor_main, true);
 }
