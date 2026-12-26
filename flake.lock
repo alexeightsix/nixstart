@@ -207,11 +207,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798248117,
-        "narHash": "sha256-RTZEMP4tEvkiLQpBNPerswDMCE4RuRK0mg/6UNyakXQ=",
+        "lastModified": 1798307205,
+        "narHash": "sha256-WRhG6yxmkdnn0h9ASv73cUV0DbwSnr0KZj6EK+QTB+c=",
         "owner": "anomalyco",
         "repo": "hex",
-        "rev": "f8c88940cb845035ebd3508a6c5063890a5070aa",
+        "rev": "0e62371a735aeb4715058f918c1f94ab658f70f1",
         "type": "github"
       },
       "original": {
@@ -477,11 +477,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798312119,
-        "narHash": "sha256-JYfdpyQrLL1Vule389SrAiy7Sh+Tyt5jZpsvZSyi/0I=",
+        "lastModified": 1798314325,
+        "narHash": "sha256-vx6AElIMzzOYcWC3wWHPkVfOKdJsxOsshhRWCHLTsL0=",
         "owner": "alexeightsix",
         "repo": "orbchestra",
-        "rev": "69604a4ec46272a89098f6a8098bea4b8a1235ca",
+        "rev": "9a2cfcba9ae03973ca69e3bd954aaf5802d61cbd",
         "type": "github"
       },
       "original": {
