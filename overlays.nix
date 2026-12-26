@@ -57,6 +57,10 @@ inputs: final: prev: {
   tv = final.callPackage ./packages/tv { };
   backup-dev = final.callPackage ./packages/backup-dev { };
 
+  # nixpkgs builds it with the newest Node. With 27 alpha its install step fails, since
+  # `npm pack --json` answers in another shape. Remove once `nodejs_latest` works again.
+  grok-cli = prev.grok-cli.override { nodejs_latest = final.nodejs; };
+
   # Discord 1.0.171 dropped the legacy module updater, so it no longer looks in
   # the directory nixpkgs stages its modules into and dies at startup with
   # "Cannot find module 'discord_desktop_core'". These two build_info.json keys
