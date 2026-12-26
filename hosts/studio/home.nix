@@ -63,6 +63,7 @@ in
     "Workspace.windowTransparencyPercent" = 20;
   };
   xdg.configFile."rex/init.lua".source = ../../shared/dotfiles/rex/init.lua;
+  xdg.configFile."rex/keys.lua".source = ../../shared/dotfiles/rex/keys.lua;
   xdg.configFile."rex/orbs.lua".source = ../../shared/dotfiles/rex/orbs.lua;
   # A link out of the store, so an edit applies at once.
   xdg.configFile."orbs/config.toml".source =
@@ -183,11 +184,20 @@ in
 
   # Shortcuts off: Spotlight's Cmd+Space (64) and Option+Cmd+Space (65), which
   # Tinycast replaces, and Dictation's double Control (164). Added key by key,
-  # since the other shortcuts share this setting.
+  # since the other shortcuts share this setting. Also Mission Control's Ctrl+arrows
+  # (32-35, 79-82): Rex uses them, and AeroSpace has the workspaces.
   home.activation.disableShortcuts = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     run /usr/bin/defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add \
       64 "<dict><key>enabled</key><false/></dict>" \
       65 "<dict><key>enabled</key><false/></dict>" \
+      32 "<dict><key>enabled</key><false/></dict>" \
+      33 "<dict><key>enabled</key><false/></dict>" \
+      34 "<dict><key>enabled</key><false/></dict>" \
+      35 "<dict><key>enabled</key><false/></dict>" \
+      79 "<dict><key>enabled</key><false/></dict>" \
+      80 "<dict><key>enabled</key><false/></dict>" \
+      81 "<dict><key>enabled</key><false/></dict>" \
+      82 "<dict><key>enabled</key><false/></dict>" \
       164 "<dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>65535</integer><integer>65535</integer><integer>0</integer></array><key>type</key><string>standard</string></dict></dict>"
     run /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
   '';

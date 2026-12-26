@@ -9,6 +9,7 @@
 let
   checkout = "/home/server/${import ../../lib/checkout.nix}";
   rexInit = pkgs.writeText "rex-init.lua" ''
+    require("keys")
     require("orbs")
     require("agentwidgets.plugins")
   '';
@@ -45,6 +46,7 @@ in
     # The Orbs in Rex's menu, and the widgets (shared/dotfiles/rex/agent-widgets).
     "d /home/server/.config/rex 0755 server users -"
     "L+ /home/server/.config/rex/init.lua - - - - ${rexInit}"
+    "L+ /home/server/.config/rex/keys.lua - - - - ${../../shared/dotfiles/rex/keys.lua}"
     "L+ /home/server/.config/rex/orbs.lua - - - - ${../../shared/dotfiles/rex/orbs.lua}"
     "L+ /home/server/.config/rex/agentwidgets - - - - ${checkout}/shared/dotfiles/rex/agent-widgets"
   ];
