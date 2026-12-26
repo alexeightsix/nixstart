@@ -32,8 +32,9 @@ bind("ctrl+b>shift+5", "pane.split", { direction = "right" })
 bind("ctrl+b>v", "pane.split", { direction = "right" })
 bind("ctrl+b>shift+'", "pane.split", { direction = "down" })
 bind("ctrl+b>-", "pane.split", { direction = "down" })
-bind("ctrl+b>x", "pane.close")
-bind("ctrl+shift+w", "pane.close")
+-- As in tmux, the last pane takes its tab with it. pane.close does nothing there.
+bind("ctrl+b>x", "client.close")
+bind("ctrl+shift+w", "client.close")
 bind("ctrl+b>z", "pane.zoom")
 bind("ctrl+shift+enter", "pane.zoom")
 
