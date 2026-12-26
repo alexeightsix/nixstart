@@ -68,12 +68,18 @@ plan=$(yq -o=json '.' "$file" | jq -c --arg folder "$folder" --arg home "$HOME" 
       # A folder of another machine is for that machine to find.
       cwd: (.working_dir // (if .host then null else $folder end)
         | if . == null then null
-          elif $host then .
+          elif $host then (if . == "~" or startswith("~/") then null else . end)
           elif . == "~" or startswith("~/") then $home + .[1:]
           elif startswith("/") then . else "\($folder)/\(.)" end),
       env: (.environment // {} | if type == "array" then . else to_entries | map("\(.key)=\(.value)") end),
       # As Compose does it: a list is run as it is; a line goes through a shell.
-      argv: (.command | if . == null then [] elif type == "array" then map(tostring) else ["sh", "-c", .] end) } ] }
+      argv: ((.command | if . == null then [] elif type == "array" then map(tostring) else ["sh", "-c", .] end) as $run
+        | (.working_dir // "") as $dir
+        # Only a shell over there knows its home.
+        | if $host and ($dir | startswith("~/")) then
+            ["sh", "-c", "cd ~/\($dir[2:] | @sh) && exec \"$@\"", "sh"]
+              + (if $run == [] then ["sh", "-c", "exec \"$SHELL\" -l"] else $run end)
+          else $run end) } ] }
 ' --args -- "${only[@]}" 2>&1) || die "$file: ${plan#jq: error (at <stdin>:*): }"
 
 name=$(jq -r .name <<<"$plan")

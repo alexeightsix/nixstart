@@ -9,3 +9,6 @@ services:
     depends_on: [agent]
     split: right # or left, above, below; without it, a tab
     size: 40 # percent
+  server: # a tab on the server; `rex hosts` lists the names
+    host: server
+    working_dir: ~/dev
