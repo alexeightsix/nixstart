@@ -15,8 +15,8 @@
 4. Sign in to Tailscale (name it `studio`) and Google Drive (personal account).
 5. In Finder, open Google Drive and press **Enable**.
 6. Run `hosts/studio/setup.sh` again. Your music is in `~/Audio`.
-7. In System Settings → Internet Accounts, add Google and leave only **Calendars** on.
-8. In System Settings → Menu Bar → **Menu Bar Controls**, turn off all but KeepingYouAwake.
+7. In System Settings → Internet Accounts, add Google and leave only **Calendars** on. Open Itsycal and allow it to see your calendars.
+8. In System Settings → Menu Bar → **Menu Bar Controls**, turn off all but Itsycal and KeepingYouAwake.
 9. Open Disbar, click **Allow…** for the two settings files, skip Protection Override, and choose **None** for **All Apps**. Turn on **Open at login**.
 10. On the PS5: Settings → System → Remote Play → turn it on, then **Link Device**. Run `tv ps5-link` and type its code.
 
@@ -89,7 +89,7 @@ Option is the Win key on the Keychron.
 | 1 | Live |
 | 3 | Chrome |
 | 4 | Rex, Claude, ChatGPT |
-| 5 | Calendar |
+| 5 | ForkLift |
 | 6 | Obsidian |
 | 7 | Zoom, Slack, Discord, Telegram, Teams |
 | 8 | PS Remote Play |

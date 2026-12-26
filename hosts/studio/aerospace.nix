@@ -28,7 +28,7 @@ let
     exec /usr/bin/osascript -e 'tell application "loginwindow" to «event aevtrrst»'
   '';
 
-  # Runs on every workspace change. Chrome is always on 3, Rex on 4, Calendar on 5
+  # Runs on every workspace change. Chrome is always on 3, Rex on 4, ForkLift on 5
   # and Obsidian on 6: open the app if it has no window. Any other empty workspace
   # has nothing selected, as in i3: macOS would otherwise keep the last app in front, with its name in the menu bar and
   # your typing going to it. The Finder desktop is what macOS calls nothing
@@ -41,7 +41,7 @@ let
     case "$AEROSPACE_FOCUSED_WORKSPACE" in
       3) keep com.google.Chrome "/Applications/Nix Apps/Google Chrome.app" ;;
       4) keep com.superlogical.rex /Applications/Rex.app ;;
-      5) keep com.apple.iCal /System/Applications/Calendar.app ;;
+      5) keep com.binarynights.ForkLift /Applications/ForkLift.app ;;
       6) keep md.obsidian /Applications/Obsidian.app ;;
     esac
     [ -z "$("$aerospace" list-windows --workspace focused)" ] || exit 0
@@ -83,7 +83,7 @@ in
       exec-on-workspace-change = [ "${onWorkspaceChange}" ];
 
       # Opened at login, each on its workspace by the rules below: Chrome 3,
-      # Rex 4, Calendar 5, Obsidian 6. Zoom, Slack, Discord and Teams are opened by hand
+      # Rex 4, ForkLift 5, Obsidian 6. Zoom, Slack, Discord and Teams are opened by hand
       # and still go to 7. Not Live or Firefox either, and
       # Firefox has no workspace of its own: it opens where you are.
       # -g opens without stealing focus.
@@ -91,7 +91,8 @@ in
         "exec-and-forget open -ga Tinycast" # Win+D needs it running
         "exec-and-forget open -ga Rex"
         "exec-and-forget open -g '/Applications/Nix Apps/Google Chrome.app'"
-        "exec-and-forget open -ga Calendar"
+        "exec-and-forget open -ga ForkLift"
+        "exec-and-forget open -g '/Applications/Nix Apps/Itsycal.app'" # the calendar in the menu bar
         "exec-and-forget open -ga Obsidian"
         "exec-and-forget open -ga Hex" # Win+Z needs it running
         "exec-and-forget open -ga Capso" # so do its keys (capso.nix)
@@ -196,8 +197,8 @@ in
         (assign "com.anthropic.claudefordesktop" 4)
         (assign "com.openai.chat" 4)
 
-        # 5: Calendar.
-        (assign "com.apple.iCal" 5)
+        # 5: files.
+        (assign "com.binarynights.ForkLift" 5)
 
         # 6: Obsidian.
         (assign "md.obsidian" 6)

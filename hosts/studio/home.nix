@@ -15,6 +15,7 @@ in
   imports = [
     inputs.rex.homeManagerModules.default
     ./claude.nix
+    ./forklift.nix
     ./wallpaper.nix
     ../../home/checkout.nix
     ../../home/dev/pi.nix

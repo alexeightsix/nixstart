@@ -9,6 +9,7 @@
   environment.systemPackages = with pkgs; [
     saved-text # the text double-tap End types on the Mac, for scripts too
     disbar # hides macOS's Protection Override icon in the menu bar
+    itsycal # calendar in the menu bar, with the events of macOS's own Calendar
     git
     # Coding agents, with pi (home.nix) and the apps below.
     claude-code

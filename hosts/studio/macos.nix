@@ -19,6 +19,11 @@ in
   system.defaults = {
     # Its version is pinned in packages/disbar.
     CustomUserPreferences."com.stuible.Disbar".SUEnableAutomaticChecks = false;
+    # Its version is pinned by nixpkgs.
+    CustomUserPreferences."com.mowglii.ItsycalApp" = {
+      SUEnableAutomaticChecks = false;
+      ShowEventDays = 7; # the week ahead under the month
+    };
     # "Show in Finder" in other apps opens ForkLift. Finder keeps the desktop and the
     # Open and Save panels, and macOS 27.3 lets no other app open folders.
     CustomUserPreferences.NSGlobalDomain.NSFileViewer = "com.binarynights.ForkLift";
