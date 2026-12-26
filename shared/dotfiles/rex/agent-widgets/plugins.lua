@@ -12,7 +12,7 @@ local prefix = (... or ""):match("^(.*)plugins$") or ""
 -- the patch version for fixes. A widget without a version only satisfies a
 -- requires of "*".
 local widgets = {
-  { name = "com.agentwidgets.checklist", module = "widgets.checklist.checklist", version = "1.1.0" },
+  { name = "com.agentwidgets.checklist", module = "widgets.checklist.checklist", version = "1.1.1" },
   { name = "com.agentwidgets.planner", module = "widgets.planner.planner", version = "1.0.1" },
   { name = "com.agentwidgets.orchestrator", module = "widgets.orchestrator.orchestrator", version = "1.1.1" },
   { name = "com.agentwidgets.composelogs", module = "widgets.composelogs.composelogs", version = "1.1.0" },

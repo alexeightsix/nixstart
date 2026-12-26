@@ -149,7 +149,7 @@ function M.draw(state, frame)
     { key = "f", label = "filter" },
     { key = "a", label = "add" },
     { key = "e", label = "edit" },
-    { key = "d", label = "del" },
+    { key = "del", label = "delete" },
     { key = "c", label = "clear" },
   }
   return list
@@ -216,6 +216,8 @@ local function move_cursor(delta)
     clamp_cursor(self.state)
   end
 end
+
+local remove_selected = key_op(function(self, a) return M.remove(self.state, a) end)
 
 -- Swap the selected item with its visible neighbour, so J/K work while filtered.
 local function reorder(delta)
@@ -316,7 +318,8 @@ function M.declare()
         self.state.cursor = 1
         return to
       end),
-      d = key_op(function(self, a) return M.remove(self.state, a) end),
+      d = remove_selected,
+      delete = remove_selected, backspace = remove_selected, -- a Mac's delete key is backspace
       c = function(self)
         local was = is_complete(self.state)
         if M.clear(self.state) > 0 then changed(self, was) end

@@ -250,6 +250,18 @@ t.test("dragging gives an item another place, and a click on a box checks it", f
   t.eq(order(eventually(c, function(s) return s.items[1].text == "c" end)), "c+ a b d")
 end)
 
+t.test("delete, backspace and d delete the selected item", function()
+  local c, cw = new_checklist{ items = { "a", "b", "c", "d" } }
+  windows[#windows + 1] = cw
+  screen_with(c, "4 todo    d")
+  key(c, "delete")
+  t.eq(order(eventually(c, function(s) return order(s) == "b c d" end)), "b c d")
+  key(c, "backspace")
+  t.eq(order(eventually(c, function(s) return order(s) == "c d" end)), "c d")
+  key(c, "d")
+  t.eq(order(eventually(c, function(s) return order(s) == "d" end)), "d")
+end)
+
 t.test("a drag past the edge scrolls a long list", function()
   local items = {}
   for i = 1, 30 do items[i] = "n" .. i end

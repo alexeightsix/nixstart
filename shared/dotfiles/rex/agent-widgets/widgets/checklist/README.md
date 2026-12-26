@@ -31,7 +31,7 @@ and `--ratio 30` makes it narrower.
 | <kbd>f</kbd> | Filter: all, then each status in turn, then all again |
 | <kbd>a</kbd> | Add an item below the selected one |
 | <kbd>e</kbd> | Edit the selected item |
-| <kbd>d</kbd> | Delete the selected item |
+| <kbd>Delete</kbd>, <kbd>d</kbd> | Delete the selected item |
 | Drag with the mouse | Give an item another priority: the first is number 1 |
 | <kbd>J</kbd> / <kbd>K</kbd>, or <kbd>Shift</kbd>+<kbd>↓</kbd> / <kbd>↑</kbd> | Move the selected item down / up |
 | <kbd>t</kbd> | Move the selected item to the top |
