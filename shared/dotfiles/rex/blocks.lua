@@ -1,5 +1,12 @@
 -- "Custom Blocks…" in the command palette, prefix + w: the blocks that plugins add to the
 -- machine of the pane. Enter opens one beside the pane, or goes to it if this tab has it.
+-- The first sentence: the rest tells agents when to use it.
+local function first(text)
+  if not text or text == "" then return end
+  text = text:match("^(.-)%.%s") or text:gsub("%.$", "")
+  return #text > 140 and text:sub(1, 137):gsub("%s+%S*$", "") .. "…" or text
+end
+
 rex.action{
   name = "custom_blocks",
   title = "Custom Blocks…",
@@ -34,7 +41,7 @@ rex.action{
           local o = open[f.flavor]
           local detail = broken and broken.state or o and (o.block and "in this tab" or o.count .. " open")
           by[f.flavor] = { flavor = f, broken = broken, block = o and o.block }
-          items[#items + 1] = { id = f.flavor, title = f.title or f.flavor, subtitle = f.flavor, detail = detail }
+          items[#items + 1] = { id = f.flavor, title = f.title or f.flavor, subtitle = first(f.description or c.description) or f.flavor, detail = detail }
         end
       end
     end
