@@ -18,12 +18,24 @@ inputs: final: prev: {
   # whenever Expo moves.
   android-sdk = final.callPackage ./packages/android-sdk { };
 
+  # nixpkgs' Claude Code, with its alsa-lib LD_LIBRARY_PATH kept from the
+  # processes it starts (packages/claude-code). Linux only: the Mac's wrapper
+  # sets no LD_LIBRARY_PATH, so it has nothing to fix there.
+  claude-code =
+    if prev.stdenv.hostPlatform.isLinux then
+      final.callPackage ./packages/claude-code { inherit (prev) claude-code; }
+    else
+      prev.claude-code;
   claude-desktop = final.callPackage ./packages/claude-desktop { };
   # Hex from upstream's prebuilt binary; the flake input gives its module and
   # desktop entry (packages/hex).
   hex-bin = final.callPackage ./packages/hex { src = inputs.hex; };
 
   opencode-desktop = final.callPackage ./packages/opencode-desktop { };
+
+  # Upstream's prebuilt binary: the source tree lacks the web UI it embeds
+  # (packages/agentsview).
+  agentsview = final.callPackage ./packages/agentsview { };
 
   control-panel = final.callPackage ./packages/control-panel {
     craneLib = inputs.crane.mkLib final;

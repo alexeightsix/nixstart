@@ -1,0 +1,94 @@
+{
+  "fetched_at": "2026-12-23T13:51:00Z",
+  "branch": "sam/acme-142-checkout-timeout",
+  "repos": [
+    "acme/shop"
+  ],
+  "commits": [],
+  "prs": [
+    {
+      "repo": "acme/shop",
+      "number": 88,
+      "title": "Batch price lookups in checkout",
+      "url": "https://github.com/acme/shop/pull/88",
+      "state": "OPEN",
+      "isDraft": false,
+      "author": {
+        "login": "samr",
+        "name": "Sam Rivera"
+      },
+      "headRefName": "sam/acme-142-checkout-timeout",
+      "baseRefName": "main",
+      "additions": 142,
+      "deletions": 57,
+      "createdAt": "2026-12-22T16:20:00Z",
+      "updatedAt": "2026-12-23T13:40:00Z",
+      "reviewDecision": "CHANGES_REQUESTED",
+      "body": "Fixes ACME-142.\n\nPrices are now fetched in one batched call per checkout instead of one call per item.\n\n- adds `PricingClient.batch`\n- 60-item cart: 31s -> 1.2s",
+      "checks": [
+        {
+          "name": "build",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "unit-tests",
+          "status": "SUCCESS"
+        },
+        {
+          "name": "e2e-checkout",
+          "status": "FAILURE"
+        }
+      ],
+      "reviews": [
+        {
+          "author": "jlee",
+          "state": "CHANGES_REQUESTED",
+          "body": "Looks good, but the batch endpoint caps at 100 items. Please chunk.",
+          "at": "2026-12-23T10:05:00Z"
+        }
+      ],
+      "comments": [
+        {
+          "author": "samr",
+          "body": "Chunking added in 4f1c2ad. The e2e failure is the known flaky test (ACME-147).",
+          "at": "2026-12-23T13:38:00Z"
+        }
+      ],
+      "review_comments": [
+        {
+          "author": "jlee",
+          "path": "src/checkout/pricing.ts",
+          "line": 48,
+          "body": "What happens if one item in the batch fails?",
+          "at": "2026-12-23T10:04:00Z"
+        }
+      ],
+      "commits": [
+        {
+          "oid": "a91b3e0",
+          "headline": "Batch price lookups in checkout",
+          "date": "2026-12-22T16:18:00Z",
+          "author": "samr"
+        },
+        {
+          "oid": "4f1c2ad",
+          "headline": "Chunk batches at 100 items",
+          "date": "2026-12-23T13:35:00Z",
+          "author": "samr"
+        }
+      ],
+      "files": [
+        {
+          "path": "src/checkout/pricing.ts",
+          "additions": 96,
+          "deletions": 41
+        },
+        {
+          "path": "src/checkout/pricing.test.ts",
+          "additions": 46,
+          "deletions": 16
+        }
+      ]
+    }
+  ]
+}

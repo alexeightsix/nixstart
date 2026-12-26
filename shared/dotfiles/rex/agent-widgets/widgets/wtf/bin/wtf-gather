@@ -1,0 +1,525 @@
+#!/bin/sh
+# wtf-gather: fetch context for the WTF widget, read-only, into a cache folder.
+#
+#   wtf-gather list     CACHE            every ticket (Linear), into CACHE/tickets.json
+#   wtf-gather ticket   CACHE ID         one ticket: ticket.json, github.json,
+#                                        meetings.json, brief.md under CACHE/ID/
+#   wtf-gather overview CACHE            recent Linear and GitHub activity, CACHE/overview.json
+#
+# Settings come from CACHE/config.json, which the widget writes from its options:
+#   { "models": { "fetch": "haiku", "brief": "sonnet" },
+#     "linear": { "team": "DEV", "max_pages": 6 },
+#     "github": { "repos": ["owner/repo"] },
+#     "fathom": true }
+#
+# How it talks to the services:
+# - Linear and Fathom: a headless Claude Code run (`claude -p`) that has the
+#   user's claude.ai connectors. Its tools are an allow-list of read-only
+#   Linear/Fathom tools, every other MCP server is denied, built-in tools are
+#   off, and --permission-mode dontAsk refuses anything not on the list. The
+#   data is read straight from the tool results in the stream-json output, so
+#   the model never retypes it.
+# - GitHub: the gh CLI, GET requests only (gh pr view/list, gh search, gh api).
+# - The brief: one more `claude -p` run with no tools and no MCP servers, fed
+#   the gathered JSON on stdin.
+#
+# Progress goes to CACHE/status/JOB.json ({ state, step, steps, message, pid,
+# started, finished }), where JOB is list, overview or ticket-ID. Every data
+# file is written to a temp file and renamed, so readers never see half a file.
+# Logs go to CACHE/logs/JOB.log; they hold claude's stderr and gh errors, never
+# tokens.
+#
+# WTF_CLAUDE and WTF_GH override the claude and gh commands (tests use fakes).
+set -u
+. "$(dirname "$0")/wtf-lib.sh"
+
+CLAUDE=${WTF_CLAUDE:-claude}
+GH=${WTF_GH:-gh}
+
+die() { echo "wtf-gather: $*" >&2; exit 2; }
+[ $# -ge 2 ] || die "usage: wtf-gather list|overview CACHE, or wtf-gather ticket CACHE ID"
+cmd=$1 cache=$2
+command -v jq >/dev/null 2>&1 || die "jq is required"
+mkdir -p "$cache/status" "$cache/logs" || die "can't create $cache"
+# Keep the cache out of git even when the repo's .gitignore doesn't list it.
+[ -e "$cache/.gitignore" ] || printf '*\n' >"$cache/.gitignore"
+
+config="$cache/config.json"
+[ -s "$config" ] || echo '{}' >"$config"
+cfg() { jq -r "$1 // empty" "$config" 2>/dev/null; }
+FETCH_MODEL=$(cfg '.models.fetch'); FETCH_MODEL=${FETCH_MODEL:-haiku}
+BRIEF_MODEL=$(cfg '.models.brief'); BRIEF_MODEL=${BRIEF_MODEL:-sonnet}
+TEAM=$(cfg '.linear.team')
+MAX_PAGES=$(cfg '.linear.max_pages'); MAX_PAGES=${MAX_PAGES:-6}
+FATHOM=$(cfg 'if .fathom == false then "false" else "true" end')
+BUDGET=$(cfg '.max_budget_usd'); BUDGET=${BUDGET:-2}
+
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/wtf.XXXXXX") || die "mktemp failed"
+trap 'rm -rf "$tmpdir"' EXIT
+
+case $cmd in
+  list) job=list ;;
+  overview) job=overview ;;
+  ticket)
+    [ $# -ge 3 ] || die "ticket needs an ID"
+    # The . stops $(...) from dropping trailing newlines, so they get checked too.
+    id=$(printf '%s.' "$3" | tr '[:lower:]' '[:upper:]'); id=${id%.}
+    # TEAM-NUMBER: letters and digits starting with a letter, one dash, digits.
+    # Checked with case on the whole string, so a newline can't slip through.
+    team=${id%-*} num=${id##*-}
+    case $id in *[!A-Z0-9-]*|"") die "\"$3\" isn't a ticket ID like ABC-123" ;; esac
+    case $team in ""|*[!A-Z0-9]*|[!A-Z]*) die "\"$3\" isn't a ticket ID like ABC-123" ;; esac
+    case $num in ""|*[!0-9]*) die "\"$3\" isn't a ticket ID like ABC-123" ;; esac
+    [ "$team-$num" = "$id" ] || die "\"$3\" isn't a ticket ID like ABC-123"
+    job="ticket-$id"
+    tdir="$cache/$id"; mkdir -p "$tdir" ;;
+  *) die "unknown command $cmd" ;;
+esac
+log="$cache/logs/$job.log"
+: >"$log"
+started=$(now)
+STEPS='[]'
+
+# status STATE STEP MESSAGE
+status() {
+  fin=null
+  [ "$1" = done ] || [ "$1" = error ] && fin="\"$(now)\""
+  jq -n --arg state "$1" --arg step "$2" --arg msg "$3" --argjson steps "$STEPS" \
+    --arg started "$started" --argjson finished "$fin" --argjson pid $$ \
+    '{state:$state, step:$step, message:$msg, steps:$steps, pid:$pid, started:$started, finished:$finished}' \
+    | write "$cache/status/$job.json"
+}
+# step NAME STATE NOTE: record one source's outcome for the status pane.
+step() {
+  STEPS=$(printf '%s' "$STEPS" | jq -c --arg n "$1" --arg s "$2" --arg note "$3" \
+    'if any(.[]; .name == $n) then map(if .name == $n then {name:$n, state:$s, note:$note} else . end)
+      else . + [{name:$n, state:$s, note:$note}] end')
+}
+
+status running start "starting"
+
+# Read-only tools the headless run may use. Nothing that creates, updates,
+# deletes, comments, merges, reruns or reviews is ever listed.
+LINEAR_READ="ListIssues ListTeams ListProjects ListCycles ListUsers RetrieveEntities SearchEntities QueryIssueActivity DescribeEntityTypes GetCurrentUser"
+FATHOM_READ="get_identity list_meetings search_meetings find_relevant_meetings get_relevant_meetings_result scan_meeting_summaries get_meeting_summary get_meeting_transcript find_person list_teams"
+# Servers the run doesn't need at all: denying a whole server also keeps its
+# tool schemas out of the prompt, which is most of the cost.
+OTHER_SERVERS="mcp__claude_ai_Kite mcp__claude_ai_Gmail mcp__claude_ai_Google_Drive mcp__claude_ai_Google_Calendar mcp__claude_ai_Claude_Docs"
+# Defense in depth: the allow-list plus dontAsk already refuses every other
+# tool, but a user-level allow rule (say "mcp__claude_ai_Linear" in
+# ~/.claude/settings.json) would widen it. Deny rules win over allow rules,
+# so every Linear tool that writes is also denied by name (the list Linear's
+# server offered on 2026-12-23), and by verb pattern for tools added since.
+# Fathom's tools are all read-only.
+LINEAR_WRITE="AddTeamMember BulkAddTeamMember BulkUpdateIssue CreateAttachmentFromUpload CreateAutomation
+CreateDocument CreateDocumentTemplate CreateFile CreateInitiative CreateInitiativeLabel CreateInitiativeUpdate
+CreateInitiativeView CreateIssue CreateIssueLabel CreateIssueTemplate CreateIssueView CreateProject
+CreateProjectLabel CreateProjectMilestone CreateProjectSlackChannel CreateProjectTemplate CreateProjectUpdate
+CreateProjectView CreateTeam CreateTeamResource CreateUserSkill CreateWorkspaceResource DeleteAttachment
+DeleteAutomation DeleteComment DeleteDocument DeleteDocumentTemplate DeleteInitiative DeleteInitiativeLabel
+DeleteInitiativeUpdate DeleteInitiativeUpdateDraft DeleteInitiativeView DeleteIssue DeleteIssueLabel
+DeleteIssueView DeleteProject DeleteProjectLabel DeleteProjectMilestone DeleteProjectUpdate
+DeleteProjectUpdateDraft DeleteProjectView DeletePullRequestComment DeleteReviewCriterion DeleteTeamResource
+DeleteUserSkill DeleteWorkspaceResource EditAutomation EditComment EditPullRequestComment
+EnablePullRequestAutoMerge MergeInitiativeLabels MergeIssueLabels MergeProjectLabels MergePullRequest
+PinDocument PostComment PrepareFileUpload RemoveTeamMember RerunPullRequestReview ResolveComment
+RestoreDocument RestoreInitiative RestoreInitiativeLabel RestoreIssue RestoreIssueLabel RestoreProject
+RestoreProjectLabel RetireInitiativeLabel RetireIssueLabel RetireProjectLabel RetryPullRequestCheck
+RunAutomation SaveReviewCriterion SetReminder ShareDocument SubmitPullRequestReview UpdateAttachment
+UpdateAutomation UpdateCycle UpdateDocument UpdateDocumentTemplate UpdateInboxNotification UpdateInitiative
+UpdateInitiativeLabel UpdateInitiativeUpdate UpdateInitiativeView UpdateIssue UpdateIssueLabel
+UpdateIssueTemplate UpdateIssueView UpdateProject UpdateProjectLabel UpdateProjectMilestone
+UpdateProjectTemplate UpdateProjectUpdate UpdateProjectView UpdatePullRequest UpdatePullRequestReviewFinding
+UpdateRiskAssessment UpdateTeam UpdateTeamMemberRole UpdateTeamResource UpdateUserSkill UpdateWorkspaceResource
+UpsertInitiativeUpdateDraft UpsertProjectUpdateDraft"
+WRITE_VERBS="Add Bulk Create Delete Edit Enable Merge Pin Post Prepare Remove Rerun Resolve Restore Retire Retry Run Save Set Share Submit Update Upsert"
+
+# mcp_run OUT SERVER PROMPT [extra claude args]: a headless run that may use only
+# SERVER's read-only tools (SERVER is Linear or Fathom). OUT gets the stream.
+mcp_run() {
+  out=$1 server=$2 prompt=$3; shift 3
+  allow="" deny="$OTHER_SERVERS"
+  if [ "$server" = Linear ]; then
+    for t in $LINEAR_READ; do allow="$allow mcp__claude_ai_Linear__$t"; done
+    for t in $LINEAR_WRITE; do deny="$deny mcp__claude_ai_Linear__$t"; done
+    for v in $WRITE_VERBS; do deny="$deny mcp__claude_ai_Linear__$v*"; done
+    deny="$deny mcp__claude_ai_Fathom"
+  else
+    for t in $FATHOM_READ; do allow="$allow mcp__claude_ai_Fathom__$t"; done
+    deny="$deny mcp__claude_ai_Linear"
+  fi
+  # claude.ai connectors connect in the background, and a run that starts
+  # before its server is ready sees it as "pending" (or, now and then, not
+  # at all: "missing", or "failed") with no tools. A run also sometimes
+  # answers without calling any tool. Try again (up to four runs) in those
+  # cases; "needs-auth" is a real disconnection and stops at once.
+  # BUDGET caps the source as a whole: each try gets what the earlier tries
+  # left, and when nothing is left there are no more tries.
+  tries=0 left=$BUDGET
+  while :; do
+    set -f   # the deny patterns end in *; don't let the shell glob them
+    # shellcheck disable=SC2086
+    "$CLAUDE" -p "$prompt" --model "$FETCH_MODEL" --tools "" \
+      --allowedTools $allow --disallowedTools $deny \
+      --permission-mode dontAsk --setting-sources user --no-session-persistence \
+      --max-budget-usd "$left" --output-format stream-json --verbose "$@" \
+      </dev/null >"$out" 2>>"$log"
+    set +f
+    tries=$((tries + 1))
+    left=$(minus "$left" "$(run_cost "$out" "$left")")
+    state=$(connector "$out" "$server")
+    [ $tries -lt 4 ] || break
+    if awk -v l="$left" 'BEGIN { exit !(l < 0.01) }'; then
+      echo "the budget of \$$BUDGET for this source is spent; not trying again" >>"$log"
+      break
+    fi
+    if [ "$state" = pending ] || [ "$state" = missing ] || [ "$state" = failed ]; then
+      echo "claude.ai $server was $state (it may still be connecting); trying again" >>"$log"
+      sleep 3
+    elif [ "$state" = connected ] && ! jq -e 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use")' "$out" >/dev/null 2>&1; then
+      echo "the run made no tool calls; trying again" >>"$log"
+    else
+      break
+    fi
+  done
+  # Keep the last run's raw output for debugging (it holds the fetched data, so
+  # it stays in the cache folder with everything else).
+  cp "$out" "$cache/logs/$job.$server.stream.jsonl" 2>/dev/null || true
+}
+
+# connector STREAM NAME: the status of claude.ai connector NAME in the run's
+# init event: connected, needs-auth, failed, or missing.
+connector() {
+  s=$(jq -r --arg n "claude.ai $2" 'select(.type=="system" and .subtype=="init")
+      | [.mcp_servers[]? | select(.name==$n) | .status][0] // "missing"' "$1" 2>/dev/null | head -1)
+  s=${s:-missing}
+  # A run that got tool results from the server was connected, whatever init said.
+  if [ "$s" != connected ] \
+     && jq -e --arg p "mcp__claude_ai_$2__" 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | startswith($p)))' "$1" >/dev/null 2>&1 \
+     && jq -e 'select(.type=="user") | .message.content[]? | select(.type=="tool_result" and (.is_error | not))' "$1" >/dev/null 2>&1; then
+    s=connected
+  fi
+  echo "$s"
+}
+# save_connector NAME STATUS: update connectors.json. Several gathers can run
+# at once, so the read-modify-write holds a lock (flock, from util-linux,
+# when it is installed).
+save_connector() {
+  f="$cache/connectors.json"
+  (
+    command -v flock >/dev/null 2>&1 && flock -w 10 9
+    [ -s "$f" ] || echo '{}' >"$f"
+    jq --arg n "$1" --arg s "$2" --arg at "$(now)" '.[$n] = {status:$s, checked:$at}' "$f" | write "$f"
+  ) 9>"$cache/.connectors.lock"
+}
+connect_help() {
+  echo "claude.ai $1 isn't connected ($2). Connect it at claude.ai > Settings > Connectors, then check with: claude mcp list"
+}
+
+# tool_results STREAM: every tool result as [{name, is_error, data}], where data
+# is the parsed JSON (or the raw text when it isn't JSON).
+tool_results() {
+  jq -s '
+    ([.[] | select(.type=="assistant") | .message.content[]? | select(.type=="tool_use") | {key:.id, value:.name}] | from_entries) as $names
+    | [.[] | select(.type=="user") | .message.content[]? | select(.type=="tool_result")
+       | (if (.content|type)=="string" then .content else ([.content[]? | .text? // empty] | join("")) end) as $t
+       | {name: (($names[.tool_use_id] // "") | sub("^mcp__claude_ai_[A-Za-z_]+?__"; "")),
+          is_error: (.is_error // false),
+          data: ($t | try fromjson catch $t)}]' "$1"
+}
+
+# ---------------------------------------------------------------------------
+# list: every ticket
+# ---------------------------------------------------------------------------
+LIST_SELECT='{"identifier":true,"title":true,"status":true,"statusType":true,"priority":true,"assignee":true,"creator":true,"team":true,"project":true,"cycle":true,"labels":true,"updatedAt":true,"createdAt":true,"url":true}'
+
+do_list() {
+  status running linear "listing tickets"
+  pages=""
+  i=0
+  while [ $i -lt "$MAX_PAGES" ]; do pages="$pages $((i * 50))"; i=$((i + 1)); done
+  if [ -n "$TEAM" ]; then
+    view="first call ListTeams with {\"query\":\"$TEAM\"} to find the team's id, then use view {\"type\":\"Team\",\"teamId\":\"<that id>\",\"facet\":\"all\"}"
+  else
+    view="use view {\"type\":\"All\"}"
+  fi
+  prompt="You fetch data for a read-only dashboard. Call mcp__claude_ai_Linear__ListIssues; $view.
+In the same message also call mcp__claude_ai_Linear__GetCurrentUser with {}. Make one ListIssues call for each skip value in [$(echo $pages | tr ' ' ',')], ALL IN ONE MESSAGE as parallel tool calls, each with:
+  limit 50, orderBy \"updatedAt\", select $LIST_SELECT
+Do not summarize the results. When the calls return, reply with the single word OK."
+  mcp_run "$tmpdir/list.jsonl" Linear "$prompt"
+  st=$(connector "$tmpdir/list.jsonl" Linear)
+  save_connector Linear "$st"
+  if [ "$st" != connected ]; then
+    step linear error "$(connect_help Linear "$st")"
+    status error linear "$(connect_help Linear "$st")"
+    exit 1
+  fi
+  tool_results "$tmpdir/list.jsonl" >"$tmpdir/results.json"
+  n=$(jq '[.[] | select(.name=="ListIssues" and (.data|type)=="object") | .data.issues[]?] | length' "$tmpdir/results.json")
+  if [ "${n:-0}" -eq 0 ]; then
+    msg=$(jq -r '[.[] | select(.is_error) | .data | tostring][0] // "Linear returned no tickets"' "$tmpdir/results.json")
+    step linear error "$msg"
+    status error linear "$msg"
+    exit 1
+  fi
+  jq --arg at "$(now)" '{fetched_at:$at,
+      me: ([.[] | select(.name=="GetCurrentUser" and (.data|type)=="object") | .data | (.user // .) | {id, name}] | first),
+      tickets: ([.[] | select(.name=="ListIssues" and (.data|type)=="object") | .data.issues[]?
+                 | select(.trashed != true)] | unique_by(.identifier) | sort_by(.updatedAt) | reverse)}' \
+    "$tmpdir/results.json" | write "$cache/tickets.json"
+  n=$(jq ".tickets | length" "$cache/tickets.json")
+  step linear done "$n tickets"
+  status done linear "$n tickets"
+}
+
+# ---------------------------------------------------------------------------
+# ticket: Linear, GitHub, Fathom, then the brief
+# ---------------------------------------------------------------------------
+ISSUE_SELECT='{"identifier":true,"title":true,"url":true,"description":true,"status":true,"statusType":true,"priority":true,"estimate":true,"dueDate":true,"team":true,"project":true,"projectMilestone":true,"cycle":true,"labels":true,"assignee":true,"creator":true,"delegate":true,"subscribers":true,"createdAt":true,"updatedAt":true,"startedAt":true,"completedAt":true,"canceledAt":true,"gitBranchName":true,"parentIssue":true,"subIssues":true,"relations":true,"comments":{"limit":100},"attachments":true,"pullRequests":true,"documents":true,"stateHistory":true}'
+
+ticket_linear() {
+  status running linear "reading $id from Linear"
+  prompt="You fetch data for a read-only dashboard. In ONE message, make these two tool calls in parallel:
+1. mcp__claude_ai_Linear__RetrieveEntities with {\"entities\":[{\"type\":\"Issue\",\"id\":\"$id\"}],\"selectByType\":{\"Issue\":$ISSUE_SELECT}}
+2. mcp__claude_ai_Linear__QueryIssueActivity with {\"issues\":[{\"id\":\"$id\"}],\"limit\":100}
+If call 1 fails because a field is unknown, call it again without that field. Do not summarize. When done, reply with the single word OK."
+  mcp_run "$tmpdir/ticket.jsonl" Linear "$prompt"
+  st=$(connector "$tmpdir/ticket.jsonl" Linear)
+  save_connector Linear "$st"
+  if [ "$st" != connected ]; then
+    step linear error "$(connect_help Linear "$st")"
+    return 1
+  fi
+  tool_results "$tmpdir/ticket.jsonl" >"$tmpdir/tresults.json"
+  jq -e '[.[] | select(.name=="RetrieveEntities" and (.data|type)=="object") | .data.entities[]?] | length > 0' \
+    "$tmpdir/tresults.json" >/dev/null || {
+    step linear error "Linear didn't return $id"
+    return 1
+  }
+  jq --arg at "$(now)" '{fetched_at:$at,
+      issue: ([.[] | select(.name=="RetrieveEntities" and (.data|type)=="object") | .data.entities[]?] | last),
+      activity: ([.[] | select(.name=="QueryIssueActivity" and (.data|type)=="object") | .data] | last)}' \
+    "$tmpdir/tresults.json" | write "$tdir/ticket.json"
+  ncom=$(jq '.issue.comments | if type=="object" then (.items|length) elif type=="array" then length else 0 end' "$tdir/ticket.json")
+  step linear done "$ncom comments"
+}
+
+ghq() { "$GH" "$@" 2>>"$log"; }
+# gh_signed_in: is gh logged in? Checked once per run (gh auth status reads
+# local state and the API; it never changes anything).
+gh_signed_in() {
+  if [ -z "${GH_OK:-}" ]; then
+    if "$GH" auth status >/dev/null 2>&1; then GH_OK=yes; else GH_OK=no; fi
+  fi
+  [ "$GH_OK" = yes ]
+}
+
+ticket_github() {
+  status running github "looking for pull requests"
+  if ! command -v "$GH" >/dev/null 2>&1; then
+    step github error "gh isn't installed; install the GitHub CLI and run gh auth login"
+    jq -n --arg at "$(now)" '{fetched_at:$at, prs:[], error:"gh isn'"'"'t installed: install the GitHub CLI and run gh auth login"}' | write "$tdir/github.json"
+    return 0
+  fi
+  if ! gh_signed_in; then
+    step github error "gh isn't signed in; run gh auth login"
+    jq -n --arg at "$(now)" '{fetched_at:$at, prs:[], error:"gh isn'"'"'t signed in to GitHub: run gh auth login"}' | write "$tdir/github.json"
+    return 0
+  fi
+  : >"$tmpdir/prs.txt"     # lines: owner/repo number
+  : >"$tmpdir/repos.txt"
+  cfg '.github.repos[]?' >>"$tmpdir/repos.txt"
+  branch=""
+  if [ -s "$tdir/ticket.json" ]; then
+    # Linear's GitHub integration: synced PRs, and PR links attached to the ticket.
+    jq -r '.issue | ((.pullRequests | if type=="object" then .items else . end // [])[]? | .url? // empty),
+                    ((.attachments | if type=="object" then .items else . end // [])[]? | .url? // empty)' "$tdir/ticket.json" \
+      | sed -n 's#^https://github.com/\([^/]*/[^/]*\)/pull/\([0-9]*\).*#\1 \2#p' >>"$tmpdir/prs.txt"
+    cut -d' ' -f1 "$tmpdir/prs.txt" >>"$tmpdir/repos.txt"
+    branch=$(jq -r '.issue.gitBranchName // empty' "$tdir/ticket.json")
+  fi
+  sort -u "$tmpdir/repos.txt" | grep . >"$tmpdir/repos.u" || true
+  # The ticket ID in PR titles/bodies, and the ticket's branch, in each known repo.
+  while read -r repo; do
+    ghq search prs "$id" --repo "$repo" --json number --limit 20 | jq -r --arg r "$repo" '.[]? | "\($r) \(.number)"' >>"$tmpdir/prs.txt"
+    if [ -n "$branch" ]; then
+      ghq pr list -R "$repo" --head "$branch" --state all --json number | jq -r --arg r "$repo" '.[]? | "\($r) \(.number)"' >>"$tmpdir/prs.txt"
+    fi
+  done <"$tmpdir/repos.u"
+  sort -u "$tmpdir/prs.txt" | grep . >"$tmpdir/prs.u" || true
+  echo '[]' >"$tmpdir/prs.json"
+  while read -r repo num; do
+    ghq pr view "$num" -R "$repo" --json number,title,url,state,isDraft,author,body,createdAt,updatedAt,mergedAt,closedAt,headRefName,baseRefName,reviewDecision,statusCheckRollup,commits,files,reviews,comments,additions,deletions,labels,mergeable \
+      >"$tmpdir/pr.json" || continue
+    ghq api "repos/$repo/pulls/$num/comments?per_page=100" >"$tmpdir/rc.json" || echo '[]' >"$tmpdir/rc.json"
+    jq -s --arg repo "$repo" '
+      .[0] as $p | .[1] as $rc
+      | $p + {repo:$repo,
+              body: (($p.body // "") | .[0:6000]),
+              commits: [($p.commits // [])[] | {oid: .oid[0:7], headline: .messageHeadline, date: .committedDate,
+                         author: ((.authors // [])[0].login // (.authors // [])[0].name // "")}],
+              files: [($p.files // [])[] | {path, additions, deletions}],
+              checks: [($p.statusCheckRollup // [])[] | {name: (.name // .context), status: (.conclusion // .state // .status), url: (.detailsUrl // .targetUrl)}],
+              reviews: [($p.reviews // [])[] | {author: .author.login, state, body: ((.body // "")[0:1500]), at: .submittedAt}],
+              comments: [($p.comments // [])[] | {author: .author.login, body: ((.body // "")[0:1500]), at: .createdAt, url}],
+              review_comments: [($rc | if type=="array" then . else [] end)[] | {author: .user.login, path, line: (.line // .original_line), body: ((.body // "")[0:1500]), at: .created_at, url: .html_url}]}
+      | del(.statusCheckRollup)' "$tmpdir/pr.json" "$tmpdir/rc.json" >"$tmpdir/one.json" || continue
+    jq -s '.[0] + [.[1]]' "$tmpdir/prs.json" "$tmpdir/one.json" >"$tmpdir/prs2.json" && mv "$tmpdir/prs2.json" "$tmpdir/prs.json"
+  done <"$tmpdir/prs.u"
+  # Commits that mention the ticket ID, in the known repos.
+  echo '[]' >"$tmpdir/commits.json"
+  while read -r repo; do
+    ghq search commits "$id" --repo "$repo" --json sha,commit,url --limit 20 \
+      | jq --arg r "$repo" '[.[]? | {repo:$r, sha: .sha[0:7], message: (.commit.message | split("\n")[0]), author: .commit.author.name, date: .commit.author.date, url}]' \
+      >"$tmpdir/c1.json" 2>/dev/null || continue
+    jq -s '.[0] + .[1]' "$tmpdir/commits.json" "$tmpdir/c1.json" >"$tmpdir/c2.json" && mv "$tmpdir/c2.json" "$tmpdir/commits.json"
+  done <"$tmpdir/repos.u"
+  jq -n --arg at "$(now)" --slurpfile prs "$tmpdir/prs.json" --slurpfile commits "$tmpdir/commits.json" \
+    --rawfile repos "$tmpdir/repos.u" --arg branch "$branch" \
+    '{fetched_at:$at, branch:$branch, repos: ($repos | split("\n") | map(select(. != ""))), prs:$prs[0], commits:$commits[0]}' \
+    | write "$tdir/github.json"
+  n=$(jq '.prs | length' "$tdir/github.json")
+  if [ "$n" -eq 0 ] && [ ! -s "$tmpdir/repos.u" ]; then
+    step github done "no linked PRs; add github.repos to search by ticket ID"
+  else
+    step github done "$n PRs"
+  fi
+}
+
+MEETINGS_SCHEMA='{"type":"object","required":["meetings"],"properties":{
+ "meetings":{"type":"array","items":{"type":"object","required":["title","url"],"properties":{
+   "title":{"type":"string"},"date":{"type":"string"},"url":{"type":"string"},"recording_id":{"type":"integer"},
+   "why":{"type":"string"},"summary":{"type":"string"},
+   "excerpts":{"type":"array","items":{"type":"object","required":["text"],"properties":{
+     "timestamp":{"type":"string"},"link":{"type":"string"},"speaker":{"type":"string"},"text":{"type":"string"}}}}}}},
+ "searched":{"type":"array","items":{"type":"string"}}}}'
+
+ticket_fathom() {
+  if [ "$FATHOM" = false ]; then
+    step fathom off "Fathom is off in this widget's options"
+    echo '{"meetings":[],"off":true}' | write "$tdir/meetings.json"
+    return 0
+  fi
+  status running fathom "searching meetings"
+  ctx=$(jq -c '.issue | {identifier, title, description: ((.description // "") | tostring | .[0:1500]),
+        project: .project.name, assignee: .assignee.name, creator: .creator.name, labels: [(.labels | if type=="object" then .items else . end // [])[]?.name],
+        commenters: [((.comments | if type=="object" then .items else . end) // [])[]? | (.author.name // .user.name // empty)] | unique,
+        created: .createdAt}' "$tdir/ticket.json" 2>/dev/null)
+  [ -n "$ctx" ] || ctx="{\"identifier\":\"$id\"}"
+  prompt="Find the Fathom meetings where this Linear ticket was discussed, read-only:
+$ctx
+
+1. Work out the ticket's context: distinctive keywords from the title and description, the people involved, the project.
+2. Use mcp__claude_ai_Fathom__find_relevant_meetings (recorded_by \"anyone\", date_from about two weeks before the ticket was created) with those keywords, and poll mcp__claude_ai_Fathom__get_relevant_meetings_result until it returns. Try the ticket ID and the project name too.
+3. For the up to 4 best matches, read the summary and, for the 2 best, the transcript (pass the meeting url to get timestamp links). Keep only the parts about this ticket.
+Return the meetings (title, date, url, recording_id, why it matches, a short summary of what was said about this ticket, and 1 to 5 excerpts with timestamp, link, speaker and text, quoted from the transcript) and the queries you searched. Return an empty list if nothing matches. Never invent content."
+  mcp_run "$tmpdir/fathom.jsonl" Fathom "$prompt" --json-schema "$MEETINGS_SCHEMA"
+  st=$(connector "$tmpdir/fathom.jsonl" Fathom)
+  save_connector Fathom "$st"
+  if [ "$st" != connected ]; then
+    msg=$(connect_help Fathom "$st")
+    step fathom error "$msg"
+    jq -n --arg m "$msg" --arg at "$(now)" '{fetched_at:$at, meetings:[], error:$m}' | write "$tdir/meetings.json"
+    return 0
+  fi
+  out=$(jq -c 'select(.type=="result") | (.structured_output // (.result | try fromjson catch null))' "$tmpdir/fathom.jsonl" | tail -1)
+  if [ -z "$out" ] || [ "$out" = null ]; then
+    msg="the Fathom search didn't return results"
+    step fathom error "$msg"
+    jq -n --arg m "$msg" --arg at "$(now)" '{fetched_at:$at, meetings:[], error:$m}' | write "$tdir/meetings.json"
+    return 0
+  fi
+  printf '%s' "$out" | jq --arg at "$(now)" '{fetched_at:$at} + .' | write "$tdir/meetings.json"
+  step fathom done "$(jq '.meetings | length' "$tdir/meetings.json") meetings"
+}
+
+ticket_brief() {
+  status running brief "writing the brief"
+  {
+    echo "TICKET (Linear):"
+    jq -c '.issue // {} | .description = ((.description // "") | tostring | .[0:8000])' "$tdir/ticket.json" 2>/dev/null || echo '{}'
+    echo; echo "ACTIVITY (Linear, history and comments):"
+    jq -c '.activity // {}' "$tdir/ticket.json" 2>/dev/null | cut -c1-20000 || echo '{}'
+    echo; echo "GITHUB:"
+    jq -c '{prs: [(.prs // [])[] | del(.files) | .commits = (.commits[-15:])], commits}' "$tdir/github.json" 2>/dev/null | cut -c1-30000 || echo '{}'
+    echo; echo "MEETINGS (Fathom):"
+    cat "$tdir/meetings.json" 2>/dev/null | cut -c1-15000 || echo '{}'
+  } >"$tmpdir/context.txt"
+  prompt="Write a brief about Linear ticket $id for an engineer who has just been handed it. Use only the material on stdin; never invent facts.
+Markdown, at most about 350 words, with these sections:
+## What it is
+## Where it stands     (status, owner, PR state, checks, what's left)
+## What was decided    (from comments, reviews and meetings)
+## What's blocking     (blockers, open questions, failing checks; say \"Nothing known\" if none)
+## Who's involved
+Cite every claim inline with its source in brackets: [Linear], [comment by NAME, DATE], [PR #N], [review by NAME], [meeting TITLE MM:SS]. Output only the markdown."
+  if "$CLAUDE" -p "$prompt" --model "$BRIEF_MODEL" --tools "" --strict-mcp-config --setting-sources user \
+      --permission-mode dontAsk --no-session-persistence --max-budget-usd "$BUDGET" --output-format json \
+      <"$tmpdir/context.txt" >"$tmpdir/brief.json" 2>>"$log" \
+     && jq -e '.is_error != true and (.result | length > 0)' "$tmpdir/brief.json" >/dev/null; then
+    jq -r '.result' "$tmpdir/brief.json" | write "$tdir/brief.md"
+    jq -n --arg at "$(now)" --arg model "$BRIEF_MODEL" '{fetched_at:$at, model:$model}' | write "$tdir/brief.json"
+    step brief done "$BRIEF_MODEL"
+  else
+    step brief error "the brief run failed; see $log"
+    return 1
+  fi
+}
+
+do_ticket() {
+  STEPS='[{"name":"linear","state":"waiting","note":""},{"name":"github","state":"waiting","note":""},{"name":"fathom","state":"waiting","note":""},{"name":"brief","state":"waiting","note":""}]'
+  step linear running ""
+  status running linear "reading $id from Linear"
+  if ! ticket_linear; then
+    status error linear "$(printf '%s' "$STEPS" | jq -r '.[] | select(.name=="linear") | .note')"
+    exit 1
+  fi
+  step github running ""; ticket_github
+  step fathom running ""; ticket_fathom
+  step brief running ""
+  if ticket_brief; then status done brief "ready"; else status error brief "the brief failed; the other panes are ready"; fi
+}
+
+# ---------------------------------------------------------------------------
+# overview: recent activity, from the ticket list and GitHub
+# ---------------------------------------------------------------------------
+do_overview() {
+  status running github "recent GitHub activity"
+  : >"$tmpdir/repos.txt"
+  cfg '.github.repos[]?' >>"$tmpdir/repos.txt"
+  for f in "$cache"/*/github.json; do
+    [ -e "$f" ] && jq -r '.prs[]?.repo // empty' "$f" >>"$tmpdir/repos.txt"
+  done
+  sort -u "$tmpdir/repos.txt" | grep . >"$tmpdir/repos.u" || true
+  echo '[]' >"$tmpdir/commits.json"; echo '[]' >"$tmpdir/prs.json"
+  gh_error=""
+  if ! command -v "$GH" >/dev/null 2>&1; then gh_error="gh isn't installed: install the GitHub CLI and run gh auth login"
+  elif ! gh_signed_in; then gh_error="gh isn't signed in to GitHub: run gh auth login"; fi
+  if [ -z "$gh_error" ]; then
+    while read -r repo; do
+      ghq api "repos/$repo/commits?per_page=15" \
+        | jq --arg r "$repo" '[.[]? | {repo:$r, sha: .sha[0:7], message: (.commit.message | split("\n")[0]), author: (.author.login // .commit.author.name), date: .commit.author.date, url: .html_url}]' \
+        >"$tmpdir/c1.json" 2>/dev/null && jq -s '.[0] + .[1]' "$tmpdir/commits.json" "$tmpdir/c1.json" >"$tmpdir/c2.json" && mv "$tmpdir/c2.json" "$tmpdir/commits.json"
+      ghq pr list -R "$repo" --state all --limit 15 --json number,title,state,author,updatedAt,url,isDraft \
+        | jq --arg r "$repo" '[.[]? | . + {repo:$r, author: .author.login}]' \
+        >"$tmpdir/p1.json" 2>/dev/null && jq -s '.[0] + .[1]' "$tmpdir/prs.json" "$tmpdir/p1.json" >"$tmpdir/p2.json" && mv "$tmpdir/p2.json" "$tmpdir/prs.json"
+    done <"$tmpdir/repos.u"
+  fi
+  linear='[]'
+  [ -s "$cache/tickets.json" ] && linear=$(jq -c '[.tickets[:20][] | {identifier, title, status, assignee: .assignee.name, updatedAt, project: .project.name}]' "$cache/tickets.json")
+  jq -n --arg at "$(now)" --argjson linear "$linear" --slurpfile c "$tmpdir/commits.json" --slurpfile p "$tmpdir/prs.json" \
+    --rawfile repos "$tmpdir/repos.u" --arg gh_error "$gh_error" \
+    '{fetched_at:$at, repos: ($repos | split("\n") | map(select(. != ""))), linear:$linear,
+      commits: ($c[0] | sort_by(.date) | reverse | .[:25]), prs: ($p[0] | sort_by(.updatedAt) | reverse | .[:20])}
+     + (if $gh_error != "" then {github_error: $gh_error} else {} end)' \
+    | write "$cache/overview.json"
+  step github done "$(jq '.commits | length' "$cache/overview.json") commits"
+  status done overview "ready"
+}
+
+case $cmd in
+  list) do_list ;;
+  ticket) do_ticket ;;
+  overview) do_overview ;;
+esac

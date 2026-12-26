@@ -20,13 +20,59 @@ need_rex() {
   esac
 }
 
+# The PATH a Rex server run as a systemd user service gives its plugins: the
+# folders of coreutils, findutils, grep, sed and systemd only (no sh, curl,
+# git, docker, claude). Each folder is the real one (symlinks resolved), so on
+# NixOS these are /nix/store/*/bin folders that hold nothing else.
+bare_path() {
+  out=
+  for p in ls find grep sed systemctl; do
+    b=$(command -v "$p" 2>/dev/null) || continue
+    case "$b" in /*) ;; *) continue ;; esac
+    d=$(dirname "$(readlink -f "$b")")
+    case ":$out:" in *":$d:"*) ;; *) out=${out:+$out:}$d ;; esac
+  done
+  case ":$out:" in
+    *:/usr/bin:*|*:/bin:*|*:/run/current-system/sw/bin:*)
+      echo "warning: this system keeps coreutils in a shared bin folder, so the bare PATH ($out) isn't bare" >&2 ;;
+  esac
+  printf '%s\n' "$out"
+}
+
 # Start a private Rex server that loads this repo's init.lua, and stop it on exit.
 # Sets SOCK and runs `trex` as rex against it.
+#
+# AGENTWIDGETS_BARE_PATH=1 starts it with bare_path's PATH, the one a Rex
+# systemd user service has, so widgets that exec bare program names fail here
+# as they do in real use. Test scripts (`rex do`) keep this shell's PATH; a
+# test reads AGENTWIDGETS_BARE_PATH to know the server's is bare.
 start_server() {
   run_dir=${XDG_RUNTIME_DIR:-/tmp}
   SERVER_DIR=$(mktemp -d "${TMPDIR:-/tmp}/agentwidgets.XXXXXX")
+  # Widgets that keep state in the home folder (the orchestrator's approvals)
+  # use this throwaway one in tests, never the real ~/.local/state.
+  export XDG_STATE_HOME="$SERVER_DIR/state-home"
+  mkdir -p "$XDG_STATE_HOME"
   SOCK="$run_dir/agentwidgets-$$.sock"   # unix sockets need a short path
-  "$REX" server run --listen "unix://$SOCK" --state-dir "$SERVER_DIR/state" \
+  # Widgets that keep files in the home folder use these instead, so tests never touch the real ones.
+  export AGENTWIDGETS_BOOKMARKS="$SERVER_DIR/bookmarks.jsonl"
+  export AGENTWIDGETS_SELECTIONS="$SERVER_DIR/selections.json"
+  # Port 9 (discard) has nothing listening: tests never reach a real agentsview
+  # or open a browser.
+  export AGENTWIDGETS_AGENTSVIEW_URL="http://127.0.0.1:9"
+  unset AGENTWIDGETS_AGENTSVIEW_TOKEN
+  server_path=$PATH
+  unset_env=
+  if [ -n "${AGENTWIDGETS_BARE_PATH:-}" ]; then
+    server_path=$(bare_path)
+    echo "test server PATH (bare, like the Rex systemd service): $server_path"
+    # A systemd service never ran /etc/profile, so NixOS's "already set up"
+    # guards aren't set there and a shell it starts (zsh -c) reads
+    # /etc/zshenv, which sets a full PATH. Drop them here too.
+    unset_env=$(env | sed -n 's/^\(__NIXOS_[A-Z_]*\|__ETC_[A-Z_]*\|__HM_[A-Z_]*\)=.*/-u \1/p' | tr '\n' ' ')
+  fi
+  # shellcheck disable=SC2086 # unset_env is a list of -u NAME words
+  env $unset_env PATH="$server_path" "$(command -v "$REX")" server run --listen "unix://$SOCK" --state-dir "$SERVER_DIR/state" \
     --config "$ROOT/init.lua" --restore=false >"$SERVER_DIR/server.log" 2>&1 &
   SERVER_PID=$!
   trap stop_server EXIT INT TERM

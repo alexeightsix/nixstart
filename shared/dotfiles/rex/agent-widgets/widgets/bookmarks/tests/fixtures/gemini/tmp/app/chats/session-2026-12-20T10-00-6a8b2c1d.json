@@ -1,0 +1,6 @@
+{"sessionId":"6a8b2c1d-0e57-4b1c-9f40-019a2f7e5b1c","projectHash":"app","startTime":"2026-12-20T10:00:00Z","messages":[
+ {"id":"m1","timestamp":"2026-12-20T10:00:00Z","type":"user","content":"What does the cache TTL default to?"},
+ {"id":"m2","timestamp":"2026-12-20T10:00:03Z","type":"gemini","content":"The cache TTL defaults to 300 seconds; set CACHE_TTL to change it."},
+ {"id":"m3","timestamp":"2026-12-20T10:00:09Z","type":"user","content":[{"text":"And in tests?"}]},
+ {"id":"m4","timestamp":"2026-12-20T10:00:12Z","type":"gemini","content":"Tests set it to zero in test/setup.ts."}
+]}

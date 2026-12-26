@@ -1,0 +1,436 @@
+{
+  "fetched_at": "2026-12-23T14:00:00Z",
+  "me": {
+    "id": "u-Sam Rivera",
+    "name": "Sam Rivera"
+  },
+  "tickets": [
+    {
+      "identifier": "ACME-142",
+      "title": "Checkout times out when the cart has more than 50 items",
+      "status": "In Review",
+      "statusType": "started",
+      "priority": "High",
+      "assignee": {
+        "id": "u-Sam Rivera",
+        "name": "Sam Rivera"
+      },
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Checkout v2",
+        "name": "Checkout v2"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [
+        {
+          "id": "l-Bug",
+          "name": "Bug"
+        }
+      ],
+      "updatedAt": "2026-12-23T13:41:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-142"
+    },
+    {
+      "identifier": "ACME-151",
+      "title": "Rate-limit the public pricing API",
+      "status": "In Progress",
+      "statusType": "started",
+      "priority": "Medium",
+      "assignee": {
+        "id": "u-Jordan Lee",
+        "name": "Jordan Lee"
+      },
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Pricing API",
+        "name": "Pricing API"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [
+        {
+          "id": "l-Feature",
+          "name": "Feature"
+        }
+      ],
+      "updatedAt": "2026-12-23T12:10:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-151"
+    },
+    {
+      "identifier": "ACME-149",
+      "title": "Move invoice PDFs to the new storage bucket",
+      "status": "Todo",
+      "statusType": "unstarted",
+      "priority": "Medium",
+      "assignee": {
+        "id": "u-Sam Rivera",
+        "name": "Sam Rivera"
+      },
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Billing",
+        "name": "Billing"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [],
+      "updatedAt": "2026-12-23T09:30:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-149"
+    },
+    {
+      "identifier": "ACME-147",
+      "title": "Flaky test: cart_total handles discounts",
+      "status": "Triage",
+      "statusType": "triage",
+      "priority": "Low",
+      "assignee": null,
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Checkout v2",
+        "name": "Checkout v2"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [
+        {
+          "id": "l-Bug",
+          "name": "Bug"
+        },
+        {
+          "id": "l-Tests",
+          "name": "Tests"
+        }
+      ],
+      "updatedAt": "2026-12-22T18:02:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-147"
+    },
+    {
+      "identifier": "ACME-145",
+      "title": "Add Apple Pay to the mobile checkout",
+      "status": "In Progress",
+      "statusType": "started",
+      "priority": "High",
+      "assignee": {
+        "id": "u-Mina Okafor",
+        "name": "Mina Okafor"
+      },
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Checkout v2",
+        "name": "Checkout v2"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [
+        {
+          "id": "l-Feature",
+          "name": "Feature"
+        }
+      ],
+      "updatedAt": "2026-12-22T16:45:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-145"
+    },
+    {
+      "identifier": "ACME-140",
+      "title": "Cart page shows stale prices after a currency switch",
+      "status": "Done",
+      "statusType": "completed",
+      "priority": "Medium",
+      "assignee": {
+        "id": "u-Jordan Lee",
+        "name": "Jordan Lee"
+      },
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Checkout v2",
+        "name": "Checkout v2"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [
+        {
+          "id": "l-Bug",
+          "name": "Bug"
+        }
+      ],
+      "updatedAt": "2026-12-22T11:20:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-140"
+    },
+    {
+      "identifier": "ACME-138",
+      "title": "Write the runbook for payment-provider outages",
+      "status": "Backlog",
+      "statusType": "backlog",
+      "priority": "Low",
+      "assignee": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Reliability",
+        "name": "Reliability"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [
+        {
+          "id": "l-Docs",
+          "name": "Docs"
+        }
+      ],
+      "updatedAt": "2026-12-21T15:00:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-138"
+    },
+    {
+      "identifier": "ACME-136",
+      "title": "Cache shipping quotes for five minutes",
+      "status": "Todo",
+      "statusType": "unstarted",
+      "priority": "Medium",
+      "assignee": {
+        "id": "u-Mina Okafor",
+        "name": "Mina Okafor"
+      },
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Checkout v2",
+        "name": "Checkout v2"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [],
+      "updatedAt": "2026-12-21T10:12:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-136"
+    },
+    {
+      "identifier": "ACME-133",
+      "title": "Retry webhooks with exponential backoff",
+      "status": "In Progress",
+      "statusType": "started",
+      "priority": "High",
+      "assignee": {
+        "id": "u-Jordan Lee",
+        "name": "Jordan Lee"
+      },
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Reliability",
+        "name": "Reliability"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [
+        {
+          "id": "l-Feature",
+          "name": "Feature"
+        }
+      ],
+      "updatedAt": "2026-12-20T17:40:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-133"
+    },
+    {
+      "identifier": "ACME-131",
+      "title": "Old coupon codes still apply after expiry",
+      "status": "Canceled",
+      "statusType": "canceled",
+      "priority": "Low",
+      "assignee": {
+        "id": "u-Sam Rivera",
+        "name": "Sam Rivera"
+      },
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Billing",
+        "name": "Billing"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [
+        {
+          "id": "l-Bug",
+          "name": "Bug"
+        }
+      ],
+      "updatedAt": "2026-12-19T09:00:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-131"
+    },
+    {
+      "identifier": "ACME-128",
+      "title": "Dashboard: weekly revenue chart",
+      "status": "Backlog",
+      "statusType": "backlog",
+      "priority": "No priority",
+      "assignee": null,
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Insights",
+        "name": "Insights"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [],
+      "updatedAt": "2026-12-18T14:30:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-128"
+    },
+    {
+      "identifier": "ACME-125",
+      "title": "Upgrade the Postgres driver to v5",
+      "status": "Done",
+      "statusType": "completed",
+      "priority": "Medium",
+      "assignee": {
+        "id": "u-Mina Okafor",
+        "name": "Mina Okafor"
+      },
+      "creator": {
+        "id": "u-Priya Natarajan",
+        "name": "Priya Natarajan"
+      },
+      "team": {
+        "id": "t-1",
+        "name": "Platform",
+        "key": "ACME"
+      },
+      "project": {
+        "id": "p-Platform",
+        "name": "Platform"
+      },
+      "cycle": {
+        "id": "c-41",
+        "name": "Cycle 41"
+      },
+      "labels": [
+        {
+          "id": "l-Chore",
+          "name": "Chore"
+        }
+      ],
+      "updatedAt": "2026-12-17T12:00:00.000Z",
+      "createdAt": "2026-11-30T10:00:00.000Z",
+      "url": "https://linear.app/acme/issue/ACME-125"
+    }
+  ]
+}

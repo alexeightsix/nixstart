@@ -19,7 +19,7 @@ in
     cargo
     bun
     nodejs # npm comes with nodejs
-    claude-code
+    claude-code # overlays.nix: without its alsa-lib LD_LIBRARY_PATH leaking into children
     codex # the migrated sessions in ~/.codex: codex resume
     git
     uv # for brief (brief.nix): its summaries, and working on it

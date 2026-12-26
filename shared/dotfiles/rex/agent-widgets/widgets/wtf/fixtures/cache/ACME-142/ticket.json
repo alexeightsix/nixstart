@@ -1,0 +1,166 @@
+{
+  "fetched_at": "2026-12-23T13:50:00Z",
+  "issue": {
+    "identifier": "ACME-142",
+    "title": "Checkout times out when the cart has more than 50 items",
+    "url": "https://linear.app/acme/issue/ACME-142",
+    "status": "In Review",
+    "statusType": "started",
+    "priority": "High",
+    "estimate": "3",
+    "team": {
+      "name": "Platform"
+    },
+    "project": {
+      "name": "Checkout v2"
+    },
+    "cycle": {
+      "name": "Cycle 41"
+    },
+    "projectMilestone": {
+      "name": "Beta"
+    },
+    "labels": [
+      {
+        "name": "Bug"
+      }
+    ],
+    "assignee": {
+      "name": "Sam Rivera"
+    },
+    "creator": {
+      "name": "Priya Natarajan"
+    },
+    "subscribers": [
+      {
+        "name": "Priya Natarajan"
+      },
+      {
+        "name": "Sam Rivera"
+      },
+      {
+        "name": "Jordan Lee"
+      }
+    ],
+    "createdAt": "2026-12-15T09:12:00.000Z",
+    "updatedAt": "2026-12-23T13:41:00.000Z",
+    "startedAt": "2026-12-18T10:00:00.000Z",
+    "gitBranchName": "sam/acme-142-checkout-timeout",
+    "description": "Customers with large carts (50+ items) get a 504 at the payment step.\n\n## Steps\n1. Add 60 items to the cart\n2. Go to checkout and press Pay\n\nThe pricing call runs once per item, so the request takes about 31 seconds and the gateway gives up at 30.",
+    "relations": [
+      {
+        "relationType": "blocks",
+        "direction": "outbound",
+        "issue": {
+          "identifier": "ACME-145",
+          "title": "Add Apple Pay to the mobile checkout"
+        }
+      },
+      {
+        "relationType": "related",
+        "direction": "outbound",
+        "issue": {
+          "identifier": "ACME-136",
+          "title": "Cache shipping quotes for five minutes"
+        }
+      }
+    ],
+    "subIssues": {
+      "page": {
+        "count": 0
+      },
+      "items": []
+    },
+    "attachments": [
+      {
+        "title": "Grafana: checkout p99",
+        "url": "https://grafana.acme.dev/d/checkout"
+      }
+    ],
+    "documents": [],
+    "pullRequests": [
+      {
+        "number": 88,
+        "title": "Batch price lookups in checkout",
+        "status": "open",
+        "url": "https://github.com/acme/shop/pull/88"
+      }
+    ],
+    "stateHistory": [
+      {
+        "state": {
+          "name": "Triage",
+          "stateType": "triage"
+        },
+        "startedAt": "2026-12-15T09:12:00.000Z",
+        "endedAt": "2026-12-15T11:00:00.000Z"
+      },
+      {
+        "state": {
+          "name": "Todo",
+          "stateType": "unstarted"
+        },
+        "startedAt": "2026-12-15T11:00:00.000Z",
+        "endedAt": "2026-12-18T10:00:00.000Z"
+      },
+      {
+        "state": {
+          "name": "In Progress",
+          "stateType": "started"
+        },
+        "startedAt": "2026-12-18T10:00:00.000Z",
+        "endedAt": "2026-12-22T16:30:00.000Z"
+      },
+      {
+        "state": {
+          "name": "In Review",
+          "stateType": "started"
+        },
+        "startedAt": "2026-12-22T16:30:00.000Z"
+      }
+    ],
+    "comments": {
+      "page": {
+        "count": 2
+      },
+      "items": [
+        {
+          "user": {
+            "name": "Jordan Lee"
+          },
+          "createdAt": "2026-12-16T14:03:00.000Z",
+          "body": "Reproduced on staging with 55 items. Traces show 55 sequential calls to the pricing service."
+        },
+        {
+          "user": {
+            "name": "Sam Rivera"
+          },
+          "createdAt": "2026-12-22T16:31:00.000Z",
+          "body": "PR is up: one batched call instead of one per item. Brings the 60-item case down to 1.2s."
+        }
+      ]
+    }
+  },
+  "activity": {
+    "timeline": [
+      {
+        "at": "2026-12-15T11:00:00.000Z",
+        "actor": "Priya Natarajan",
+        "type": "history",
+        "description": "moved from Triage to Todo, assigned Sam Rivera"
+      },
+      {
+        "at": "2026-12-18T10:00:00.000Z",
+        "actor": "Sam Rivera",
+        "type": "history",
+        "description": "moved from Todo to In Progress"
+      },
+      {
+        "at": "2026-12-22T16:30:00.000Z",
+        "actor": "Sam Rivera",
+        "type": "history",
+        "description": "moved from In Progress to In Review"
+      }
+    ]
+  }
+}

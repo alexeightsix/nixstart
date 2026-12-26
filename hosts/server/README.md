@@ -37,3 +37,17 @@
 ```sh
 nixos-rebuild switch --flake ~/dev/nixstart#server --target-host root@server
 ```
+
+## Agent spend
+
+`hosts/server/usage-tools.nix` installs these on the server (not in the orbs), as `home/dev/agents.nix` does on the laptop:
+
+- **agentsview** (`packages/agentsview`): archives, searches and costs the sessions of every
+  agent here. A user service serves its web UI on `127.0.0.1:8090`, loopback only (8080 is
+  taken). From another machine: `ssh -L 8090:127.0.0.1:8090 server@server`.
+  `agentsview report usage daily` prints spend per day.
+- **claude-monitor**: Claude Code usage against the plan's 5-hour and weekly limits.
+
+Claude Code here and on the laptop is `packages/claude-code` (through `overlays.nix`): nixpkgs'
+package, except that alsa-lib's `LD_LIBRARY_PATH` stays with claude and does not reach the
+processes it starts, where it broke anything built on an older glibc ("GLIBC_2.43 not found").
