@@ -87,7 +87,7 @@ kill "$progress_pid" 2>/dev/null || true
 
 "$repo/hosts/studio/cleanup.sh" || true
 
-# Hex keeps its settings in the app too. Win+Z is AeroSpace's (aerospace.nix), so
+# Hex keeps its settings in the app too. Option+Z is AeroSpace's (aerospace.nix), so
 # Hex's own key is parked on one nobody presses: by default it would use Option.
 hex=/opt/homebrew/bin/hex
 if [[ -x $hex ]]; then
@@ -95,7 +95,7 @@ if [[ -x $hex ]]; then
     "$hex" settings set dictation_hotkey option+shift+f12 &&
     "$hex" settings set labs.hide_menu_bar_icon true &&
     "$hex" settings set release_microphone_while_idle true && # or macOS always shows its orange mic
-    "$hex" settings set capture.hotkey option+shift+f11; } >/dev/null || # it was Win+Shift+S, suspend
+    "$hex" settings set capture.hotkey option+shift+f11; } >/dev/null || # it was Option+Shift+S, suspend
     echo "Open Hex, finish its first run, then run setup.sh again to set its key."
 fi
 

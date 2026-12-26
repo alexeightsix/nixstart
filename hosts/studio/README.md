@@ -50,7 +50,7 @@
 
 ## Keys
 
-Option is the Win key on the Keychron.
+Switch the Keychron to **Mac**.
 
 | Keys | Does |
 | --- | --- |
@@ -65,17 +65,14 @@ Option is the Win key on the Keychron.
 | Option+Shift+Space | Floating on/off |
 | Option+R | Resize (arrows, then Enter) |
 | Option+Q | Close the window or app |
-| Command+F4 | Quit the app |
-| Option+D, or Ctrl+D outside terminals | Tinycast |
-| F11 | Full screen |
-| Fn+F-key | Volume, brightness, media |
+| Option+D | Tinycast |
 | Option+Enter | Rex |
 | Option+A | Workspace 4 |
 | Option+E | Finder |
 | Option+V | Clipboard history |
 | Ctrl+; | Screenshot the screen |
 | Option+; | Capso: area, window, scrolling, video |
-| F10 | Screenshot an area |
+| Fn+F10 | Screenshot an area |
 | Option+T | TV on |
 | End twice | Type the saved text (`saved-text set` saves it) |
 | Option+Z | Dictate; again to type it |

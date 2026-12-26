@@ -1,21 +1,7 @@
 # macOS settings: what AeroSpace needs, the habits carried over
-# (Caps Lock as Escape, a hidden Dock), and staying awake so the
+# (a hidden Dock, key repeat), and staying awake so the
 # Mac is always reachable over Tailscale and Rex.
-{ pkgs, ... }:
-let
-  # Win and Alt swapped on the Keychron only (vendor 0x5ac, product 0x24f), so Win
-  # is Option, the key AeroSpace and Tinycast use. Karabiner does this once its
-  # driver is allowed; this covers the time before that, and steps aside when
-  # Karabiner's virtual keyboard is there. Caps Lock stays Escape either way.
-  keychronSwap = pkgs.writeShellScript "keychron-swap" ''
-    keyboard='{"VendorID":0x5ac,"ProductID":0x24f}'
-    caps='{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x700000029}'
-    swap='{"HIDKeyboardModifierMappingSrc":0x7000000E3,"HIDKeyboardModifierMappingDst":0x7000000E2},{"HIDKeyboardModifierMappingSrc":0x7000000E2,"HIDKeyboardModifierMappingDst":0x7000000E3},'
-    if /usr/bin/hidutil list | /usr/bin/grep -qi 'karabiner.*keyboard'; then swap=; fi
-    /usr/bin/hidutil property --matching "$keyboard" --set "{\"UserKeyMapping\":[$swap$caps]}" >/dev/null
-  '';
-in
-{
+_: {
   system.defaults = {
     # Its version is pinned in packages/disbar.
     CustomUserPreferences."com.stuible.Disbar".SUEnableAutomaticChecks = false;
@@ -71,8 +57,8 @@ in
       InitialKeyRepeat = 15;
       # The mouse wheel scrolls the way it does on Linux.
       "com.apple.swipescrolldirection" = false;
-      # F1 to F12 are F-keys; volume and the rest are with Fn.
-      "com.apple.keyboard.fnState" = true;
+      # The top row is brightness, volume and the rest; F1 to F12 are with Fn.
+      "com.apple.keyboard.fnState" = false;
       # Clicking beside a scroll bar's handle jumps there, as in GTK.
       AppleScrollerPagingBehavior = true;
       AppleShowScrollBars = "WhenScrolling";
@@ -99,22 +85,6 @@ in
 
     # Screenshots from the built-in tool (Cmd+Shift+4) land here, not on the desktop.
     screencapture.location = "~/Pictures/Screenshots";
-  };
-
-  # Karabiner (shared/dotfiles/karabiner) adds the hold-for-arrows layer on top, as
-  # keyd does on Linux; this is the fallback when it isn't running.
-  # Caps Lock is Escape, as on Linux.
-  system.keyboard = {
-    enableKeyMapping = true;
-    remapCapsLockToEscape = true;
-  };
-
-  # At login and every 10 seconds, since a settings change or replugging the
-  # keyboard clears it.
-  launchd.user.agents.keychron-swap.serviceConfig = {
-    ProgramArguments = [ "${keychronSwap}" ];
-    RunAtLoad = true;
-    StartInterval = 10;
   };
 
   # A desktop that hosts a Rex server and is reached over Tailscale: never

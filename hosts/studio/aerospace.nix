@@ -4,8 +4,8 @@
 # The modifier is Option, not Command. Live on macOS uses Cmd+1..5 for its grid
 # (narrow, widen, triplet, snap, fixed) and Cmd+letter for most editing, so a
 # Cmd layer would take keys from Live. On an Apple keyboard Option sits where
-# Win sits on a PC keyboard, so the hand does the same thing. On the Keychron, Karabiner swaps Option and Command
-# (shared/dotfiles/karabiner), so Win is Option again.
+# Win sits on a PC keyboard, so the hand does the same thing. The Keychron is in
+# Mac mode, so it has the same layout.
 #
 # i3 keys that have no Mac meaning are left out: $mod+s (control panel),
 # $mod+w (nmtui), $mod+space (focus mode_toggle). The launcher,
@@ -88,13 +88,13 @@ in
       # Firefox has no workspace of its own: it opens where you are.
       # -g opens without stealing focus.
       after-startup-command = [
-        "exec-and-forget open -ga Tinycast" # Win+D needs it running
+        "exec-and-forget open -ga Tinycast" # Option+D needs it running
         "exec-and-forget open -ga Rex"
         "exec-and-forget open -g '/Applications/Nix Apps/Google Chrome.app'"
         "exec-and-forget open -ga ForkLift"
         "exec-and-forget open -g '/Applications/Nix Apps/Itsycal.app'" # the calendar in the menu bar
         "exec-and-forget open -ga Obsidian"
-        "exec-and-forget open -ga Hex" # Win+Z needs it running
+        "exec-and-forget open -ga Hex" # Option+Z needs it running
         "exec-and-forget open -ga Capso" # so do its keys (capso.nix)
       ];
 
@@ -105,7 +105,7 @@ in
           map (n: lib.nameValuePair "alt-shift-${key n}" "move-node-to-workspace ${toString n}") ws
         ))
         {
-          # Win+A: straight to 4 (Rex and Claude).
+          # Option+A: straight to 4 (Rex and Claude).
           alt-a = "workspace 4";
 
           alt-enter = "exec-and-forget open -a Rex";
@@ -132,7 +132,7 @@ in
           alt-shift-right = "move right";
 
           alt-h = "split horizontal";
-          alt-shift-v = "split vertical"; # $mod+v on Linux; Win+V is the clipboard here
+          alt-shift-v = "split vertical"; # $mod+v on Linux; Option+V is the clipboard here
           alt-f = "fullscreen";
           alt-g = "layout accordion horizontal vertical"; # i3's tabbed
           alt-shift-e = "layout tiles horizontal vertical"; # i3's layout toggle split
@@ -141,12 +141,12 @@ in
           alt-r = "mode resize";
           alt-shift-c = "reload-config";
 
-          # Win+E files, Win+V clipboard history. Win+D (Tinycast) is in home.nix; Win+L (lock) and Alt+F4
-          # (quit) are in shared/dotfiles/karabiner.
+          # Option+E files, Option+V clipboard history. Option+D (Tinycast) is in home.nix;
+          # Option+L (lock) is in shared/dotfiles/karabiner.
           alt-e = "exec-and-forget open -a Finder";
           alt-v = "exec-and-forget open -g tinycast://command/clipboard-history";
 
-          # $mod+Shift+s on Linux: suspend. Win+Shift+R restarts, Win+T turns the TV
+          # $mod+Shift+s on Linux: suspend. Option+Shift+R restarts, Option+T turns the TV
           # on, through its app, which is what may use the home network.
           alt-shift-s = "exec-and-forget ${suspend}";
           alt-shift-r = "exec-and-forget ${restart}";

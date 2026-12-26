@@ -21,11 +21,11 @@ in
   // lib.listToAttrs (
     [
       (shortcut "captureFullscreen" (key 41 control)) # Ctrl+;
-      (shortcut "captureAllInOne" (key 41 option)) # Win+;
-      (shortcut "captureArea" (key 109 0)) # F10
+      (shortcut "captureAllInOne" (key 41 option)) # Option+;
+      (shortcut "captureArea" (key 109 0)) # Fn+F10
     ]
-    # Off: by default these take Win+Shift and a number, which move windows
-    # between workspaces (aerospace.nix), and Win+Shift+T and Y.
+    # Off: by default these take Option+Shift and a number, which move windows
+    # between workspaces (aerospace.nix), and Option+Shift+T and Y.
     ++ map (name: shortcut name false) [
       "captureWindow"
       "captureText"

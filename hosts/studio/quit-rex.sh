@@ -1,6 +1,6 @@
 #!/bin/bash
 # Asks before closing Rex, which has no such setting for the app itself.
-# Karabiner runs this for Cmd+Q, Alt+F4 and Win+Q in Rex.
+# Karabiner runs this for Cmd+Q and Option+Q in Rex.
 aerospace=/run/current-system/sw/bin/aerospace
 
 # One question at a time, however often the key is pressed.

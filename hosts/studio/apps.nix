@@ -56,9 +56,9 @@
       "tailscale-app" # standalone Tailscale; sign in, name the machine studio
       "rex-app" # the default terminal; rex-settings.sh puts it on the snapshot channel, and it updates itself
       "ghostty"
-      "tinycast" # the Vicinae of the Mac: Option+D and Ctrl+D (home.nix)
+      "tinycast" # the Vicinae of the Mac: Option+D (home.nix)
       "forklift" # file manager with tabs and dual panes, beside Finder
-      "karabiner-elements" # Ctrl shortcuts, Caps Lock layer (shared/dotfiles/karabiner)
+      "karabiner-elements" # End twice, Option+L, the question before Rex quits (shared/dotfiles/karabiner)
       "firefox"
       "obsidian"
       "claude"
@@ -86,7 +86,7 @@
       "logitech-g-hub" # the G502 LIGHTSPEED: buttons, DPI, lights. No checksum to pin
       "grok-bot"
       "etcher"
-      "anomaly-hex" # Hex, voice dictation, as on the laptop: Win+Z
+      "anomaly-hex" # Hex, voice dictation, as on the laptop: Option+Z
       "capso" # screenshots and screen recording (capso.nix)
       "keepingyouawake" # menu bar switch that keeps the screen on
       "orbstack" # Docker and Linux machines. 2.2.5; updates itself

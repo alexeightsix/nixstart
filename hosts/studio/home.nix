@@ -86,9 +86,8 @@ in
     };
   };
 
-  # Tinycast opens on Option+D: Win+D on the Keychron, as Vicinae does on Linux.
-  # Karabiner sends it for Ctrl+D too, except in terminals. Key 2 is D and 2048
-  # is Option. Tinycast reads this when it starts.
+  # Tinycast opens on Option+D, as Vicinae does on Win+D on Linux.
+  # Key 2 is D and 2048 is Option. Tinycast reads this when it starts.
   targets.darwin.defaults."com.abueammar.tinycast"."hotkey.togglePalette" = builtins.toJSON {
     combo._0 = {
       carbonKeyCode = 2;
