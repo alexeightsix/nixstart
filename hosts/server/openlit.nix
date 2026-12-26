@@ -139,7 +139,7 @@ in
       # From a file, so that the password isn't in the list of processes.
       jq -Rrs --arg csrf "$csrf" 'split("\n") | "csrfToken=\($csrf | @uri)&email=\(.[0] | @uri)&password=\(.[1] | @uri)&json=true"' ${state}/login |
         curl -fsS -o /dev/null -b /tmp/cookies -c /tmp/cookies --data @- $ui/api/auth/callback/login
-      curl -fsS -o /dev/null -b /tmp/cookies -H 'content-type: application/json' --data @${dashboard} \
+      curl -fsS -o /dev/null -b /tmp/cookies -H "origin: $ui" -H 'content-type: application/json' --data @${dashboard} \
         $ui/api/manage-dashboard/board/layout/import
     '';
   };
