@@ -1,0 +1,11 @@
+#!/bin/sh
+# A stand-in for `orbs api`, for the block tests. It reads and writes in
+# ${TMPDIR:-/tmp}/orbsgc-fake: orbs.json is the answer of GET /v1/orbs, the file `fail` makes
+# every call fail, and calls.log gets one line per call that changes something.
+dir="${TMPDIR:-/tmp}/orbsgc-fake"
+[ "$1" = api ] || { echo "orbs: unexpected $*" >&2; exit 2; }
+if [ -e "$dir/fail" ]; then echo "orbs: the daemon is not running" >&2; exit 1; fi
+case "$2 $3" in
+  "GET /v1/orbs") cat "$dir/orbs.json" ;;
+  *) echo "$2 $3 $4" >>"$dir/calls.log"; echo '{}' ;;
+esac

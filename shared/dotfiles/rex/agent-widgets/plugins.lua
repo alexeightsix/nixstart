@@ -19,6 +19,7 @@ local widgets = {
   { name = "com.agentwidgets.bookmarks", module = "widgets.bookmarks.bookmarks", version = "1.2.1" },
   { name = "com.agentwidgets.wtf", module = "widgets.wtf.wtf", version = "1.1.0" },
   { name = "com.agentwidgets.blockwire", module = "widgets.blockwire.blockwire", version = "1.0.2" },
+  { name = "com.agentwidgets.orbsgc", module = "widgets.orbsgc.orbsgc", version = "1.0.0" },
 }
 
 if not (rex and rex.plugin) then
