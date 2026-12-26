@@ -26,7 +26,10 @@ func load(t *testing.T, text string) *File {
 	return f
 }
 
-type fake struct{ did []string }
+type fake struct {
+	did  []string
+	last Service
+}
 
 func (f *fake) Connect(name, _ string) (string, error) {
 	f.did = append(f.did, "connect "+name)
@@ -34,7 +37,7 @@ func (f *fake) Connect(name, _ string) (string, error) {
 }
 func (f *fake) Opened(string) (map[string]bool, error) { return map[string]bool{"agent": true}, nil }
 func (f *fake) Open(w string, s Service) error {
-	f.did = append(f.did, "open "+w+"/"+s.Name)
+	f.did, f.last = append(f.did, "open "+w+"/"+s.Name), s
 	return nil
 }
 
@@ -51,6 +54,21 @@ func TestStart(t *testing.T) {
 	}
 	if want := []string{"connect server", "open demo/logs", "open demo/far"}; !slices.Equal(d.did, want) {
 		t.Fatal(d.did)
+	}
+}
+
+// On server itself, its tab is one like the others.
+func TestOwnMachine(t *testing.T) {
+	t.Setenv("HOME", "/home/me")
+	f := load(t, example)
+	order, err := f.Order([]string{"far"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &fake{}
+	_ = start(d, f, order, "server", false)
+	if d.last.Name != "far" || d.last.Host != "" || d.last.WorkingDir != "/home/me/dev" {
+		t.Fatalf("%+v", d.last)
 	}
 }
 

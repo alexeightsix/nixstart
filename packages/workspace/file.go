@@ -20,6 +20,7 @@ type File struct {
 	Services map[string]Service `yaml:"services"`
 
 	hosts, services []string // the names, in the order of the file
+	folder          string   // where the file is
 }
 
 // Service is a tab, or with Split a pane beside the first of DependsOn.
@@ -110,7 +111,7 @@ func Load(path string) (*File, error) {
 }
 
 func parse(data []byte, folder string) (*File, error) {
-	f := &File{Name: filepath.Base(folder), Driver: "rex"}
+	f := &File{Name: filepath.Base(folder), Driver: "rex", folder: folder}
 	d := yaml.NewDecoder(bytes.NewReader(data))
 	d.KnownFields(true)
 	if err := d.Decode(f); err != nil {

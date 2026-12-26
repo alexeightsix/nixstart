@@ -145,6 +145,9 @@ func start(d Driver, f *File, services []Service, self string, dry bool) error {
 		return errors.Join(append(failed, err)...)
 	}
 	for _, s := range services {
+		if s.Host == self { // this machine is no host to itself
+			s.Host, s.WorkingDir = "", place(s.WorkingDir, "", f.folder)
+		}
 		if open[s.Name] {
 			fmt.Printf("%s: open\n", s.Name)
 			continue

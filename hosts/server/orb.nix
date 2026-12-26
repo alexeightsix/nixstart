@@ -26,7 +26,10 @@ in
     };
   };
 
-  environment.systemPackages = [ pkgs.workspace ]; # `workspace up`, as on the Mac
+  environment.systemPackages = [
+    pkgs.workspace # `workspace up`, as on the Mac
+    inputs.agentvim.packages.${pkgs.stdenv.hostPlatform.system}.default # `agentvim claude`
+  ];
 
   # As home/checkout.nix does it on the machines with home-manager.
   systemd.services.move-checkout = {
