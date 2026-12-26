@@ -149,7 +149,7 @@ function M.draw(state, frame)
     { key = "f", label = "filter" },
     { key = "a", label = "add" },
     { key = "e", label = "edit" },
-    { key = "del", label = "delete" },
+    { key = "dd", label = "delete" },
     { key = "c", label = "clear" },
   }
   return list
@@ -219,6 +219,27 @@ end
 
 local remove_selected = key_op(function(self, a) return M.remove(self.state, a) end)
 
+-- dd, as in vim: the second d deletes, if it comes soon and nothing else was pressed.
+local function remove_on_second(self)
+  local first, a = self.cache.d, cursor_args(self)
+  if first and a and first.id == a.id and os.time() - first.at <= 2 then
+    self.cache.d = nil
+    remove_selected(self)
+  else
+    self.cache.d = a and { id = a.id, at = os.time() }
+  end
+end
+
+-- Every other key ends a dd that was begun.
+local function ending_dd(keys)
+  for name, run in pairs(keys) do
+    if name ~= "d" then
+      keys[name] = function(self) self.cache.d = nil return run(self) end
+    end
+  end
+  return keys
+end
+
 -- Swap the selected item with its visible neighbour, so J/K work while filtered.
 local function reorder(delta)
   return key_op(function(self, a)
@@ -243,6 +264,7 @@ end
 -- Drag an item to give it another place. A click selects it, and on its box checks it.
 local function mouse(self, e)
   local state, cache = self.state, self.cache
+  cache.d = nil
   if e.kind == "wheel" then
     state.cursor = (state.cursor or 1) + e.dy
     clamp_cursor(state)
@@ -298,7 +320,7 @@ function M.declare()
 
     on = { mouse = mouse },
 
-    keys = {
+    keys = ending_dd{
       j = move_cursor(1), down = move_cursor(1),
       k = move_cursor(-1), up = move_cursor(-1),
       g = function(self) self.state.cursor = 1 end,
@@ -318,7 +340,7 @@ function M.declare()
         self.state.cursor = 1
         return to
       end),
-      d = remove_selected,
+      d = remove_on_second,
       delete = remove_selected, backspace = remove_selected, -- a Mac's delete key is backspace
       c = function(self)
         local was = is_complete(self.state)

@@ -162,9 +162,9 @@ t.test("a asks for text in the block and inserts below the cursor", function()
   screen_with(b, "Celebrate")
 end)
 
-t.test("d deletes the selected item", function()
+t.test("dd deletes the selected item", function()
   local before = call(b, "get").total
-  key(b, "d")
+  key(b, "d", "d")
   local s = eventually(b, function(st) return st.total == before - 1 end)
   t.eq(s.total, before - 1)
   for _, it in ipairs(s.items) do t.ok(it.text ~= "Celebrate", "Celebrate removed") end
@@ -250,7 +250,7 @@ t.test("dragging gives an item another place, and a click on a box checks it", f
   t.eq(order(eventually(c, function(s) return s.items[1].text == "c" end)), "c+ a b d")
 end)
 
-t.test("delete, backspace and d delete the selected item", function()
+t.test("dd, delete and backspace delete the selected item, one d does not", function()
   local c, cw = new_checklist{ items = { "a", "b", "c", "d" } }
   windows[#windows + 1] = cw
   screen_with(c, "4 todo    d")
@@ -258,6 +258,10 @@ t.test("delete, backspace and d delete the selected item", function()
   t.eq(order(eventually(c, function(s) return order(s) == "b c d" end)), "b c d")
   key(c, "backspace")
   t.eq(order(eventually(c, function(s) return order(s) == "c d" end)), "c d")
+  key(c, "d", "g") -- another key ends it
+  key(c, "d")
+  rex.sleep(0.3)
+  t.eq(order(call(c, "get")), "c d")
   key(c, "d")
   t.eq(order(eventually(c, function(s) return order(s) == "d" end)), "d")
 end)
