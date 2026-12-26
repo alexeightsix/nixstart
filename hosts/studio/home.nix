@@ -65,6 +65,7 @@ in
   xdg.configFile."rex/init.lua".source = ../../shared/dotfiles/rex/init.lua;
   xdg.configFile."rex/keys.lua".source = ../../shared/dotfiles/rex/keys.lua;
   xdg.configFile."rex/orbs.lua".source = ../../shared/dotfiles/rex/orbs.lua;
+  xdg.configFile."rex/blocks.lua".source = ../../shared/dotfiles/rex/blocks.lua;
   # A link out of the store, so an edit applies at once.
   xdg.configFile."orbs/config.toml".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/${import ../../lib/checkout.nix}/hosts/orb/config.toml";

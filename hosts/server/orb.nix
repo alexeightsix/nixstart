@@ -11,6 +11,7 @@ let
   rexInit = pkgs.writeText "rex-init.lua" ''
     require("keys")
     require("orbs")
+    require("blocks")
     require("agentwidgets.plugins")
   '';
 in
@@ -53,6 +54,7 @@ in
     "L+ /home/server/.config/rex/init.lua - - - - ${rexInit}"
     "L+ /home/server/.config/rex/keys.lua - - - - ${../../shared/dotfiles/rex/keys.lua}"
     "L+ /home/server/.config/rex/orbs.lua - - - - ${../../shared/dotfiles/rex/orbs.lua}"
+    "L+ /home/server/.config/rex/blocks.lua - - - - ${../../shared/dotfiles/rex/blocks.lua}"
     "L+ /home/server/.config/rex/agentwidgets - - - - ${checkout}/shared/dotfiles/rex/agent-widgets"
   ];
 }

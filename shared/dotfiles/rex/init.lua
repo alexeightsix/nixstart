@@ -9,6 +9,9 @@ require("keys")
 -- The Orbs in the menu
 require("orbs")
 
+-- The blocks that plugins add: prefix + w
+require("blocks")
+
 -- The checklist widget (shared/dotfiles/rex/agent-widgets). It needs a Rex server
 -- 1.1.0-preview.2 or newer; older ones log a warning and skip it.
 require("agentwidgets.plugins")
