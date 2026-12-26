@@ -150,6 +150,7 @@ function M.draw(state, frame)
     { key = "a", label = "add" },
     { key = "e", label = "edit" },
     { key = "dd", label = "delete" },
+    { key = "u", label = "undo" },
     { key = "c", label = "clear" },
   }
   return list
@@ -159,9 +160,48 @@ end
 -- Block type
 ---------------------------------------------------------------------------
 
+-- What an undo brings back. The filter and the cursor stay as they are.
+local function snapshot(state)
+  local s = { title = state.title, next_id = state.next_id, statuses = {}, items = {} }
+  for i, name in ipairs(state.statuses) do s.statuses[i] = name end
+  for i, it in ipairs(state.items) do
+    s.items[i] = {}
+    for k, v in pairs(it) do s.items[i][k] = v end
+  end
+  return s
+end
+
+local function same(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+  for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+
+local HISTORY = 100 -- steps; they end when Rex restarts
+
+local function history(self)
+  local h = self.cache.history
+  if not h then
+    h = { now = snapshot(self.state), undo = {}, redo = {} }
+    self.cache.history = h
+  end
+  return h
+end
+
+-- Remember the list as it was before this change, whoever made it: a person or an agent.
+local function remember(self)
+  local h, now = history(self), snapshot(self.state)
+  if same(h.now, now) then return end
+  h.undo[#h.undo + 1] = h.now
+  if #h.undo > HISTORY then table.remove(h.undo, 1) end
+  h.now, h.redo = now, {}
+end
+
 -- Tell watchers what changed: always `changed`, and `completed` the moment
 -- the last open item is checked.
 local function changed(self, was_complete)
+  remember(self)
   local done, total = M.counts(self.state)
   self:emit("changed", { done = done, total = total })
   local now_complete = total > 0 and done == total
@@ -173,6 +213,25 @@ end
 local function is_complete(state)
   local done, total = M.counts(state)
   return total > 0 and done == total
+end
+
+-- Go one step through the history: from is "undo" or "redo", to is the other one.
+local function step(from, to)
+  return function(self)
+    local h = history(self)
+    local target = table.remove(h[from])
+    if not target then return end
+    local state, was = self.state, is_complete(self.state)
+    h[to][#h[to] + 1] = h.now
+    h.now = target
+    local fresh = snapshot(target)
+    state.title, state.next_id = fresh.title, fresh.next_id
+    state.statuses, state.items = fresh.statuses, fresh.items
+    M.upgrade(state) -- drops a filter whose status is gone
+    self.cache.drag = nil
+    clamp_cursor(state)
+    changed(self, was)
+  end
 end
 
 -- Wrap a model operation as a method: run it, report changes, raise errors.
@@ -312,6 +371,7 @@ function M.declare()
       else
         M.upgrade(self.state)
       end
+      history(self)
     end,
 
     draw = function(self, frame)
@@ -341,6 +401,8 @@ function M.declare()
         return to
       end),
       d = remove_on_second,
+      u = step("undo", "redo"),
+      ["ctrl+r"] = step("redo", "undo"),
       delete = remove_selected, backspace = remove_selected, -- a Mac's delete key is backspace
       c = function(self)
         local was = is_complete(self.state)

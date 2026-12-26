@@ -32,6 +32,7 @@ and `--ratio 30` makes it narrower.
 | <kbd>a</kbd> | Add an item below the selected one |
 | <kbd>e</kbd> | Edit the selected item |
 | <kbd>d</kbd><kbd>d</kbd>, <kbd>Delete</kbd> | Delete the selected item |
+| <kbd>u</kbd>, <kbd>Ctrl</kbd>+<kbd>r</kbd> | Undo, redo: the last 100 changes, also an agent's, until Rex restarts |
 | Drag with the mouse | Give an item another priority: the first is number 1 |
 | <kbd>J</kbd> / <kbd>K</kbd>, or <kbd>Shift</kbd>+<kbd>↓</kbd> / <kbd>↑</kbd> | Move the selected item down / up |
 | <kbd>t</kbd> | Move the selected item to the top |

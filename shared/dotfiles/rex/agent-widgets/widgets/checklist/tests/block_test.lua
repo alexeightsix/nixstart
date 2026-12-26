@@ -266,6 +266,38 @@ t.test("dd, delete and backspace delete the selected item, one d does not", func
   t.eq(order(eventually(c, function(s) return order(s) == "d" end)), "d")
 end)
 
+t.test("u undoes and ctrl+r redoes, also what a method did", function()
+  local c, cw = new_checklist{ items = { "a", "b", "c" } }
+  windows[#windows + 1] = cw
+  screen_with(c, "a")
+  local function is(want) t.eq(order(eventually(c, function(s) return order(s) == want end)), want) end
+  key(c, "u")
+  is("a b c")
+  key(c, "d", "d")
+  is("b c")
+  call(c, "add", { text = "n" })
+  key(c, "shift+j")
+  is("c b n")
+  key(c, "u") is("b c n")
+  key(c, "u") is("b c")
+  key(c, "u") is("a b c")
+  key(c, "u") is("a b c")
+  key(c, "ctrl+r") is("b c")
+  key(c, "ctrl+r") is("b c n")
+  -- A new change ends the redo.
+  key(c, "u") is("b c")
+  call(c, "check", { text = "c" })
+  key(c, "ctrl+r")
+  local s = eventually(c, function(s) return s.done == 1 end)
+  t.eq({ order(s), s.done }, { "b c+", 1 })
+  key(c, "u")
+  t.eq(eventually(c, function(s) return s.done == 0 end).done, 0)
+  -- An item added after an undo gets an id of its own.
+  local ids = {}
+  call(c, "add", { text = "z" })
+  for _, it in ipairs(call(c, "get").items) do t.ok(not ids[it.id], "id once") ids[it.id] = true end
+end)
+
 t.test("a drag past the edge scrolls a long list", function()
   local items = {}
   for i = 1, 30 do items[i] = "n" .. i end
