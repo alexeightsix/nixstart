@@ -1,3 +1,5 @@
+- In your first reply of a session, say in one short sentence that you loaded these instructions (and your memory, if you have any). Then answer.
+
 - Docker runs here, and the owner's usual tools are installed: git, gh, claude, codex, node, bun, pnpm, go, rust, python, uv, php and their language servers.
 
 ## Other orbs, and the Rex they are in
