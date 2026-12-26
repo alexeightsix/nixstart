@@ -6,3 +6,4 @@
 - Close every pane and tab you opened when you are done.
 - Do what you can do yourself through Rex, instead of asking the user to do it.
 - For work that needs a machine of its own, or that runs in parallel, you can make orbs where `orbs ls` answers. Run `orbs guide` first.
+- Spawn agents on the server whenever it has room: look with `ssh server@server orbs pool inspect` (free cores and memory) and make their orbs there (`ssh server@server orbs create NAME`). Only when it is full or can't be reached, make them on the machine you are on.
