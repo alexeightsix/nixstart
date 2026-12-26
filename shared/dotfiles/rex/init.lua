@@ -9,8 +9,10 @@ bind("ctrl+b>b", "pane.send_key", { key = "ctrl+b" })
 bind("ctrl+b>ctrl+l", "pane.send_key", { key = "ctrl+l" })
 bind("ctrl+b>shift+r", "client.config.reload")
 
--- Win+P is the command palette, as Cmd+Shift+P is. Rex's own Cmd+P is Go to Anything.
+-- Win+P and Ctrl+P are the command palette, as Cmd+Shift+P is. Rex's own Cmd+P is Go to Anything.
 bind("cmd+p", "client.palette.toggle")
+bind("ctrl+p", "client.palette.toggle")
+bind("ctrl+b>ctrl+p", "pane.send_key", { key = "ctrl+p" }) -- for what runs in the pane
 
 -- Tabs and sessions
 bind("ctrl+b>c", "client.tab.new")

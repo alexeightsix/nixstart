@@ -23,6 +23,7 @@ in
     ../server/tools.nix
     ../common/ssh.nix
     ../common/zsh.nix
+    (import ../common/caches.nix "/var/cache/shared")
   ];
 
   orbs = {

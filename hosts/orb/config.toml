@@ -9,6 +9,9 @@ uid = 501
 tailscale = true
 authorized_keys = ["~/.ssh/id_ed25519.pub"]
 
+# What cargo, go, npm, uv and the rest download and build (hosts/common/caches.nix).
+share = ["~/.cache/orbs:/var/cache/shared"]
+
 # The shared logins (packages/creds). Copies: what an agent does to them stays in its Orb.
 [copy]
 "~/Creds/home" = "~"

@@ -21,6 +21,7 @@
     (import ../common/creds.nix "server")
     ../common/ssh.nix
     ../common/zsh.nix
+    (import ../common/caches.nix "/home/server/.cache/orbs")
     ../../system/boot/loader.nix
     ../../system/services/openssh.nix # keys only, closed to the home network
   ];
