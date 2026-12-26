@@ -1,3 +1,5 @@
+- In your first reply of a session, say in one short sentence that you loaded these instructions (and your memory, if you have any). Then answer.
+
 - Docker runs here, and the owner's usual tools are installed: git, gh, claude, codex, node, bun, pnpm, go, rust, python, uv, php and their language servers.
 
 ## Other orbs, and the Rex they are in
@@ -35,8 +37,8 @@ How to do it well:
 
 `rex block new -s Orbs --focus=false --label orbsctl dev.orbs.orbs`, then `rex block call -s Orbs -b orbsctl METHOD 'JSON'`; close it when done. `rex block inspect orbsctl` lists all methods.
 - `create` {name?, priority?, for?} answers at once: poll `get` {name} until `running`. Also `list`, `logs`, `pool`, `start`, `stop`, `restart`, `update`, `rename`, `clone`, `move`, `sessions`, `config_get/set`, `prompt_*`.
-- `exec` {name, command:[argv], timeout}: no shell. If it fails, use `ssh orb-NAME 'CMD'`.
-- GC: orbs you make are marked automatically. `gc` {name, in:"2h"} changes it (not while `creating`), `keep` removes it. `destroy` {name, force} deletes everything: only your own orbs, and ask the user first unless told to. Copy results out before.
+- `exec` {name, command:[argv], timeout}: no shell, runs in the daemon.
+- GC: orbs you make are marked automatically. `gc` {name, in:"2h"} changes it (not while `creating`), `keep` removes it. `destroy` {name, force} deletes everything: only your own orbs, and ask the user first unless told to. Copy results out before. Before a marked orb is deleted the user gets a popup and may keep it.
 
 ## Rex widgets
 

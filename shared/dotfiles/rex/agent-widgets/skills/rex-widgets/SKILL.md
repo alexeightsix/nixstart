@@ -29,6 +29,7 @@ plugins aren't installed. Tell the user once, and carry on without widgets.
 | Project orchestrator | `com.agentwidgets.orchestrator.orchestrator` | A repo's standing agents (the `agents` in `widgets.json`): who runs, against `max`, their state and reports. Read and add reports; start or stop roles |
 | Compose logs | `com.agentwidgets.composelogs.composelogs` | Following a Docker Compose project's logs beside you, and reading them with `tail`. Read-only |
 | blockwire workspace | `com.agentwidgets.blockwire.workspace` (+ `.tree`) | A blockwire project live beside you, read-only: routes, a route's pipeline as boxes, and the project tree, synced. Point the user at a block with `select` while you edit through the editor's MCP |
+| Orbs GC board | `com.agentwidgets.orbsgc.orbsgc` | Watching the orbs' GC: each orb with the time left before deletion, marked ones first. Keep an orb (take its mark away) or mark one. Run it on the host that runs the orbs. Never creates or destroys orbs |
 
 ### Checklist
 
