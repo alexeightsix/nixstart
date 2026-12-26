@@ -1,7 +1,6 @@
 hosts: # the machines, by their Tailscale names; the one you are on is skipped
   studio: ssh://studio@studio
   server: ssh://server@server
-  xps: ssh://alex@xps
 services:
   agent:
     command: agentvim claude
