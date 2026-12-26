@@ -38,6 +38,9 @@ _: {
     # Spaces" off). AeroSpace does workspaces itself.
     spaces.spans-displays = true;
 
+    # New Finder windows have their sidebar.
+    CustomUserPreferences."com.apple.finder".ShowSidebar = true;
+
     finder = {
       AppleShowAllExtensions = true;
       ShowPathbar = true;
