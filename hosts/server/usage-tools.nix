@@ -9,6 +9,7 @@
 { pkgs, lib, ... }:
 let
   agentsview = pkgs.callPackage ../../packages/agentsview { };
+  python = pkgs.python3.withPackages (p: [ p.tomli-w ]);
 in
 {
   environment.systemPackages = [
@@ -26,11 +27,35 @@ in
     description = "agentsview: coding-agent sessions and spend, on 127.0.0.1:8090";
     wantedBy = [ "default.target" ];
     unitConfig.ConditionUser = "server";
+    path = [ pkgs.openssh ]; # it fetches the sessions of the machines below
     serviceConfig = {
       ExecStart = "${lib.getExe agentsview} serve --host 127.0.0.1 --port 8090 --no-browser --no-update-check";
       Restart = "on-failure";
       RestartSec = "10s";
       Nice = 10;
+    };
+  };
+
+  # The Mac and every orb, also new ones: agentsview fetches their sessions every 5 minutes
+  # and keeps them when an orb is gone.
+  systemd.user.services.agentsview-hosts = {
+    description = "agentsview: which machines it fetches from";
+    unitConfig.ConditionUser = "server";
+    path = [
+      pkgs.systemd
+      pkgs.tailscale
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${lib.getExe python} ${./usage-hosts.py}";
+    };
+  };
+  systemd.user.timers.agentsview-hosts = {
+    wantedBy = [ "timers.target" ];
+    unitConfig.ConditionUser = "server";
+    timerConfig = {
+      OnStartupSec = "1min";
+      OnUnitActiveSec = "2min";
     };
   };
 }
