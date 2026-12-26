@@ -79,6 +79,12 @@ in
     };
   };
 
+  # What to type in Tinycast for an app, besides its name. This list replaces the
+  # aliases set in the app itself. Tinycast reads it when it starts.
+  targets.darwin.defaults."com.abueammar.tinycast".launcherAliases = {
+    "com.rustyfiles.mac" = "files";
+  };
+
   # Apple apps nobody uses here: part of macOS, which protects them from being
   # deleted, so they are hidden from Tinycast instead. This list replaces what its
   # settings hide. Tinycast reads it when it starts.
