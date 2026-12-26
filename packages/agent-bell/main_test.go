@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -53,8 +54,27 @@ func TestBell(t *testing.T) {
 }
 
 func TestLabels(t *testing.T) {
-	got := labels([]byte(`{"hosts":[{"host":{"label":"server","endpoints":["ssh://a"]}},{"host":{"label":"a@a","endpoints":["ssh://a"]}},{"host":{"label":"b","endpoints":["ssh://b"]}}]}`))
-	if !slices.Equal(got, []string{"server", "b"}) {
+	got := parseHosts([]byte(`{"hosts":[{"host":{"label":"server","endpoints":["ssh://a"]}},{"host":{"label":"a@a","endpoints":["ssh://a"]}},{"host":{"label":"b","endpoints":["ssh://b"]}}]}`))
+	if !slices.Equal(got, []Host{{"server", "a"}, {"b", "b"}}) {
 		t.Fatal(got)
+	}
+}
+
+func TestNotification(t *testing.T) {
+	w := Waiting{Tab: "a;b", Kind: "permission", App: "claude-code", Msg: "approve Bash: echo \x1b]0;x\x07 it's\nhere",
+		Title: "Fix the tests", Host: "server", PID: 7, Pane: "orb-a", Cwd: "/x"}
+	if got := w.headline(); got != "a,b needs your permission" {
+		t.Error(got)
+	}
+	if got := w.asks(); got != "Bash: echo ]0;x it's here"+separator+"Task: Fix the tests" {
+		t.Errorf("%q", got)
+	}
+	if got := w.place("studio"); got != "Claude · on server" {
+		t.Error(got)
+	}
+	reach.Store("server", "me@there")
+	c, err := w.command("studio")
+	if err != nil || c.Args[len(c.Args)-2] != "me@there" || !strings.Contains(c.Args[len(c.Args)-1], `it'\''s`) {
+		t.Errorf("%v %q", err, c.Args)
 	}
 }

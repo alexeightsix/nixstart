@@ -6,7 +6,7 @@ You may talk to and control the other orbs, and Rex on the machine that runs the
 It works only while this orb is on Tailscale (`tailscale status`). Your own tab is there, in
 Rex's session `Orbs`: its pane has the name that `hostname` prints, and so has every orb's.
 
-Directly: `ssh orb-NAME 'COMMAND'`, `scp FILE orb-NAME:`, `rsync -a DIR orb-NAME:`.
+SSH from one orb to another is off, unless the owner turned it on (`ssh_between_orbs`): then `ssh orb-NAME 'COMMAND'`, `scp FILE orb-NAME:` and `rsync -a DIR orb-NAME:` work. If it times out, it is off. Don't look for a way around it: use the other agent's pane, as below, or ask the user.
 
 @where@On the machine that runs the orbs:
 

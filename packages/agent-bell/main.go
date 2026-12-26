@@ -1,6 +1,6 @@
 // agent-bell shows what waits for you in Rex, such as a permission prompt of Claude: in the
 // menu bar as long as it waits, and once as a notification. macOS holds notifications back in
-// Do Not Disturb; in a Zoom call there are none. A click in the menu goes to the tab.
+// Do Not Disturb; in a Zoom call there are none. A click on either goes to the pane.
 package main
 
 /*
@@ -45,6 +45,10 @@ type Waiting struct {
 	App     string `json:"app"`
 	Msg     string `json:"msg"`
 	Since   string `json:"since"`
+	Title   string `json:"title"` // of the terminal: what the agent is doing
+	Pane    string `json:"pane"`
+	Cwd     string `json:"cwd"`
+	PID     int    `json:"pid"`
 	Host    string `json:"-"` // empty is this Mac
 }
 
@@ -197,16 +201,18 @@ func (b *Bell) follow(host string) {
 	}
 }
 
-// hosts are the labels of Rex's hosts.
-func hosts() []string {
+// hosts are Rex's hosts.
+func hosts() []Host {
 	out, err := exec.Command(rex(), "--autostart=false", "hosts", "--json").Output()
 	if err != nil {
 		return nil
 	}
-	return labels(out)
+	return parseHosts(out)
 }
 
-func labels(data []byte) []string {
+type Host struct{ Label, SSH string } // SSH is user@machine
+
+func parseHosts(data []byte) []Host {
 	var saved struct {
 		Hosts []struct {
 			Host struct {
@@ -218,13 +224,19 @@ func labels(data []byte) []string {
 	if json.Unmarshal(data, &saved) != nil {
 		return nil
 	}
-	var out []string
+	var out []Host
 	seen := map[string]bool{} // one machine can be there under two names
 	for _, h := range saved.Hosts {
 		where := strings.Join(h.Host.Endpoints, " ")
 		if !seen[where] {
 			seen[where] = true
-			out = append(out, h.Host.Label)
+			one := Host{Label: h.Host.Label}
+			for _, e := range h.Host.Endpoints {
+				if to, ok := strings.CutPrefix(e, "ssh://"); ok && one.SSH == "" {
+					one.SSH = to
+				}
+			}
+			out = append(out, one)
 		}
 	}
 	return out
@@ -272,12 +284,7 @@ func main() {
 			C.bell_menu(text)
 			C.free(unsafe.Pointer(text))
 		},
-		// An app of our own may not send any: macOS wants one that Apple knows.
-		notify: func(w Waiting) {
-			go exec.Command("/usr/bin/osascript", "-e", "on run argv", "-e",
-				`display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"`,
-				"-e", "end run", w.title(), w.text()).Run()
-		},
+		notify: func(w Waiting) { go w.notify() },
 	}
 	go stop()
 	go bell.follow("")
@@ -285,9 +292,10 @@ func main() {
 		known := map[string]bool{}
 		for ; ; time.Sleep(time.Minute) {
 			for _, h := range hosts() {
-				if !known[h] {
-					known[h] = true
-					go bell.follow(h)
+				reach.Store(h.Label, h.SSH)
+				if !known[h.Label] {
+					known[h.Label] = true
+					go bell.follow(h.Label)
 				}
 			}
 		}

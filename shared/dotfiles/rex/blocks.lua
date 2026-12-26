@@ -57,7 +57,8 @@ rex.action{
       return
     end
     local options
-    for _, name in ipairs((it.flavor.options_schema or {}).required or {}) do
+    local schema = it.flavor.options_schema -- may be true or false: any options, or none
+    for _, name in ipairs(type(schema) == "table" and schema.required or {}) do
       local value = rex.ui.input{ title = (it.flavor.title or id) .. ": " .. name }
       if not value then return end
       options = options or {}
