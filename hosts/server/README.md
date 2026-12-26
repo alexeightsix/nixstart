@@ -46,6 +46,9 @@ nixos-rebuild switch --flake ~/dev/nixstart#server --target-host root@server
   agent here. A user service serves its web UI on `127.0.0.1:8090`, loopback only (8080 is
   taken). From another machine: `ssh -L 8090:127.0.0.1:8090 server@server`.
   `agentsview report usage daily` prints spend per day.
+- **OpenLIT** (`hosts/server/openlit.nix`): tokens and cost of the agents in all orbs, on
+  every machine. `ssh -L 8091:127.0.0.1:8091 server@server`, then <http://localhost:8091> and the
+  dashboard "Orbs". The login: `sudo cat /var/lib/openlit/login`.
 - **claude-monitor**: Claude Code usage against the plan's 5-hour and weekly limits.
 
 Claude Code here and on the laptop is `packages/claude-code` (through `overlays.nix`): nixpkgs'

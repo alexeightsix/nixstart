@@ -13,6 +13,7 @@
     ./hardware.nix
     ./tools.nix
     ./usage-tools.nix # agentsview and claude-monitor: not in tools.nix, which the orbs share
+    ./openlit.nix # what the agents in the orbs use
     ./backup.nix
     ./samsung.nix
     ./brief.nix

@@ -18,6 +18,10 @@ ssh_from = ["studio", "server"] # who may open SSH to an orb while that is off
 # What cargo, go, npm, uv and the rest download and build (hosts/common/caches.nix).
 share = ["~/.cache/orbs:/var/cache/shared"]
 
+# The agents send their tokens and cost to OpenLIT (hosts/server/openlit.nix), but no prompts.
+[telemetry]
+endpoint = "http://server:4318"
+
 # The shared logins (packages/creds). Copies: what an agent does to them stays in its Orb.
 [copy]
 "~/Creds/home" = "~"
