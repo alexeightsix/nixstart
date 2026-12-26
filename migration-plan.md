@@ -36,9 +36,9 @@ What the backup drive holds under `hosts/`:
 
 Run these on the booted server, in order.
 
-1. **Apply on the laptop.** `agent-apply`: it becomes `xps`, and its `ssh server` and `backup-dev` use the new address and host key. Then remove the `/mnt/backup/hosts/laptop` link on the server. Remove the stale `minivm` machine in the Tailscale admin console. (The Mac is applied as `studio`.)
+1. **Apply on the laptop.** `agent-apply`: it becomes `xps`, and its `ssh server` and `backup-dev` use the new address and host key. Then remove the `/mnt/backup/hosts/laptop` link on the server. (The Mac is applied as `studio`.)
 2. **The Samsung share on the Mac.** The Finder login is saved and `/Volumes/samsung` is mounted, with the `mount-samsung` agent loaded. Left: check that it comes back by itself after a logout (errors go to `/tmp/mount-samsung.log`).
-3. **The server's GitHub key.** Repos push over SSH, but `~/.ssh/id_ed25519.pub` isn't on GitHub yet; until it is, push with the `https://` URL (gh is logged in). blockwire's `feat/settings-core` local draft `7044ae42` was left unpushed on purpose (GitHub has the newer `c380007c`).
+3. **blockwire's `feat/settings-core`:** the local draft `7044ae42` was left unpushed on purpose (GitHub has the newer `c380007c`).
 4. **Audio on the Mac mini: what is left.** Everything listed here before was copied from `hosts/desktop-wipe-2026-12-25/Audio/` and checked by size, without overwriting anything. The projects already in `~/Audio` matched the backup exactly. Where things went: the folders and loose files into `~/Audio`; the User Library into Live's, `~/Music/Ableton/User Library` (Settings → Library); the SSD5 kits into `~/DAW/SSD5Library/DrumKitPresets/User.lib` (SSD5's `pathToLibrary`); TONE3000's `LocalModels` and `Presets` into `~/Library/Application Support/TONE3000`; `Documents/NAM` into `~/Documents/NAM` (the NAM plugin has no folder of its own).
    - **SSD5:** `test.ssd5kit` (from the old `SSD5Library\DrumKitPresets\User.lib`) is not in the backup.
    - **Live:** open a few sets and check for missing samples. A scan of the 31 sets found no missing audio files, only references to Live's own devices.
