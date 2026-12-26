@@ -53,7 +53,7 @@
     };
     casks = [
       "tailscale-app" # standalone Tailscale; sign in, name the machine studio
-      "rex-app" # the default terminal; the stable channel, build 2522
+      "rex-app" # the default terminal; rex-settings.sh puts it on the snapshot channel, and it updates itself
       "ghostty"
       "tinycast" # the Vicinae of the Mac: Option+D and Ctrl+D (home.nix)
       "karabiner-elements" # Ctrl shortcuts, Caps Lock layer (shared/dotfiles/karabiner)

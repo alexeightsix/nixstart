@@ -10,6 +10,8 @@ open -g -a Rex
 for _ in {1..20}; do "$rex" client ls 2>/dev/null | grep -q ' app ' && break; sleep 1; done
 
 failed=0
+# Rex 1.1's server, which the widgets need, is only in the snapshot builds so far.
+"$rex" do client.update.set_channel channel=snapshot >/dev/null || failed=1
 set_() { "$rex" do "client.setting.$1" "value=$2" >/dev/null || { echo "failed: $1 = $2"; failed=1; }; }
 
 "$rex" do client.theme.import "path=$repo/shared/dotfiles/rex/rose-pine.ghostty" || failed=1
