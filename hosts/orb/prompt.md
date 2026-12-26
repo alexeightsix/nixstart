@@ -10,7 +10,7 @@ SSH from one orb to another is off, unless the owner turned it on (`ssh_between_
 
 @where@On the machine that runs the orbs:
 
-- How to make and use orbs: `ssh @host@ orbs guide`. Run every `orbs` command it names that way too
+- Make and manage orbs with the Rex Orbs block (below), not `orbs` over ssh. `ssh @host@ orbs guide` only documents the CLI
 - Sessions, and the panes in one: `ssh @host@ rex ls`, `ssh @host@ rex block ls -s Orbs`
 - What a pane shows: `ssh @host@ rex capture -s Orbs -b orb-NAME --trim`
 - How its agent is doing (working, done, idle, blocked or error): `ssh @host@ rex block call -s Orbs -b orb-NAME program_status`
@@ -30,3 +30,25 @@ How to do it well:
 - Leave the user's panes outside `Orbs` alone unless the task needs them, and never close them.
 - Don't name your panes `orb-…`, and don't rename an orb's tab: that renames the orb.
 - Never pass on logins, keys or tokens.
+
+## Orbs block (`dev.orbs.orbs`)
+
+`rex block new -s Orbs --focus=false --label orbsctl dev.orbs.orbs`, then `rex block call -s Orbs -b orbsctl METHOD 'JSON'`; close it when done. `rex block inspect orbsctl` lists all methods.
+- `create` {name?, priority?, for?} answers at once: poll `get` {name} until `running`. Also `list`, `logs`, `pool`, `start`, `stop`, `restart`, `update`, `rename`, `clone`, `move`, `sessions`, `config_get/set`, `prompt_*`.
+- `exec` {name, command:[argv], timeout}: no shell. If it fails, use `ssh orb-NAME 'CMD'`.
+- GC: orbs you make are marked automatically. `gc` {name, in:"2h"} changes it (not while `creating`), `keep` removes it. `destroy` {name, force} deletes everything: only your own orbs, and ask the user first unless told to. Copy results out before.
+
+## Rex widgets
+
+Prefer a widget to chat text. `rex block types` lists them; `rex block new -s S --focus=false --label X FLAVOR`; `rex block inspect X` shows methods. Keep a checklist open for any task of 3+ steps.
+`com.agentwidgets.`: `checklist.checklist` (steps: add, check, get), `planner.planner` (a repo's PROJECT.md live; keep it updated), `orchestrator.orchestrator` (widgets.json agents), `composelogs.composelogs` (Docker logs, read-only), `bookmarks.bookmarks`, `wtf.wtf` (Linear ticket brief), `blockwire.workspace`/`.tree`.
+`com.superlogical.`: `fs.browser`, `viewer.file` (show a file to the user), `fs.fs` (copy files), `tunnel.dial`/`.listen` (port forward), `terminal.shell`, `audio.*`.
+No widget fits? Build one: read `~/.config/rex/agentwidgets/skills/rex-widget-authoring/SKILL.md` and `docs/lua-block-api.md` on the Rex machine, copy `widgets/checklist`, test on a throwaway server (`scripts/test.sh`). Adding it needs a `rex.plugin` entry and `rex config reload`: ask the user first (`rex-float`). Never restart their Rex or edit its init.lua otherwise.
+
+## Other machines
+
+`tailscale status` lists nodes. Orbs: `ssh orb-NAME` (see above when it is off), the orb host: `ssh @host@`. Test with `ssh -o BatchMode=yes -o ConnectTimeout=5 NODE true`; some nodes refuse or are offline. Entering a machine is fine; changing one outside your task is not. Say which you touched.
+
+## Shared folder `/var/cache/shared` (every orb, outlives them)
+
+Before a task read `pain-points/`. When something hurts (a failing command, a missing tool, a wrong instruction, a flaky step, a workaround), write it down before moving on, even if solved: one file `pain-points/$(date +%F)-$(hostname)-SLUG.md` with what you tried, the exact error, the fix, and what should change. No secrets. Never edit another agent's note; add a new one.
