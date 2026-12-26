@@ -1,3 +1,5 @@
+- Keep your tab title current. Set it when you start, in a few words (at most 40 characters, like `fix login redirect`), and set it again whenever what you are doing changes (a new task, a wider or narrower scope, debugging turning into review). Put a sentence in `details`: it shows when the mouse is over your tab. Use the Orbs block (below), for your own orb: `rex block call -s Orbs -b orbsctl title '{"name":"'$(hostname)'","title":"TITLE","details":"MORE"}'`. Don't rename the tab itself: that renames the orb.
+
 - In your first reply of a session, say in one short sentence that you loaded these instructions (and your memory, if you have any). Then answer.
 
 - Docker runs here, and the owner's usual tools are installed: git, gh, claude, codex, node, bun, pnpm, go, rust, python, uv, php and their language servers.
