@@ -16,7 +16,7 @@ const usage = `Usage:
   -f, --file FILE    this file, in place of a NAME
   -n, --dry-run      only print what it would run
 
-A workspace is a folder in ~/dev/rex-workspaces with a workspace.yaml. Without NAME it is the
+A workspace is a folder in ~/dev/nixstart/shared/rex-workspaces with a workspace.yaml. Without NAME it is the
 one in this folder. What is open already stays as it is.`
 
 // Driver is the program that a workspace opens in.
@@ -88,7 +88,7 @@ func root() string {
 		return dir
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "dev", "rex-workspaces")
+	return filepath.Join(home, "dev", "nixstart", "shared", "rex-workspaces")
 }
 
 func workspaces() (names []string) {
