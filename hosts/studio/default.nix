@@ -12,6 +12,7 @@ in
 {
   imports = [
     ./aerospace.nix
+    ./agent-bell.nix
     ./apps.nix
     ./capso.nix
     ./audio.nix

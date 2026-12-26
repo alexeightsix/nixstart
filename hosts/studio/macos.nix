@@ -85,6 +85,12 @@ in
       NSAutomaticDashSubstitutionEnabled = false;
     };
 
+    # In the menu bar itself, one click from the devices and the modes.
+    controlcenter = {
+      Bluetooth = true;
+      FocusModes = true;
+    };
+
     # Clicking the wallpaper doesn't push every window away.
     WindowManager.EnableStandardClickToShowDesktop = false;
 

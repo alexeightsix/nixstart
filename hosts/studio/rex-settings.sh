@@ -31,4 +31,6 @@ set_ terminal.cursor.blink off
 set_ terminal.cursor.shaders false
 set_ terminal.selection.copy_on_select true
 set_ terminal.shell.command "/bin/zsh --login"
+# packages/agent-bell notifies of a program that waits, also with Rex in front.
+"$rex" do client.setting.notifications.activity.status_blocked notifications=false >/dev/null || failed=1
 exit $failed

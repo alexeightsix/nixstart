@@ -52,6 +52,7 @@ inputs: final: prev: {
   move-checkout = final.callPackage ./packages/move-checkout { };
   rex-float = final.callPackage ./packages/rex-float { };
   workspace = final.callPackage ./packages/workspace { };
+  agent-bell = final.callPackage ./packages/agent-bell { };
   rex-tailnet = final.callPackage ./packages/rex-tailnet { };
   creds = final.callPackage ./packages/creds { };
   tv = final.callPackage ./packages/tv { };
