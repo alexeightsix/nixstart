@@ -9,7 +9,7 @@ uid = 501
 tailscale = true
 authorized_keys = ["~/.ssh/id_ed25519.pub"]
 ssh_between_orbs = false # `orbs config set ssh_between_orbs true` lets them, in seconds
-gc = "1m" # every new orb is marked for deletion this long after it is made, quietly; `orbs gc NAME --cancel` keeps one
+gc = "720h" # 30 days: every new orb is marked for deletion this long after it is made, quietly; `orbs gc NAME --cancel` keeps one
 gc_idle = "1m" # ...and is deleted only when no terminal in it was used for this long: an agent that works is never cut off
 # Before a marked orb is deleted, a popup over its Rex tab asks. Enter or no answer in 30s deletes it, `n` keeps it.
 gc_confirm = "export PATH=/run/current-system/sw/bin XDG_RUNTIME_DIR=/run/user/1000; rex-float -s Orbs -b \"$ORB\" bash -c 'printf \"Delete %s? [Y/n] (30s) \" \"$1\"; read -r -t 30 a; [ \"$a\" != n ]' _ \"$ORB\""
