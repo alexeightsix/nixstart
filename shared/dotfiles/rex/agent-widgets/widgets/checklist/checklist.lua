@@ -69,9 +69,13 @@ local function bar(width, done, total)
   return string.rep("█", filled), string.rep("░", width - filled)
 end
 
+local HEADER = 3 -- rows above the items
+
+-- Returns the list it drew, which knows how far it is scrolled, or nil without items.
 function M.draw(state, frame)
+  local list
   local done, total = M.counts(state)
-  local header, rest = frame:cut_top(3)
+  local header, rest = frame:cut_top(HEADER)
   local body, footer = rest:cut_bottom(1)
   local vis = M.visible(state)
 
@@ -122,16 +126,17 @@ function M.draw(state, frame)
     for r, i in ipairs(vis) do
       local it = state.items[i]
       local tag = status_style(state, it.status)(it.status:sub(1, width))
+      local rank = S.dim(string.format("%" .. #tostring(total) .. "d", i))
       if it.done then
-        rows[r] = { S.check("[✓]"), tag, S.done(it.text) }
+        rows[r] = { S.check("[✓]"), rank, tag, S.done(it.text) }
       else
-        rows[r] = { S.box("[ ]"), tag, it.text }
+        rows[r] = { S.box("[ ]"), rank, tag, it.text }
       end
     end
     clamp_cursor(state)
-    body:list{
+    list = body:list{
       items = rows,
-      columns = { 3, width, "auto" },
+      columns = { 3, #tostring(total), width, "auto" },
       selected = state.cursor,
       selected_style = S.selected,
     }
@@ -139,14 +144,15 @@ function M.draw(state, frame)
 
   footer:hints{
     { key = "space", label = "done" },
+    { key = "drag J/K t", label = "prioritize" },
     { key = "s", label = "status" },
     { key = "f", label = "filter" },
     { key = "a", label = "add" },
     { key = "e", label = "edit" },
     { key = "d", label = "del" },
-    { key = "J/K", label = "move" },
     { key = "c", label = "clear" },
   }
+  return list
 end
 
 ---------------------------------------------------------------------------
@@ -223,6 +229,44 @@ local function reorder(delta)
   end)
 end
 
+-- The visible row under the mouse. Above or below the items it is the next one that is
+-- scrolled out, so a drag past the edge goes on; nil when there are no items.
+local function row_at(self, y)
+  local list, n = self.cache.list, #M.visible(self.state)
+  if not list or n == 0 then return nil end
+  local row = list.top + math.max(-1, math.min(y - HEADER - 1, list.height))
+  return math.max(1, math.min(row, n)), y > HEADER and row <= n and y - HEADER <= list.height
+end
+
+-- Drag an item to give it another place. A click selects it, and on its box checks it.
+local function mouse(self, e)
+  local state, cache = self.state, self.cache
+  if e.kind == "wheel" then
+    state.cursor = (state.cursor or 1) + e.dy
+    clamp_cursor(state)
+  elseif e.kind == "press" and e.button == "left" then
+    local row, inside = row_at(self, e.y)
+    cache.drag = nil
+    if inside then
+      state.cursor = row
+      cache.drag = { id = state.items[M.visible(state)[row]].id, box = e.x <= 3 }
+    end
+  elseif e.kind == "move" and cache.drag then
+    local row = row_at(self, e.y)
+    if row and row ~= state.cursor and M.find(state, { id = cache.drag.id }) then
+      M.move(state, { id = cache.drag.id, to = M.visible(state)[row] })
+      state.cursor = row
+      cache.drag.moved = true
+    end
+  elseif e.kind == "release" and cache.drag then
+    local drag, was = cache.drag, is_complete(state)
+    cache.drag = nil
+    if drag.box and not drag.moved then M.set_done(state, { id = drag.id }) end
+    if drag.box or drag.moved then changed(self, was) end
+    clamp_cursor(state)
+  end
+end
+
 -- Put the cursor on the item with this id, if it is visible.
 local function select_id(state, id)
   for r, i in ipairs(M.visible(state)) do
@@ -247,8 +291,10 @@ function M.declare()
     end,
 
     draw = function(self, frame)
-      M.draw(self.state, frame)
+      self.cache.list = M.draw(self.state, frame)
     end,
+
+    on = { mouse = mouse },
 
     keys = {
       j = move_cursor(1), down = move_cursor(1),
@@ -263,6 +309,13 @@ function M.declare()
       x = key_op(function(self, a) return M.set_done(self.state, a) end),
       ["shift+j"] = reorder(1),
       ["shift+k"] = reorder(-1),
+      ["shift+down"] = reorder(1),
+      ["shift+up"] = reorder(-1),
+      t = key_op(function(self, a)
+        local _, to = M.move(self.state, { id = a.id, to = M.visible(self.state)[1] })
+        self.state.cursor = 1
+        return to
+      end),
       d = key_op(function(self, a) return M.remove(self.state, a) end),
       c = function(self)
         local was = is_complete(self.state)

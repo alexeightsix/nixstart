@@ -32,7 +32,10 @@ and `--ratio 30` makes it narrower.
 | <kbd>a</kbd> | Add an item below the selected one |
 | <kbd>e</kbd> | Edit the selected item |
 | <kbd>d</kbd> | Delete the selected item |
-| <kbd>J</kbd> / <kbd>K</kbd> | Move the selected item down / up |
+| Drag with the mouse | Give an item another priority: the first is number 1 |
+| <kbd>J</kbd> / <kbd>K</kbd>, or <kbd>Shift</kbd>+<kbd>↓</kbd> / <kbd>↑</kbd> | Move the selected item down / up |
+| <kbd>t</kbd> | Move the selected item to the top |
+| Click | Select an item. On its box: check it |
 | <kbd>c</kbd> | Clear checked items |
 
 <kbd>a</kbd> and <kbd>e</kbd> ask for the text in a prompt at the bottom of the

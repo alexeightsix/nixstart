@@ -90,8 +90,8 @@ end)
 t.test("screen shows title, progress, items and key hints", function()
   local screen = screen_with(b, "Ship v1")
   t.contains(screen, "1/3")
-  t.contains(screen, "[ ] todo    Write tests")
-  t.contains(screen, "[✓] done    Draft README")
+  t.contains(screen, "[ ] 1 todo    Write tests")
+  t.contains(screen, "[✓] 2 done    Draft README")
   t.contains(screen, "space done")
   t.contains(screen, "f filter")
   t.contains(screen, "[all 3]  todo 2   doing 0   blocked 0   done 1")
@@ -103,7 +103,7 @@ t.test("methods add, check and edit items and the screen follows", function()
   call(b, "check", { text = "write" })
   call(b, "edit", { id = 3, new_text = "Take PNG screenshots" })
   local screen = screen_with(b, "Take PNG screenshots")
-  t.contains(screen, "[✓] done    Write tests")
+  t.contains(screen, "[✓] 1 done    Write tests")
   t.contains(screen, "2/4")
 end)
 
@@ -220,6 +220,49 @@ t.test("a while filtered gives the new item the filter's status", function()
     if it.text == "Ask for review" then t.eq(it.status, "blocked") end
   end
   call(b, "set_filter", {})
+end)
+
+-- What a terminal sends for the mouse: button 0 is left, 32 more is a move with it down.
+local function mouse(b, ...)
+  for _, e in ipairs({ ... }) do
+    b:input{ parts = { { text = string.format("\27[<%d;%d;%d%s", e[1], e[2], e[3], e[4] or "M") } } }
+  end
+end
+
+local function order(s)
+  local texts = {}
+  for i, it in ipairs(s.items) do texts[i] = it.text .. (it.done and "+" or "") end
+  return table.concat(texts, " ")
+end
+
+t.test("dragging gives an item another place, and a click on a box checks it", function()
+  local c, cw = new_checklist{ items = { "a", "b", "c", "d" } }
+  windows[#windows + 1] = cw
+  screen_with(c, "4 todo    d")
+  mouse(c, { 0, 20, 7 }, { 32, 20, 6 }, { 32, 20, 4 }, { 0, 20, 4, "m" }) -- d to the top
+  t.eq(order(eventually(c, function(s) return order(s) == "d a b c" end)), "d a b c")
+  screen_with(c, "1 todo    d")
+  mouse(c, { 0, 20, 4 }, { 32, 20, 12 }, { 0, 20, 12, "m" }) -- below the last: to the end
+  t.eq(order(eventually(c, function(s) return order(s) == "a b c d" end)), "a b c d")
+  mouse(c, { 0, 20, 5 }, { 0, 20, 5, "m" }, { 0, 2, 6 }, { 0, 2, 6, "m" }) -- a click on b, then on c's box
+  t.eq(order(eventually(c, function(s) return s.done == 1 end)), "a b c+ d")
+  key(c, "t") -- c is selected: to the top
+  t.eq(order(eventually(c, function(s) return s.items[1].text == "c" end)), "c+ a b d")
+end)
+
+t.test("a drag past the edge scrolls a long list", function()
+  local items = {}
+  for i = 1, 30 do items[i] = "n" .. i end
+  local c, cw = new_checklist{ items = items }
+  windows[#windows + 1] = cw
+  screen_with(c, "n1")
+  mouse(c, { 0, 20, 4 })
+  for x = 20, 40 do mouse(c, { 32, x, 12 }) rex.sleep(0.05) end
+  mouse(c, { 0, 40, 12, "m" })
+  local s = eventually(c, function(s) return s.items[1].text == "n2" end)
+  local at
+  for i, it in ipairs(s.items) do if it.text == "n1" then at = i end end
+  t.ok(at > 15, "n1 went past the first screen, to " .. at)
 end)
 
 t.test("custom statuses from options, and set_statuses", function()
