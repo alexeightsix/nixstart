@@ -49,6 +49,22 @@ end
 bind("resize/escape", "client.mode.exit")
 bind("resize/q", "client.mode.exit")
 
+-- The sidebar's tabs with Vim's keys: prefix + s, then j and k; Enter, l, q or Esc go back
+-- to the pane. Until then other keys do nothing.
+rex.mode("tabs", { exclusive = true })
+bind("ctrl+b>s", "client.mode.enter", { name = "tabs" })
+for key, action in pairs({ j = "next", down = "next", k = "previous", up = "previous" }) do
+  bind("tabs/" .. key, "client.tab." .. action)
+end
+bind("tabs/g>g", "client.tab.goto", { index = 1 })
+bind("tabs/shift+g", "client.tab.goto", { index = -1 })
+bind("tabs/shift+j", "client.tab.move", { direction = "forward" })
+bind("tabs/shift+k", "client.tab.move", { direction = "backward" })
+bind("tabs//", "client.sidebar.filter.focus")
+for _, key in ipairs({ "enter", "l", "q", "escape" }) do
+  bind("tabs/" .. key, "client.mode.exit")
+end
+
 -- Scrollback
 bind("ctrl+up", "client.scroll.lines", { count = -1 })
 bind("ctrl+down", "client.scroll.lines", { count = 1 })
