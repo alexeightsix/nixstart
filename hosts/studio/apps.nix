@@ -17,7 +17,7 @@
     opencode
     grok-cli
     rex-float # a floating pane, where agents ask you for something
-    rex-up # opens the tabs and panes of a rex.yaml
+    workspace # `workspace up`: the hosts, tabs and panes of a workspace.yaml
     antigravity-cli # `agy`: Gemini, in place of the retired gemini-cli
 
     rsync

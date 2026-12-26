@@ -51,7 +51,7 @@ inputs: final: prev: {
   healthcheck = final.callPackage ./packages/healthcheck { };
   move-checkout = final.callPackage ./packages/move-checkout { };
   rex-float = final.callPackage ./packages/rex-float { };
-  rex-up = final.callPackage ./packages/rex-up { };
+  workspace = final.callPackage ./packages/workspace { };
   rex-tailnet = final.callPackage ./packages/rex-tailnet { };
   creds = final.callPackage ./packages/creds { };
   tv = final.callPackage ./packages/tv { };

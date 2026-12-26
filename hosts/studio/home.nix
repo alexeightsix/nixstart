@@ -68,9 +68,6 @@ in
   # A link out of the store, so an edit applies at once.
   xdg.configFile."orbs/config.toml".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/${import ../../lib/checkout.nix}/hosts/orb/config.toml";
-  # What rex-up opens where there is no other rex.yaml. An edit applies at once.
-  xdg.configFile."rex/rex.yaml".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/${import ../../lib/checkout.nix}/shared/dotfiles/rex/rex.yaml";
   home.file.".cache/orbs/.keep".text = ""; # the Orbs' caches: `share` in hosts/orb/config.toml
   xdg.configFile."rex/agentwidgets".source = ../../shared/dotfiles/rex/agent-widgets;
   xdg.configFile."rex/agentvim".source = "${agentvim}/share/agentvim/rex";

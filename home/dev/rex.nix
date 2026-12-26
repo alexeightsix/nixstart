@@ -25,7 +25,10 @@
     rex.host{ label = "server", endpoint = "ssh://server@server" }
     require("orbs")
   '';
-  home.packages = [ pkgs.rex-float ]; # where agents ask you for something
+  home.packages = [
+    pkgs.rex-float # where agents ask you for something
+    pkgs.workspace # `workspace up`, as on the Mac
+  ];
 
   # The Orbs in the menu, for the machine whose session is in front. rex-wine runs the
   # actions of this server's init.lua. system/services/orbs.nix has the package.

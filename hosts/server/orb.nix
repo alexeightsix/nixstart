@@ -26,6 +26,8 @@ in
     };
   };
 
+  environment.systemPackages = [ pkgs.workspace ]; # `workspace up`, as on the Mac
+
   # As home/checkout.nix does it on the machines with home-manager.
   systemd.services.move-checkout = {
     description = "Move ~/nixstart to ~/dev/nixstart";
