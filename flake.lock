@@ -1,5 +1,25 @@
 {
   "nodes": {
+    "agentvim": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798244846,
+        "narHash": "sha256-B8tt8Hrtax0H5c9AATarIU0kECCJXO1HR5RdGndXWTE=",
+        "ref": "refs/heads/main",
+        "rev": "4eb6a23957dc6f9add09c2d2a835c695af0e1f54",
+        "revCount": 3,
+        "type": "git",
+        "url": "https://github.com/alexeightsix/agentvim"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://github.com/alexeightsix/agentvim"
+      }
+    },
     "brew-src": {
       "flake": false,
       "locked": {
@@ -620,6 +640,7 @@
     },
     "root": {
       "inputs": {
+        "agentvim": "agentvim",
         "coding-agents": "coding-agents",
         "crane": "crane",
         "ghostty": "ghostty",

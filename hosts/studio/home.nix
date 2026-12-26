@@ -8,6 +8,7 @@
   ...
 }:
 let
+  agentvim = inputs.agentvim.packages.${pkgs.stdenv.hostPlatform.system}.default;
   audioInDrive = "${config.home.homeDirectory}/Library/CloudStorage/GoogleDrive-alexlatour@gmail.com/Other computers/My Computer/dev";
 in
 {
@@ -28,7 +29,10 @@ in
   };
 
   # ~/Creds, the shared logins (packages/creds). `creds` adds the machines and the folder.
-  home.packages = [ pkgs.creds ];
+  home.packages = [
+    pkgs.creds
+    agentvim # `agentvim claude`: a Neovim prompt under the agent
+  ];
   services.syncthing = {
     enable = true;
     overrideDevices = false;
@@ -36,9 +40,14 @@ in
   };
 
   # git and delta settings from shared/, without name or email.
+  # It logs in to GitHub with gh's login, as in home/dev/git.nix.
   programs.git = {
     enable = true;
     includes = [ { path = "${../../shared/git/config}"; } ];
+    settings.credential."https://github.com".helper = [
+      ""
+      "!${pkgs.gh}/bin/gh auth git-credential"
+    ];
   };
 
   # Neovim config from shared/.
@@ -59,6 +68,10 @@ in
   xdg.configFile."orbs/config.toml".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/${import ../../lib/checkout.nix}/hosts/orb/config.toml";
   xdg.configFile."rex/agentwidgets".source = ../../shared/dotfiles/rex/agent-widgets;
+  xdg.configFile."rex/agentvim".source = "${agentvim}/share/agentvim/rex";
+  # Rewords a prompt before it is sent.
+  xdg.configFile."agentvim/hooks/before-send.50-reword".source =
+    "${agentvim}/share/agentvim/hooks/before-send.50-reword";
 
   # Ghostty, the look of home/desktop/apps/ghostty.nix. The app is a cask.
   programs.ghostty = {

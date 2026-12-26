@@ -77,3 +77,7 @@ require("orbs")
 -- The checklist widget (shared/dotfiles/rex/agent-widgets). It needs a Rex server
 -- 1.1.0-preview.2 or newer; older ones log a warning and skip it.
 require("agentwidgets.plugins")
+
+-- The drafts of every agent's prompt (agentvim, hosts/studio/home.nix): prefix + d
+require("agentvim.plugin")
+bind("ctrl+b>d", "agentvim_drafts")

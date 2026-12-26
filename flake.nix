@@ -94,6 +94,13 @@
       url = "github:alexeightsix/orbchestra";
       inputs.nixpkgs.follows = "nixpkgs-server";
     };
+
+    # The Neovim prompt for agents in Rex. Private: a machine that installs it, or updates
+    # this, has to be logged in with `gh auth login`.
+    agentvim = {
+      url = "git+https://github.com/alexeightsix/agentvim";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
