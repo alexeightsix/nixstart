@@ -16,3 +16,4 @@ result-*
 
 # Claude Code subagents' git worktrees: never part of the flake.
 /.claude/worktrees/
+.DS_Store
