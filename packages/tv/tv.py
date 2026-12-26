@@ -143,8 +143,8 @@ async def main(args):
         cfg = load()
         here = cmd in ("here", "mac", "mirror")
         port = (here_input() or cfg.get("input")) if here else None
-        if here and not port:
-            sys.exit("This computer is not plugged into the TV.")
+        if here and port in (None, "HDMI_1"):  # HDMI_1 is the PS5's
+            sys.exit("Can't tell which TV port this computer is on.")
         tv = await awake(cfg)
         if cmd == "inputs":
             for i in tv.tv_state.inputs.values():
@@ -161,4 +161,7 @@ async def main(args):
 try:
     asyncio.run(main(sys.argv[1:]))
 except (WebOsTvError, OSError, asyncio.TimeoutError) as e:
+    if sys.platform == "darwin" and "No route to host" in str(e):  # what a blocked app gets
+        sys.exit("Can't reach the home network. Allow it for tv in System Settings > "
+                 "Privacy & Security > Local Network.")
     sys.exit(f"TV: {type(e).__name__} {e}")

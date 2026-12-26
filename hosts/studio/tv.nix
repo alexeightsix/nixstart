@@ -31,15 +31,16 @@ let
     '';
 
   # macOS allows the home network per app, so only this one uses it and the others
-  # go through it. It says so if the TV doesn't answer.
+  # go through it. Nobody sees its output, so a failure is a notification.
   tvOn = app "TV On" "on" ''
-    case "''${TV_COMMAND:=on}" in
-      ps5) what="The TV or the PS5" ;;
-      ps5-off) what="The PS5" ;;
-      *) what="The TV" ;;
-    esac
-    ${lib.getExe pkgs.tv} "$TV_COMMAND" ||
-      /usr/bin/osascript -e "display notification \"$what did not answer.\" with title \"TV\""
+    out=$(${lib.getExe pkgs.tv} "''${TV_COMMAND:=on}" 2>&1) && exit
+    out=$(tail -n 1 <<<"$out")
+    /usr/bin/osascript - "tv $TV_COMMAND failed" "''${out:-It did not answer.}" <<'END'
+    on run argv
+      display notification (item 2 of argv) with title (item 1 of argv)
+    end run
+    END
+    exit 1
   '';
   tvApp =
     name: command:

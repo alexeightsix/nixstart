@@ -26,7 +26,17 @@ let
     if isDarwin then
       ''
         monitor) exec ${tvScreen}/bin/tv-screen off ;;
-        mac | here) ${tvScreen}/bin/tv-screen on ;;
+        mac | here)
+          # A TV that is off may not show up as a screen until it is awake.
+          if ! ${tvScreen}/bin/tv-screen on 2>/dev/null; then
+            control on || exit 1
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+              ${tvScreen}/bin/tv-screen on 2>/dev/null && break
+              sleep 1
+            done
+            ${tvScreen}/bin/tv-screen on || exit 1
+          fi
+          ;;
         mirror) ${tvScreen}/bin/tv-screen mirror || exit 1 ;;
       ''
     else
@@ -43,6 +53,9 @@ let
       umask 077
       ${lib.getExe playactor} "$@" --ps5 --timeout 10000
     }
+    control() {
+      ${python3.withPackages (p: [ p.aiowebostv ])}/bin/python3 ${./tv.py} "$@"
+    }
     case "''${1:-}" in
       ps5-link) ps5 login; exit ;;
       ps5-off)
@@ -55,7 +68,7 @@ let
         ;;
       ${screens}
     esac
-    exec ${python3.withPackages (p: [ p.aiowebostv ])}/bin/python3 ${./tv.py} "$@"
+    control "$@"
   '';
 
   # From the launcher nobody sees the output, so a failure is a notification.
