@@ -9,7 +9,6 @@
   environment.systemPackages = with pkgs; [
     saved-text # the text double-tap End types on the Mac, for scripts too
     disbar # hides macOS's Protection Override icon in the menu bar
-    rustyfiles # file manager with tabs and dual panes, beside Finder
     git
     # Coding agents, with pi (home.nix) and the apps below.
     claude-code
@@ -57,6 +56,7 @@
       "rex-app" # the default terminal; rex-settings.sh puts it on the snapshot channel, and it updates itself
       "ghostty"
       "tinycast" # the Vicinae of the Mac: Option+D and Ctrl+D (home.nix)
+      "forklift" # file manager with tabs and dual panes, beside Finder
       "karabiner-elements" # Ctrl shortcuts, Caps Lock layer (shared/dotfiles/karabiner)
       "firefox"
       "obsidian"

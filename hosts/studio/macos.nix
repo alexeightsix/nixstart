@@ -19,11 +19,9 @@ in
   system.defaults = {
     # Its version is pinned in packages/disbar.
     CustomUserPreferences."com.stuible.Disbar".SUEnableAutomaticChecks = false;
-    # The same for packages/rustyfiles.
-    CustomUserPreferences."com.rustyfiles.mac".autoUpdate = false;
-    # "Show in Finder" in other apps opens RustyFiles. Finder keeps the desktop and the
+    # "Show in Finder" in other apps opens ForkLift. Finder keeps the desktop and the
     # Open and Save panels, and macOS 27.3 lets no other app open folders.
-    CustomUserPreferences.NSGlobalDomain.NSFileViewer = "com.rustyfiles.mac";
+    CustomUserPreferences.NSGlobalDomain.NSFileViewer = "com.binarynights.ForkLift";
 
     # No .DS_Store files on network drives and USB sticks.
     CustomUserPreferences."com.apple.desktopservices" = {

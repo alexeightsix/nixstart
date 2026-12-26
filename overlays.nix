@@ -46,7 +46,6 @@ inputs: final: prev: {
   midi-volume = final.callPackage ./packages/midi-volume { };
 
   disbar = final.callPackage ./packages/disbar { };
-  rustyfiles = final.callPackage ./packages/rustyfiles { };
   saved-text = final.callPackage ./packages/saved-text { };
   healthcheck = final.callPackage ./packages/healthcheck { };
   move-checkout = final.callPackage ./packages/move-checkout { };
