@@ -5,7 +5,7 @@
 # (narrow, widen, triplet, snap, fixed) and Cmd+letter for most editing, so a
 # Cmd layer would take keys from Live. The Keychron is in Mac mode with its left
 # keys remapped (shared/keyboard/keycron.layout): Ctrl is Command, Win is
-# Control and Alt is Option, so the modifier here is the Alt key.
+# Option and Alt is Control, so the modifier here is the Win key, as in i3.
 #
 # i3 keys that have no Mac meaning are left out: $mod+s (control panel),
 # $mod+w (nmtui), $mod+space (focus mode_toggle). The launcher,

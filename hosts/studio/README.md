@@ -55,8 +55,8 @@ Switch the Keychron to **Mac**. Its layout is `shared/keyboard/keycron.layout`; 
 | Left key | Sends |
 | --- | --- |
 | Ctrl | Command |
-| Win | Control |
-| Alt | Option |
+| Win | Option |
+| Alt | Control |
 
 | Keys | Does |
 | --- | --- |
