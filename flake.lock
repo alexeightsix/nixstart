@@ -477,11 +477,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798314325,
-        "narHash": "sha256-vx6AElIMzzOYcWC3wWHPkVfOKdJsxOsshhRWCHLTsL0=",
+        "lastModified": 1798379070,
+        "narHash": "sha256-bEd7EyehhJ20mVhl7dsVp/gjbxC5kSpICGA72DdVO9U=",
         "owner": "alexeightsix",
         "repo": "orbchestra",
-        "rev": "9a2cfcba9ae03973ca69e3bd954aaf5802d61cbd",
+        "rev": "e2d8a345c5d45c8a910b9d5e137e1374e3759edf",
         "type": "github"
       },
       "original": {
