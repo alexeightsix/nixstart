@@ -91,5 +91,12 @@
       "keepingyouawake" # menu bar switch that keeps the screen on
       "orbstack" # Docker and Linux machines. 2.2.5; updates itself
     ];
+
+    # Mac App Store apps, installed with mas (from nixpkgs) as whoever is signed in to the App
+    # Store, which cannot be scripted: sign in there first. An app that is
+    # already there is left alone, and nothing here uninstalls one (cleanup is none).
+    masApps = {
+      Xcode = 497799835; # Xcode.app. Once installed: sudo xcodebuild -license accept
+    };
   };
 }
