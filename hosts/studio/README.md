@@ -50,7 +50,13 @@
 
 ## Keys
 
-Switch the Keychron to **Mac**.
+Switch the Keychron to **Mac**. Its layout is `shared/keyboard/keycron.layout`; load it with [VIA](https://usevia.app).
+
+| Left key | Sends |
+| --- | --- |
+| Ctrl | Command |
+| Win | Control |
+| Alt | Option |
 
 | Keys | Does |
 | --- | --- |

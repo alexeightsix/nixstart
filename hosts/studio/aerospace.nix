@@ -3,9 +3,9 @@
 #
 # The modifier is Option, not Command. Live on macOS uses Cmd+1..5 for its grid
 # (narrow, widen, triplet, snap, fixed) and Cmd+letter for most editing, so a
-# Cmd layer would take keys from Live. On an Apple keyboard Option sits where
-# Win sits on a PC keyboard, so the hand does the same thing. The Keychron is in
-# Mac mode, so it has the same layout.
+# Cmd layer would take keys from Live. The Keychron is in Mac mode with its left
+# keys remapped (shared/keyboard/keycron.layout): Ctrl is Command, Win is
+# Control and Alt is Option, so the modifier here is the Alt key.
 #
 # i3 keys that have no Mac meaning are left out: $mod+s (control panel),
 # $mod+w (nmtui), $mod+space (focus mode_toggle). The launcher,
