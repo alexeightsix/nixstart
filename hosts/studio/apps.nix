@@ -23,6 +23,7 @@
 
     rsync
     google-chrome # Homebrew's cask has no version or checksum to pin
+    linear # the desktop app of the issue tracker
 
     # The rest of the command line is in shared/tools.json; `rex` is in home.nix.
     vhs

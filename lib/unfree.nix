@@ -5,6 +5,7 @@ let
 in
 builtins.elem name [
   "google-chrome"
+  "linear"
   "slack"
   "zoom"
   "discord"
