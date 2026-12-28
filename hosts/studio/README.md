@@ -58,6 +58,8 @@ Switch the Keychron to **Mac**. Its layout is `shared/keyboard/keycron.layout`; 
 | Win | Option |
 | Alt | Control |
 
+In Rex they are as on Windows: Ctrl is Ctrl, Alt is Command, and Ctrl+Shift+C / V copy and paste.
+
 | Keys | Does |
 | --- | --- |
 | Option+1…0 | Go to workspace 1…10 |
