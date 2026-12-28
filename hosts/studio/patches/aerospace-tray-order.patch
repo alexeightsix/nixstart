@@ -1,0 +1,14 @@
+diff --git a/Sources/AppBundle/ui/TrayMenuModel.swift b/Sources/AppBundle/ui/TrayMenuModel.swift
+index b26d497b..01244386 100644
+--- a/Sources/AppBundle/ui/TrayMenuModel.swift
++++ b/Sources/AppBundle/ui/TrayMenuModel.swift
+@@ -24,7 +24,8 @@ enum AxPermissionStatus: Equatable {
+ }
+ 
+ @MainActor func updateTrayText() {
+-    let sortedMonitors = sortedMonitors
++    // Menu bar only: monitors are listed right to left. Monitor ids and CLI ordering are unchanged.
++    let sortedMonitors = Array(sortedMonitors.reversed())
+     let focus = focus
+     TrayMenuModel.shared.trayText = (activeMode?.takeIf { $0 != mainModeId }?.first.map { "(\($0.uppercased())) " } ?? "") +
+         sortedMonitors
