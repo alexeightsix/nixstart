@@ -2,7 +2,7 @@
 # the Mac and the server, so an edit applies at once. The laptop gets it at a rebuild, with
 # its own cpu and memory (nixstart.system.orbs in hosts/xps/default.nix).
 
-open = "mkdir -p ~/dev; cd ~/dev; claude" # what a tab opens, where projects go; leaving it gives you the shell
+open = "mkdir -p ~/dev; cd ~/dev; if [ -x /var/cache/shared/bin/agent-picker ]; then /var/cache/shared/bin/agent-picker; else claude; fi" # what a tab opens: the agent picker when its file is in the shared folder, else claude; where projects go
 flake = "github:alexeightsix/nixstart"
 user = "server"
 uid = 501

@@ -18,6 +18,7 @@
     ./samsung.nix
     ./brief.nix
     ./orb.nix
+    ./orbs-socat.nix # the orbs daemon: web links find socat in the system closure, until the orbs input has it
     ./agents.nix
     ./ram-rgb.nix # the RAM lighting follows the dark in Montreal
     (import ../common/creds.nix "server")
@@ -55,6 +56,9 @@
   security.sudo.wheelNeedsPassword = false;
 
   virtualisation.docker.enable = true;
+
+  # A browser for agents on the server (screenshots, headless runs). Not in tools.nix: the orbs share it.
+  environment.systemPackages = [ pkgs.google-chrome ];
 
   # No screen manager, so the console logs straight in as server: the way in
   # at the machine itself, or when the network is down. Nothing else waits on

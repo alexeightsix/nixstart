@@ -1,0 +1,206 @@
+diff --git a/rex/block.lua b/rex/block.lua
+index 4a9d1d9..a3e3713 100644
+--- a/rex/block.lua
++++ b/rex/block.lua
+@@ -92,7 +92,7 @@ method("rename", { name = "string", new = "string" }, "Rename an orb.",
+ -- Titles live in a file that watch.lua reads: it puts them on the tabs.
+ local titles_path = os.getenv("HOME") .. "/.local/state/orbs/rex-titles.json"
+ method("set_title", { name = "string", title = "string", details = "string?" },
+-  "Name the tab of an orb for what its agent is doing now: a few words (at most 40 characters), such as `fix login redirect`. Call it when the work starts, and again whenever the scope changes. `details` is one or two sentences shown when the mouse is over the tab. An empty title puts the orb's name back. The orb keeps its name.",
++  "Name the tab of an orb for what its agent is doing now: a few words (at most 40 characters), such as `fix login redirect`. Call it when the work starts, and again whenever the scope changes. `details` is one or two sentences shown when the mouse is over the tab. An empty title puts the orb's name back. A title that someone typed on the tab stays: then nothing changes and `kept` is manual. The orb keeps its name.",
+   function(a)
+     local title = (a.title:gsub("%c", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+     if #title > 40 then title = title:sub(1, 39) .. "…" end
+@@ -104,12 +104,17 @@ method("set_title", { name = "string", title = "string", details = "string?" },
+     end
+     local id = api("GET", orb(a.name)).id -- stable, unlike the name
+     if not id or id == "" then error("No ID for " .. a.name, 0) end
++    local old = all[id]
++    if old and old.manual then return { name = a.name, title = old.title, kept = "manual" } end
+     all[id] = { title = title, details = (a.details or ""):gsub("%c", " "):sub(1, 300) }
+     exec{ "mkdir", "-p", (titles_path:gsub("/[^/]*$", "")) }
+-    local out, err = io.open(titles_path, "w")
++    local tmp = titles_path .. ".tmp"
++    local out, err = io.open(tmp, "w")
+     if not out then error(tostring(err), 0) end
+     out:write(rex.json.encode(all))
+     out:close()
++    local ok, why = os.rename(tmp, titles_path)
++    if not ok then error(tostring(why), 0) end
+     return { name = a.name, title = title }
+   end)
+ method("update", { name = "string" }, "Apply the newest NixOS config. Answers at once with the state updating: call get until it is running.",
+diff --git a/rex/watch.lua b/rex/watch.lua
+index 926c4f4..7235869 100644
+--- a/rex/watch.lua
++++ b/rex/watch.lua
+@@ -240,20 +240,86 @@ end
+ local ids = {} -- orb name -> ID, from the last list
+ local titles_path = os.getenv("HOME") .. "/.local/state/orbs/rex-titles.json"
+ local titles = {}
+-local function load_titles()
+-  local f = io.open(titles_path)
+-  titles = f and rex.json.decode(f:read("*a")) or {}
++local function write_json(path, value)
++  local tmp = path .. ".tmp"
++  local out = io.open(tmp, "w")
++  if not out then return end
++  out:write(rex.json.encode(value))
++  out:close()
++  os.rename(tmp, path)
++end
++local function read_json(path)
++  local f = io.open(path)
++  local all = f and rex.json.decode(f:read("*a")) or {}
+   if f then f:close() end
++  return type(all) == "table" and all or {}
++end
++local function load_titles()
++  titles = read_json(titles_path)
++end
++-- Agents write the titles file (block.lua, set_title), and this watcher only changes what it must,
++-- onto what the file has now, so that a title set a moment ago is not put back: pending[id] is "set"
++-- (the entry of a manual title) or "drop". Entries of orbs that are gone go too.
++local pending = {}
++local function save_titles(live)
++  local touched = next(pending) ~= nil
++  local all = read_json(titles_path)
++  for id in pairs(all) do
++    if live and not live[id] then all[id], touched = nil, true end
++  end
++  for id, how in pairs(pending) do
++    all[id] = how == "set" and titles[id] or nil
++  end
++  pending = {}
++  if touched then write_json(titles_path, all) end
++end
++-- What only this watcher knows, in a file of its own that block.lua does not write, so that this
++-- works with a block.lua that is older: by orb ID, `applied` is the label that it last put on
++-- the tab, and `manual` is a title that someone typed that is not a name an orb can have.
++local state_path = os.getenv("HOME") .. "/.local/state/orbs/rex-tab-state.json"
++local state, state_dirty = read_json(state_path), false
++local function save_state(live)
++  for id in pairs(state) do
++    if live and not live[id] then state[id], state_dirty = nil, true end
++  end
++  if state_dirty then write_json(state_path, state) end
++  state_dirty = false
++end
++local function set_state(id, key, value)
++  local s = state[id]
++  if (s and s[key]) == value then return end
++  if not s and value == nil then return end
++  s = s or {}
++  s[key] = value
++  state[id] = next(s) and s or nil
++  state_dirty = true
+ end
+-local function save_titles()
+-  local out = io.open(titles_path, "w")
+-  if out then out:write(rex.json.encode(titles)) out:close() end
++-- The title that the tab should have: the one someone typed, else the agent's. Nil if none.
++local function title_of(id)
++  local s, t = state[id], titles[id]
++  if s and s.manual then return s.manual end
++  return t and t.title ~= "" and t.title or nil
+ end
+ -- What the tab says: the title if there is one. The block keeps the orb's name.
+ local function shown(name)
+-  local t = titles[ids[name]]
+-  return t and t.title ~= "" and t.title or name
++  return title_of(ids[name]) or name
++end
++
++-- What to do about a tab whose label is `label`, for the orb `name`: "keep" it, "relabel" it to
++-- what it should say, "clear" a manual title, or "rename": someone typed it. `title` is the agent's
++-- (nil if none, "" if cleared), `manual` the one someone typed, `applied` what the watcher put on
++-- the tab last: a title that an agent has changed since is not taken for something typed. Typing
++-- the orb's name on a tab with a manual title puts the agents' back.
++local function judge(label, name, title, manual, applied)
++  local want = manual or (title ~= nil and title ~= "" and title) or name
++  if label == want then return "keep" end
++  if manual and label == name then return "clear" end
++  if label == name then return "relabel" end -- a new title
++  if not manual and title == "" then return "relabel" end -- cleared
++  if applied == label then return "relabel" end -- a newer title
++  return "rename"
+ end
++if ORBS_WATCH_TEST then ORBS_WATCH_TEST.judge = judge end
+ 
+ local function relabel(id, tab, name)
+   rex.call("session.set_block_label", { session_id = id, block_id = tab.block, label = name })
+@@ -421,9 +487,6 @@ local function keep_tabs(found)
+   local live = {}
+   ids = {}
+   for _, o in ipairs(found) do live[o.id], ids[o.name] = true, o.id end
+-  for id in pairs(titles) do
+-    if not live[id] then titles[id] = nil end
+-  end
+   for id in pairs(idle) do
+     if not live[id] then idle[id] = nil end
+   end
+@@ -447,16 +510,48 @@ local function keep_tabs(found)
+       gone[o.name] = nil
+       if tab.orb ~= o.name then
+         relabel(id, tab, o.name)
+-      elseif tab.label ~= shown(o.name) then
+-        if tab.label == o.name or (titles[o.id] or {}).title == "" then
++      else
++        local s = state[o.id] or {}
++        local t = titles[o.id]
++        local verdict = judge(tab.label, o.name, t and t.title, s.manual, s.applied)
++        if verdict == "clear" then
++          -- Someone typed the orb's name over a manual title. Saved before the tab says so: an agent
++          -- that sees the name may call set_title at once.
++          set_state(o.id, "manual", nil)
++          pending[o.id] = "drop"
++          save_titles()
++          save_state()
++          relabel(id, tab, o.name)
++        elseif verdict == "relabel" then
+           relabel(id, tab, o.name) -- a new or cleared title
+-        else
+-          titles[o.id] = nil -- someone renamed the tab: that is the orb's name
+-          o.name = rename(o.name, tab.label)
++        elseif verdict == "rename" then
++          -- Someone renamed the tab. A name the orb can have is its new name. Anything else (a
++          -- running orb can't be renamed, and a name has no spaces) is a title that stays, and that
++          -- agents leave alone, until the tab says the orb's name again.
++          local label = tab.label
++          local new = rename(o.name, label)
++          if new == label then
++            set_state(o.id, "manual", nil)
++            set_state(o.id, "applied", nil)
++            pending[o.id] = "drop"
++            o.name = new
++          else
++            set_state(o.id, "manual", label)
++            titles[o.id] = { title = label, details = t and t.details or "", manual = true }
++            pending[o.id] = "set"
++            save_titles() -- agents are refused from now on, by a block.lua that knows
++          end
++          save_state()
+           relabel(id, tab, o.name)
++        elseif s.manual and not (t and t.manual and t.title == s.manual) then
++          -- An agent wrote its title over the manual one, with a block.lua that does not know.
++          titles[o.id] = { title = s.manual, details = t and t.details or "", manual = true }
++          pending[o.id] = "set"
+         end
++        -- What is on the tab now, for the next look.
++        set_state(o.id, "applied", title_of(o.id))
+       end
+-      if titles[o.id] and titles[o.id].title == "" then titles[o.id] = nil end
++      if titles[o.id] and titles[o.id].title == "" then titles[o.id], pending[o.id] = nil, "drop" end
+       seen[o.name] = os.time()
+       had[o.name] = true
+     elseif itab then
+@@ -522,7 +617,8 @@ local function keep_tabs(found)
+   for _, o in ipairs(found) do if before[o.id] then handle(o) end end
+   for _, o in ipairs(found) do if not before[o.id] then handle(o) end end
+ 
+-  save_titles()
++  save_titles(live)
++  save_state(live)
+   names = now
+   local text = rex.json.encode(now)
+   if text ~= rex.json.encode(before) then

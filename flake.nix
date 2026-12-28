@@ -175,7 +175,10 @@
         # laptop: nixos-rebuild switch --flake ~/dev/nixstart#server --target-host root@server
         server = inputs.nixpkgs-server.lib.nixosSystem {
           inherit specialArgs;
-          modules = [ (host "server") ];
+          modules = [
+            (host "server")
+            ./hosts/server/orb-rex-titles.nix # Rex tab titles: the fix, until the orbs input has it
+          ];
         };
 
         # Every Orb (hosts/orb): in OrbStack on the Mac, and in Incus on the server and the laptop.
