@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# orb-loops: loops that make a fresh orb on a schedule, run an agent in it, and clean up by rule.
+#
+#   orb-loops add --name N --agent claude|neon|codex --prompt TEXT --schedule SCHED [options]
+#   orb-loops ls [--json]            list loops (state, next run, runs, last exit)
+#   orb-loops show ID                one loop as JSON
+#   orb-loops runs ID [N]            the last N runs (default 10)
+#   orb-loops log [--loop ID] [--tag T] [--failed] [--since 7d] [-n N] [--json]   every run: start, trigger, exit, timings, orb uptime
+#   orb-loops stats [--by tag|loop|agent|schedule|exit] [same filters] [--json]   performance between runs, grouped (runs, ok%, avg/p50/p90/max, orb-hours)
+#   orb-loops tag ID +a -b c         add or remove tags
+#   orb-loops pause ID | resume ID   a paused loop never starts; resume schedules the next run
+#   orb-loops run ID                 start a run now (does not move the schedule)
+#   orb-loops rm ID                  delete the loop (orbs it made keep their own GC mark)
+#   orb-loops tick                   start what is due; run this every minute (timer or the Rex watcher)
+#   orb-loops preview SCHED [N]      the next N times a schedule fires
+#
+# SCHED:  every 6h | every 30m | daily 03:00 | weekly mon,thu 03:00 | once 2026-12-30T09:00 | after 10m
+#         ("after" = start again N after the previous run ends: a continuous loop)
+# Options:
+#   --lifetime D       the orb is garbage collected D after a run that ended as wanted (default 1h; "keep": never)
+#   --fail-lifetime D  the same after a failed run (default 24h, to look at it; "keep": never)
+#   --stop-on WHEN     success | failure | never | code:N   end the loop after a run with that result (default never)
+#   --max-runs N       end the loop after N runs
+#   --until WHEN       end the loop at that time (anything `date -d` reads)
+#   --max-failures N   end the loop after N failures in a row
+#   --timeout D        end a run that lasts longer (default 2h; its exit is 124)
+#   --overlap skip|queue   when the last run is still going: skip this one (default) or start it as soon as it ends
+#   --retry-backoff    after a failure wait twice as long each time (up to 1d) instead of the plain schedule
+#   --folder DIR       copy this folder into the new orb first (orbs cp)
+#   --tag T            a tag (repeat or comma-separated; at most 8) to group loops and runs in stats and the dashboard
+#   --notify           tell the user (a Rex notification) when the loop ends or a run fails
+#   --priority P       low | normal | high for the orb
+#
+# State: $ORB_LOOPS_DIR (default ~/.local/state/orbs/loops): ID.json (the loop and its state), ID.runs (one JSON per run).
+# Environment: ORBS_BIN (default orbs), ORB_LOOPS_NOW (epoch, for tests), ORB_LOOPS_CLAUDE/_NEON/_CODEX (headless command).
+set -u
+DIR=${ORB_LOOPS_DIR:-$HOME/.local/state/orbs/loops}
+ORBS=${ORBS_BIN:-orbs}
+now() { echo "${ORB_LOOPS_NOW:-$(date +%s)}"; }
+die() { echo "orb-loops: $*" >&2; exit 2; }
+mkdir -p "$DIR"
+
+# 30m, 6h, 2d, 90s, 1h30m -> seconds. Nothing else is a duration.
+secs() {
+  local s=$1 total=0 n u
+  [[ $s =~ ^([0-9]+[smhd])+$ ]] || return 1
+  while [[ $s =~ ^([0-9]+)([smhd])(.*)$ ]]; do
+    n=${BASH_REMATCH[1]} u=${BASH_REMATCH[2]} s=${BASH_REMATCH[3]}
+    case $u in s) total=$((total + n)) ;; m) total=$((total + n * 60)) ;; h) total=$((total + n * 3600)) ;; d) total=$((total + n * 86400)) ;; esac
+  done
+  echo "$total"
+}
+
+# The first firing strictly after $2 (epoch) of schedule $1, or nothing for a "once" in the past / "after" (set at the end of a run).
+next_after() {
+  local sched=$1 from=$2 kind rest
+  kind=${sched%% *} rest=${sched#* }
+  case $kind in
+  every) local d; d=$(secs "$rest") || return 1; [ "$d" -ge 60 ] || return 1; echo $((from + d)) ;;
+  after) local d; d=$(secs "$rest") || return 1; [ "$d" -ge 1 ] || return 1; echo $((from + d)) ;;
+  daily)
+    [[ $rest =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || return 1
+    local base t; base=$(date -d "@$from" +%F)
+    t=$(date -d "$base $rest" +%s) || return 1
+    [ "$t" -gt "$from" ] || t=$(date -d "$base +1 day $rest" +%s)
+    echo "$t" ;;
+  weekly)
+    local days=${rest% *} at=${rest##* } i t d best= base; base=$(date -d "@$from" +%F)
+    [[ $at =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || return 1
+    [[ $days =~ ^(mon|tue|wed|thu|fri|sat|sun)(,(mon|tue|wed|thu|fri|sat|sun))*$ ]] || return 1
+    for i in 0 1 2 3 4 5 6 7; do
+      t=$(date -d "$base +$i days $at" +%s) || return 1
+      d=$(date -d "@$t" +%a | tr A-Z a-z)
+      case ",$days," in *",$d,"*) [ "$t" -gt "$from" ] && { best=$t; break; } ;; esac
+    done
+    [ -n "$best" ] && echo "$best" || return 1 ;;
+  once) local t; t=$(date -d "$rest" +%s 2>/dev/null) || return 1; [ "$t" -gt "$from" ] && echo "$t" || return 1 ;;
+  *) return 1 ;;
+  esac
+}
+valid_sched() { case $1 in "after "*) secs "${1#after }" >/dev/null ;; *) next_after "$1" 0 >/dev/null 2>&1 || next_after "$1" "$(date +%s)" >/dev/null 2>&1 ;; esac; }
+
+gen_id() { local n; n=$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-' | tr A-Z a-z | sed 's/--*/-/g;s/^-//;s/-$//' | cut -c1-24); echo "${n:-loop}-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"; }
+file() { [[ $1 =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "not a loop id: $1"; [ -f "$DIR/$1.json" ] || die "no loop $1"; echo "$DIR/$1.json"; }
+# Rewrites a loop file under a lock, so a tick and a command never write over each other.
+update() { # id jq-filter [jq args...]
+  local id=$1 f; shift
+  f=$(file "$id") || exit 2
+  ( flock 9; local t; t=$(mktemp "$DIR/.t.XXXXXX"); if jq "$@" "$f" >"$t"; then mv "$t" "$f"; else rm -f "$t"; exit 1; fi ) 9>"$DIR/.lock"
+}
+
+cmd_add() {
+  local tags= name= agent=claude prompt= sched= life=1h flife=24h stop=never maxr=0 until= maxf=0 tmo=2h overlap=skip backoff=false folder= notify=false prio=
+  while [ $# -gt 0 ]; do
+    case $1 in
+    --name) name=$2 ;; --agent) agent=$2 ;; --prompt) prompt=$2 ;; --schedule) sched=$2 ;;
+    --lifetime) life=$2 ;; --fail-lifetime) flife=$2 ;; --stop-on) stop=$2 ;; --max-runs) maxr=$2 ;;
+    --until) until=$2 ;; --max-failures) maxf=$2 ;; --timeout) tmo=$2 ;; --overlap) overlap=$2 ;;
+    --tag | --tags) tags=${tags:+$tags,}$2 ;; --folder) folder=$2 ;; --priority) prio=$2 ;;
+    --retry-backoff) backoff=true; shift; continue ;; --notify) notify=true; shift; continue ;;
+    *) die "unknown option $1" ;;
+    esac
+    [ $# -ge 2 ] || die "$1 needs a value"; shift 2
+  done
+  [ -n "$name" ] || die "--name is needed"; [ -n "$prompt" ] || die "--prompt is needed"; [ -n "$sched" ] || die "--schedule is needed"
+  case $agent in claude | neon | codex) ;; *) die "--agent: claude, neon or codex" ;; esac
+  valid_sched "$sched" || die "not a schedule: $sched (every 6h | daily 03:00 | weekly mon,thu 03:00 | once DATE | after 10m)"
+  for d in "$tmo"; do secs "$d" >/dev/null || die "not a duration: $d"; done
+  for d in "$life" "$flife"; do [ "$d" = keep ] || secs "$d" >/dev/null || die "not a duration (or keep): $d"; done
+  case $stop in success | failure | never | code:[0-9]*) ;; *) die "--stop-on: success, failure, never or code:N" ;; esac
+  [[ $maxr =~ ^[0-9]+$ && $maxf =~ ^[0-9]+$ ]] || die "--max-runs and --max-failures are numbers"
+  case $overlap in skip | queue) ;; *) die "--overlap: skip or queue" ;; esac
+  case $prio in "" | low | normal | high) ;; *) die "--priority: low, normal or high" ;; esac
+  local tagj; tagj=$(jq -nc --arg t "$tags" '$t|split(",")|map(gsub("^\\s+|\\s+$";""))|map(select(length>0))|unique') || die "bad tags"
+  printf '%s' "$tagj" | jq -e 'all(.[]; test("^[A-Za-z0-9][A-Za-z0-9._:-]{0,23}$")) and length<=8' >/dev/null || die "tags: letters, digits . _ : - (24 chars), at most 8"
+  local until_e=0; [ -z "$until" ] || { until_e=$(date -d "$until" +%s 2>/dev/null) || die "not a time: $until"; }
+  [ -z "$folder" ] || [ -d "$folder" ] || die "no folder $folder"
+  local id first t; id=$(gen_id "$name"); t=$(now)
+  case $sched in "after "*) first=$t ;; once*) first=$(next_after "$sched" 0 2>/dev/null || next_after "$sched" "$t") ;; *) first=$(next_after "$sched" "$t") ;; esac
+  jq -n --arg id "$id" --arg name "$name" --arg agent "$agent" --arg prompt "$prompt" --arg sched "$sched" --arg life "$life" --arg flife "$flife" \
+    --arg stop "$stop" --argjson maxr "$maxr" --argjson until "$until_e" --argjson maxf "$maxf" --arg tmo "$tmo" --arg overlap "$overlap" \
+    --argjson backoff "$backoff" --arg folder "$folder" --argjson notify "$notify" --arg prio "$prio" --argjson tags "$tagj" --argjson t "$t" --argjson first "$first" \
+    '{id:$id,name:$name,agent:$agent,prompt:$prompt,schedule:$sched,lifetime:$life,fail_lifetime:$flife,stop_on:$stop,max_runs:$maxr,until:$until,
+      max_failures:$maxf,timeout:$tmo,overlap:$overlap,retry_backoff:$backoff,folder:$folder,notify:$notify,priority:$prio,tags:$tags,created:$t,
+      state:"active",next:$first,runs:0,failures:0,streak:0,last_exit:null,last_orb:null,running:null,ended:null,end_reason:null}' >"$DIR/$id.json"
+  echo "$id"
+}
+
+fmt_t() { [ "${1:-0}" -gt 0 ] 2>/dev/null && date -d "@$1" '+%a %d %b %H:%M' || echo -; }
+cmd_ls() {
+  local json= tag= state=
+  while [ $# -gt 0 ]; do case $1 in --json) json=1; shift ;; --tag) tag=$2; shift 2 ;; --state) state=$2; shift 2 ;; *) die "ls: unknown option $1" ;; esac; done
+  local f any=
+  if [ -n "$json" ]; then
+    jq -s --arg tag "$tag" --arg st "$state" '[.[]|select(($tag==""or (.tags//[]|index($tag))) and ($st=="" or .state==$st or ($st=="running" and .running!=null) or ($st=="failing" and .streak>0)))]' "$DIR"/*.json 2>/dev/null || echo '[]'; return
+  fi
+  printf '%-26s %-8s %-7s %-16s %5s %4s  %s\n' ID STATE AGENT NEXT RUNS EXIT SCHEDULE
+  for f in "$DIR"/*.json; do
+    [ -e "$f" ] || continue; any=1
+    [ -z "$tag" ] || jq -e --arg t "$tag" '(.tags//[])|index($t)' "$f" >/dev/null || continue
+    [ -z "$state" ] || jq -e --arg s "$state" '.state==$s or ($s=="running" and .running!=null) or ($s=="failing" and .streak>0)' "$f" >/dev/null || continue
+    jq -r '[.id,(if .running then "running" else .state end),.agent,.next,.runs,(.last_exit//"-"),.schedule]|@tsv' "$f" |
+      while IFS=$'\t' read -r id st ag nx rn ex sc; do
+        [ "$st" = active ] || [ "$st" = running ] || nx=0
+        printf '%-26s %-8s %-7s %-16s %5s %4s  %s\n' "$id" "$st" "$ag" "$(fmt_t "$nx")" "$rn" "$ex" "$sc"
+      done
+  done
+}
+cmd_runs() { local id=$1 n=${2:-10}; file "$id" >/dev/null || exit 2; [ -f "$DIR/$id.runs" ] && tail -n "$n" "$DIR/$id.runs" | jq -c . || true; }
+cmd_preview() {
+  local s=$1 n=${2:-5} t; t=$(now)
+  valid_sched "$s" || die "not a schedule: $s"
+  case $s in "after "*) echo "after each run ends, +${s#after }"; return ;; esac
+  while [ "$n" -gt 0 ]; do t=$(next_after "$s" "$t") || break; fmt_t "$t"; n=$((n - 1)); done
+}
+
+notify() { # text
+  command -v rex >/dev/null 2>&1 || return 0
+  rex run --focus=false -- printf '\033]777;notify;orb-loops;%s\007' "$1" >/dev/null 2>&1 || true
+}
+
+# Decides what the loop does after a run: the next time, or the end. $1 id, $2 exit, $3 finish time.
+settle() {
+  local id=$1 code=$2 t=$3 f; f=$(file "$id")
+  local sched stop maxr until maxf runs streak backoff; IFS=$'\t' read -r sched stop maxr until maxf runs streak backoff < <(
+    jq -r '[.schedule,.stop_on,.max_runs,.until,.max_failures,.runs,.streak,.retry_backoff]|@tsv' "$f")
+  local reason= next=
+  case $stop in
+  success) [ "$code" = 0 ] && reason="a run succeeded" ;;
+  failure) [ "$code" != 0 ] && reason="a run failed" ;;
+  code:*) [ "$code" = "${stop#code:}" ] && reason="a run exited with ${stop#code:}" ;;
+  esac
+  [ -z "$reason" ] && [ "$maxr" -gt 0 ] && [ "$runs" -ge "$maxr" ] && reason="$maxr runs done"
+  [ -z "$reason" ] && [ "$maxf" -gt 0 ] && [ "$streak" -ge "$maxf" ] && reason="$maxf failures in a row"
+  [ -z "$reason" ] && [ "$until" -gt 0 ] && [ "$t" -ge "$until" ] && reason="its end time came"
+  if [ -z "$reason" ]; then
+    case $sched in "after "*) next=$(next_after "$sched" "$t") ;; *) next=$(next_after "$sched" "$t") || reason="its schedule has no more times" ;; esac
+    if [ -z "$reason" ] && [ "$code" != 0 ] && [ "$backoff" = true ]; then
+      local w=$((60 * (1 << (streak > 10 ? 10 : streak)))); [ "$w" -gt 86400 ] && w=86400
+      local alt=$((t + w)); [ "$alt" -gt "$next" ] && next=$alt
+    fi
+    [ -z "$reason" ] && [ "$until" -gt 0 ] && [ "$next" -gt "$until" ] && reason="its end time came"
+  fi
+  if [ -n "$reason" ]; then
+    update "$id" --argjson t "$t" --arg r "$reason" '.state="ended"|.ended=$t|.end_reason=$r|.running=null'
+  else
+    update "$id" --argjson n "$next" '.next=$n|.running=null'
+  fi
+  echo "$reason"
+}
+
+# One run: fresh orb, agent, exit code, GC by rule. Started by tick or "run", in the background.
+cmd__run() {
+  local id=$1 f; f=$(file "$id") || exit 2
+  local agent prompt folder life flife tmo prio name notify
+  IFS=$'\t' read -r agent life flife tmo prio notify name < <(jq -r '[.agent,.lifetime,.fail_lifetime,.timeout,(if .priority=="" then "-" else .priority end),.notify,.name]|@tsv' "$f")
+  prompt=$(jq -r .prompt "$f"); folder=$(jq -r .folder "$f")
+  local start orb code=0 created=0 agent_start=0 agent_end=0 timed_out=false trig=${ORB_LOOPS_TRIGGER:-schedule}; start=$(now)
+  update "$id" --argjson t "$start" --argjson p "$$" '.runs+=1|.running={pid:$p,since:$t,orb:null}'
+  local n; n=$(jq -r .runs "$f")
+  local pa=(); [ "$prio" = - ] || pa=(--priority "$prio")
+  orb=$("$ORBS" create --pattern "loop-${id%-*}-{noun}" "${pa[@]}" 2>"$DIR/$id.err") || code=125
+  if [ "$code" = 0 ]; then
+    orb=$(printf '%s' "$orb" | tail -n1); created=$(now)
+    update "$id" --arg o "$orb" '.running.orb=$o|.last_orb=$o'
+    [ -z "$folder" ] || "$ORBS" cp "$folder" "$orb": >>"$DIR/$id.err" 2>&1 || code=125
+  fi
+  if [ "$code" = 0 ]; then
+    local cmd
+    case $agent in
+    claude) cmd=${ORB_LOOPS_CLAUDE:-claude -p} ;; neon) cmd=${ORB_LOOPS_NEON:-agy -p} ;; codex) cmd=${ORB_LOOPS_CODEX:-codex exec} ;;
+    esac
+    agent_start=$(now)
+    # shellcheck disable=SC2086
+    timeout "$(secs "$tmo")" "$ORBS" exec "$orb" $cmd "$prompt" >"$DIR/$id.out" 2>&1 || code=$?
+    agent_end=$(now); [ "$code" = 124 ] && timed_out=true
+  fi
+  local end gc_at=0 lt lt_used=; end=$(now)
+  # GC by rule: the orb is only ever marked, never removed here.
+  if [ -n "${orb:-}" ]; then
+    lt=$life; [ "$code" = 0 ] || lt=$flife; lt_used=$lt
+    [ "$lt" = keep ] || "$ORBS" gc "$orb" --in "$lt" >/dev/null 2>&1 || true
+    gc_at=0; [ "$lt" = keep ] || gc_at=$((end + $(secs "$lt")))
+  fi
+  if [ "$code" = 0 ]; then update "$id" --argjson c "$code" '.last_exit=$c|.streak=0'
+  else update "$id" --argjson c "$code" '.last_exit=$c|.failures+=1|.streak+=1'; fi
+  # One record per run, in the loop's own log and in the log of all loops. Times are epoch seconds; "*_s" are seconds.
+  # orb_up_s: from the orb being ready to its planned GC (it is deleted then, or later: GC waits for 10 idle minutes); null if kept.
+  local rec; rec=$(jq -nc --argjson n "$n" --arg id "$id" --arg name "$name" --arg agent "$agent" --arg trig "$trig" --arg sched "$(jq -r .schedule "$f")" \
+    --argjson tags "$(jq -c '.tags//[]' "$f")" --argjson s "$start" --argjson e "$end" --argjson c "$code" --arg o "${orb:-}" --argjson cr "$created" \
+    --argjson as "$agent_start" --argjson ae "$agent_end" --argjson to "$timed_out" --argjson gc "$gc_at" --arg life "$lt_used" \
+    --argjson out "$(stat -c %s "$DIR/$id.out" 2>/dev/null || echo 0)" '
+    {run:$n,loop:$id,name:$name,agent:$agent,tags:$tags,trigger:$trig,schedule:$sched,start:$s,end:$e,exit:$c,ok:($c==0),timed_out:$to,orb:$o,
+     total_s:($e-$s),
+     create_s:(if $cr>0 then $cr-$s else null end),
+     agent_s:(if $ae>0 then $ae-$as else null end),
+     orb_ready:(if $cr>0 then $cr else null end),
+     orb_gc_at:(if $gc>0 then $gc else null end),
+     orb_up_s:(if $cr>0 and $gc>0 then $gc-$cr else null end),
+     lifetime:$life,output_bytes:$out}')
+  printf '%s\n' "$rec" >>"$DIR/$id.runs"; printf '%s\n' "$rec" >>"$DIR/all.runs"
+  local why; why=$(settle "$id" "$code" "$end")
+  if [ "$(jq -r .notify "$f")" = true ]; then
+    [ -n "$why" ] && notify "loop $name ended: $why"
+    [ -z "$why" ] && [ "$code" != 0 ] && notify "loop $name: run $n failed (exit $code) in ${orb:-no orb}"
+  fi
+  return 0
+}
+
+alive() { [[ ${1:-} =~ ^[0-9]+$ ]] && [ "$1" -gt 1 ] && kill -0 "$1" 2>/dev/null; }
+launch() { ORB_LOOPS_TRIGGER=${2:-schedule} setsid -f "$0" _run "$1" >/dev/null 2>&1 </dev/null; }
+
+cmd_tick() {
+  local f t id st nx pid ov; t=$(now)
+  for f in "$DIR"/*.json; do
+    [ -e "$f" ] || continue
+    IFS=$'\t' read -r id st nx pid ov < <(jq -r '[.id,.state,.next,(.running.pid//0),.overlap]|@tsv' "$f")
+    # a run whose process is gone (a reboot) is a failed run, not a running one
+    if [ "$pid" != 0 ] && ! alive "$pid"; then
+      update "$id" '.running=null|.last_exit=(.last_exit//137)|.failures+=1|.streak+=1'; pid=0
+    fi
+    [ "$st" = active ] || continue
+    [ "$nx" -le "$t" ] || continue
+    if [ "$pid" != 0 ]; then
+      [ "$ov" = skip ] && { local nn; nn=$(next_after "$(jq -r .schedule "$f")" "$t" 2>/dev/null) && update "$id" --argjson n "$nn" '.next=$n'; }
+      continue
+    fi
+    launch "$id"; echo "started $id"
+  done
+}
+cmd_run() { local id=$1 f; f=$(file "$id") || exit 2; alive "$(jq -r '.running.pid//0' "$f")" && die "$id is running"; launch "$id" manual; echo "started $id"; }
+cmd_pause() { update "$1" '.state=(if .state=="active" then "paused" else .state end)' && echo "$1 paused"; }
+cmd_resume() {
+  local f t nx; f=$(file "$1") || exit 2; t=$(now)
+  case "$(jq -r .schedule "$f")" in "after "*) nx=$t ;; *) nx=$(next_after "$(jq -r .schedule "$f")" "$t") || die "no more times" ;; esac
+  update "$1" --argjson n "$nx" '.state="active"|.ended=null|.end_reason=null|.next=$n' && echo "$1 active, next $(fmt_t "$nx")"
+}
+cmd_rm() { local f; f=$(file "$1") || exit 2; alive "$(jq -r '.running.pid//0' "$f")" && die "$1 is running: pause it, wait, then rm"; rm -f "$f" "$DIR/$1.runs" "$DIR/$1.out" "$DIR/$1.err"; echo "$1 removed"; }
+cmd_show() { jq . "$(file "$1")"; }
+
+dur() { local d=${1:-}; [ -z "$d" ] || [ "$d" = null ] && { echo -; return; }; if [ "$d" -ge 3600 ]; then printf '%dh%02dm' $((d / 3600)) $((d % 3600 / 60)); elif [ "$d" -ge 60 ]; then printf '%dm%02ds' $((d / 60)) $((d % 60)); else printf '%ds' "$d"; fi; }
+# The runs of all loops (or of one), newest last, as JSON lines, filtered. Options: --loop ID --tag T --failed --since D -n N
+runs_filtered() {
+  local loop= tag= failed=false since=0 n=1000000
+  while [ $# -gt 0 ]; do
+    case $1 in --loop) loop=$2 ;; --tag) tag=$2 ;; --since) since=$(( $(now) - $(secs "$2" || die "not a duration: $2") )) ;; -n) n=$2 ;; --failed) failed=true; shift; continue ;; --json | --by) [ "$1" = --by ] && shift ;; *) die "unknown option $1" ;; esac
+    shift 2 2>/dev/null || shift
+  done
+  [ -f "$DIR/all.runs" ] || return 0
+  jq -c --arg loop "$loop" --arg tag "$tag" --argjson failed "$failed" --argjson since "$since" \
+    'select(($loop==""or .loop==$loop) and ($tag=="" or (.tags|index($tag))) and (($failed|not) or .ok==false) and .start>=$since)' "$DIR/all.runs" | tail -n "$n"
+}
+cmd_log() {
+  local json=; local args=()
+  for a in "$@"; do [ "$a" = --json ] && json=1 || args+=("$a"); done
+  if [ -n "$json" ]; then runs_filtered "${args[@]}"; return; fi
+  printf '%-16s %-22s %4s %-8s %4s %8s %7s %8s %9s  %s\n' STARTED LOOP RUN TRIGGER EXIT TOTAL CREATE AGENT ORB-UP ORB
+  runs_filtered "${args[@]}" | jq -r '[.start,.name,.run,.trigger,.exit,.total_s,.create_s,.agent_s,.orb_up_s,.orb,(.tags|join(","))]|map(tostring)|@tsv' |
+    while IFS=$'\t' read -r st name run trig ex tot cr ag up orb tg; do
+      printf '%-16s %-22s %4s %-8s %4s %8s %7s %8s %9s  %s %s\n' "$(fmt_t "$st")" "${name:0:22}" "$run" "$trig" "$ex" "$(dur "$tot")" "$(dur "$cr")" "$(dur "$ag")" "$(dur "$up")" "$orb" "${tg:+[$tg]}"
+    done
+}
+# Performance between runs, grouped: --by tag (default) | loop | agent | schedule | exit.  Same filters as log.
+cmd_stats() {
+  local by=tag json=; local args=()
+  while [ $# -gt 0 ]; do case $1 in --by) by=$2; shift 2 ;; --json) json=1; shift ;; *) args+=("$1"); shift ;; esac; done
+  case $by in tag | loop | agent | schedule | exit) ;; *) die "--by: tag, loop, agent, schedule or exit" ;; esac
+  local rows; rows=$(runs_filtered "${args[@]}" | jq -s --arg by "$by" '
+    def pct(p): sort | if length==0 then null else .[((length-1)*p/100|floor)] end;
+    def avg: if length==0 then null else (add/length|floor) end;
+    [ .[] | . as $r | (if $by=="tag" then (if (.tags|length)==0 then ["(untagged)"] else .tags end)
+        elif $by=="loop" then [.name] elif $by=="agent" then [.agent] elif $by=="schedule" then [.schedule] else [(.exit|tostring)] end)[] | {g:., r:$r} ]
+    | group_by(.g) | map({group:.[0].g, runs:length, ok:(map(select(.r.ok))|length),
+        ok_pct:((map(select(.r.ok))|length)*100/length|floor),
+        total_avg:(map(.r.total_s)|avg), total_p50:(map(.r.total_s)|pct(50)), total_p90:(map(.r.total_s)|pct(90)), total_max:(map(.r.total_s)|max),
+        agent_avg:(map(.r.agent_s|select(.!=null))|avg), create_avg:(map(.r.create_s|select(.!=null))|avg),
+        orb_hours:((map(.r.orb_up_s|select(.!=null))|add//0)/3600*100|floor/100), timeouts:(map(select(.r.timed_out))|length),
+        first:(map(.r.start)|min), last:(map(.r.start)|max)})')
+  if [ -n "$json" ]; then echo "$rows"; return; fi
+  printf '%-22s %5s %5s %8s %8s %8s %8s %8s %8s %8s\n' "${by^^}" RUNS "OK%" AVG P50 P90 MAX AGENT CREATE ORB-H
+  jq -r '.[]|[.group,.runs,.ok_pct,.total_avg,.total_p50,.total_p90,.total_max,.agent_avg,.create_avg,.orb_hours]|map(tostring)|@tsv' <<<"$rows" |
+    while IFS=$'\t' read -r g n okp a p5 p9 mx ag cr oh; do
+      printf '%-22s %5s %4s%% %8s %8s %8s %8s %8s %8s %8s\n' "${g:0:22}" "$n" "$okp" "$(dur "$a")" "$(dur "$p5")" "$(dur "$p9")" "$(dur "$mx")" "$(dur "$ag")" "$(dur "$cr")" "$oh"
+    done
+}
+# tag ID +a -b c: add (+ or bare) and remove (-) tags
+cmd_tag() {
+  local id=$1; shift; local t add=() del=()
+  for t in "$@"; do case $t in -*) del+=("${t#-}") ;; +*) add+=("${t#+}") ;; *) add+=("$t") ;; esac; done
+  for t in "${add[@]:-}"; do [ -z "$t" ] || [[ $t =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,23}$ ]] || die "not a tag: $t"; done
+  update "$id" --argjson a "$(printf '%s\n' "${add[@]:-}" | jq -Rn '[inputs|select(length>0)]')" --argjson d "$(printf '%s\n' "${del[@]:-}" | jq -Rn '[inputs|select(length>0)]')" \
+    '.tags=(((.tags//[])+$a)-$d|unique)|if (.tags|length)>8 then error("at most 8 tags") else . end' && jq -c .tags "$(file "$id")"
+}
+
+# The dialog of the dashboard (key g, in a floating pane): shows a loop's tags and takes changes like "+nightly -perf".
+cmd_tag_prompt() {
+  local id=$1 f; f=$(file "$id") || exit 2
+  echo "Loop $(jq -r .name "$f")  ($id)"; echo "Tags now: $(jq -r '(.tags//[])|if length==0 then "none" else join(", ") end' "$f")"
+  echo "Existing tags: $(jq -rs '[.[]|.tags//[]|.[]]|unique|join(", ")' "$DIR"/*.json 2>/dev/null)"
+  local a; IFS= read -r -e -p "Change (+add -remove, empty: keep): " a || exit 0
+  [ -n "$a" ] || exit 0
+  # shellcheck disable=SC2086
+  if out=$(cmd_tag "$id" $a 2>&1); then echo "Tags: $out"; else echo "$out"; fi
+  sleep 1
+}
+
+# Loops asked for from an orb (the picker): a claim file with the options of "add", in a folder the orbs can write.
+# Only regular files <= 4 KiB, names ending .json; each is read once and removed; a bad one is kept as .rejected with the reason.
+cmd_ingest() {
+  local d=${1:-${ORB_LOOPS_CLAIMS:-$HOME/.cache/orbs/loops/claims}} f args k v out n=0
+  [ -d "$d" ] || return 0
+  for f in "$d"/*.json; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    [ "$(stat -c %s "$f")" -le 4096 ] || { mv "$f" "${f%.json}.rejected"; continue; }
+    args=()
+    while IFS=$'\t' read -r k v; do
+      case $k in tags) args+=(--tag "$v") ;; name|agent|prompt|schedule|lifetime|fail-lifetime|stop-on|max-runs|until|max-failures|timeout|overlap|priority) args+=("--$k" "$v") ;;
+      retry-backoff|notify) [ "$v" = true ] && args+=("--$k") ;; esac   # no folder: an orb cannot name a path on the host
+    done < <(jq -r 'to_entries[]|select(.value|type=="string" or type=="number" or type=="boolean" or type=="array")|[.key,(.value|if type=="array" then join(",") else tostring end)]|@tsv' "$f" 2>/dev/null)
+    if out=$(cmd_add "${args[@]}" 2>&1); then rm -f "$f"; n=$((n + 1)); echo "ingested $out"
+    else printf '%s\n' "$out" >"${f%.json}.rejected"; rm -f "$f"; fi
+  done
+}
+
+c=${1:-}; [ $# -gt 0 ] && shift
+case $c in
+add) cmd_add "$@" ;; ls) cmd_ls "$@" ;; show) cmd_show "${1:?id}" ;; runs) cmd_runs "${1:?id}" "${2:-10}" ;;
+pause) cmd_pause "${1:?id}" ;; resume) cmd_resume "${1:?id}" ;; run) cmd_run "${1:?id}" ;; rm) cmd_rm "${1:?id}" ;;
+log) cmd_log "$@" ;; stats) cmd_stats "$@" ;; tag-prompt) cmd_tag_prompt "${1:?id}" ;; tag) cmd_tag "${1:?id}" "${@:2}" ;; tick) cmd_ingest; cmd_tick ;; ingest) cmd_ingest "$@" ;; preview) cmd_preview "${1:?schedule}" "${2:-5}" ;; _run) cmd__run "${1:?id}" ;;
+-h | --help | help | "") sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//' ;;
+*) die "unknown command $c" ;;
+esac

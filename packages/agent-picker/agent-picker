@@ -8,6 +8,13 @@
 #   agent-picker --render    print the screen once and exit (no keys, no launch)
 #   agent-picker --then-shell  after the agent ends, or on q, become a shell (for a tab whose command this is)
 #   agent-picker --help
+#   After choosing an agent: run it now, or as a loop (orb-loops: schedule, lifetime, stop rules). AGENT_PICKER_NO_LOOPS=1 skips that.
+#   agent-picker --project NAME | --new-project NAME | --no-project   say the orb's project without asking
+#
+# In an orb that has no project yet, a first screen asks which project it is in (enter: the highlighted
+# one, which is the last used, else the default; 1-9 choose at once; n new project; s skip; q shell). The
+# answer is a claim file (the watcher reads it and moves the tab); skipping leaves the orb to go to the
+# default project after a while. Not asked: outside an orb, when the orb has a project, with --no-project.
 #
 # Environment (all optional):
 #   AGENT_PICKER_URL      burn snapshot: http(s) URL or file path
@@ -17,6 +24,10 @@
 #   AGENT_PICKER_SHELL    the shell for --then-shell (default $SHELL, else sh)
 #   AGENT_PICKER_NOW      epoch seconds, for tests
 #   NO_COLOR              no colours
+#   AGENT_PICKER_PROJECTS   the projects the watcher publishes (default /var/cache/shared/projects/list.json)
+#   AGENT_PICKER_CLAIMS     where the claim goes (default /var/cache/shared/projects/claims)
+#   AGENT_PICKER_ASK_PROJECT  1 asks anywhere, 0 never (default: only in an orb)
+#   AGENT_PICKER_HOST       this machine's name, for tests (default hostname)
 
 set -u
 URL=${AGENT_PICKER_URL:-http://server.tailc159c9.ts.net:8888/usage.json}
@@ -30,8 +41,19 @@ THEN_SHELL=
 case "${1:-}" in
 --then-shell) THEN_SHELL=1; shift ;;
 esac
+PROJECT_ARG= PROJECT_NEW= NO_PROJECT=
+while [ $# -gt 0 ]; do
+  case $1 in
+  --project) PROJECT_ARG=${2:-}; shift 2 ;;
+  --project=*) PROJECT_ARG=${1#*=}; shift ;;
+  --new-project) PROJECT_ARG=${2:-}; PROJECT_NEW=1; shift 2 ;;
+  --new-project=*) PROJECT_ARG=${1#*=}; PROJECT_NEW=1; shift ;;
+  --no-project) NO_PROJECT=1; shift ;;
+  *) break ;;
+  esac
+done
 case "${1:-}" in
--h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+-h | --help) sed -n "2,30p" "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 
 if [ -n "${NO_COLOR:-}" ] || [ ! -t 1 ] && [ -z "${AGENT_PICKER_COLOR:-}" ]; then
@@ -41,6 +63,47 @@ else
 fi
 
 now() { echo "${AGENT_PICKER_NOW:-$(date +%s)}"; }
+
+# ---- the project of a new orb (the watcher on the server moves the tab; see rex/projects.lua)
+ME=${AGENT_PICKER_HOST:-$(hostname 2>/dev/null)}
+PLIST=${AGENT_PICKER_PROJECTS:-/var/cache/shared/projects/list.json}
+PCLAIMS=${AGENT_PICKER_CLAIMS:-/var/cache/shared/projects/claims}
+LASTP=${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/agent-picker-last-project
+valid_project() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,31}$ ]]; }
+write_claim() { # project, create (true|false). The file has the orb's name; its .tmp is not read.
+  local f="$PCLAIMS/$ME.json" rc
+  mkdir -p "$PCLAIMS" 2>/dev/null && jq -nc --arg p "$1" --argjson c "$2" '{project:$p,create:$c}' >"$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null
+  rc=$?
+  [ $rc -eq 0 ] && { mkdir -p "$(dirname "$LASTP")" 2>/dev/null; printf '%s\n' "$1" >"$LASTP" 2>/dev/null; }
+  return $rc
+}
+project_wanted() { # asked in an orb that has no project, when the watcher publishes the list
+  [ -n "$NO_PROJECT" ] && return 1
+  case ${AGENT_PICKER_ASK_PROJECT:-auto} in 0) return 1 ;; 1) ;; *) case $ME in orb-*) ;; *) return 1 ;; esac ;; esac
+  [ -r "$PLIST" ] || return 1
+  jq -e --arg h "$ME" '(.projects | type == "array") and (.assigned[$h] == null)' "$PLIST" >/dev/null 2>&1
+}
+PROJECTS=()
+load_projects() {
+  PROJECTS=()
+  local p
+  while IFS= read -r p; do valid_project "$p" && PROJECTS+=("$p"); done < <(jq -r '.projects[]?' "$PLIST" 2>/dev/null | head -50)
+  DEFAULT_PROJECT=$(jq -r '.default // empty' "$PLIST" 2>/dev/null)
+}
+project_screen() { # selected
+  local sel=$1 i mark
+  echo "${B}Which project is this orb in?${R}   ${D}$ME${R}"
+  echo
+  for i in "${!PROJECTS[@]}"; do
+    [ "$i" -ge 9 ] && break
+    mark=" $((i + 1)) ${PROJECTS[$i]}"
+    [ "${PROJECTS[$i]}" = "$DEFAULT_PROJECT" ] && mark+=" ${D}(default)${R}"
+    if [ "$i" -eq "$sel" ]; then echo "${I}>${mark}${R}"; else echo " ${mark}"; fi
+  done
+  echo "  ${B}n${R} new project"
+  echo
+  echo "${D}↑/↓ or 1-9 choose · enter select · n new · s skip (the default project follows) · q shell${R}"
+}
 
 SNAP=
 LOADERR=
@@ -168,6 +231,77 @@ launch() { # id
   ${CMD[$id]}
 }
 
+# ---- a loop instead of one run: a fresh orb on a schedule (orb-loops; the host starts the runs)
+LOOPS_BIN=${AGENT_PICKER_LOOPS_BIN:-orb-loops}
+LOOPS_CLAIMS=${AGENT_PICKER_LOOPS_CLAIMS:-/var/cache/shared/loops/claims}
+ask() { # prompt default -> $REPLY; empty keeps the default, "<" goes back
+  local d=$2; IFS= read -r -e -p "$1${d:+ [$d]}: " REPLY || return 1
+  [ -n "$REPLY" ] || REPLY=$d
+  [ "$REPLY" != "<" ]
+}
+loop_submit() { # name agent prompt schedule lifetime fail stop maxruns until maxfail timeout overlap backoff notify
+  local f="$LOOPS_CLAIMS/$ME-$(date +%s).json"
+  if command -v "$LOOPS_BIN" >/dev/null 2>&1 && [ -z "${AGENT_PICKER_LOOPS_CLAIM_ONLY:-}" ]; then
+    local a=(add --name "$1" --agent "$2" --prompt "$3" --schedule "$4" --lifetime "$5" --fail-lifetime "$6" --stop-on "$7" --timeout "${11}" --overlap "${12}")
+    [ "$8" != 0 ] && a+=(--max-runs "$8"); [ -n "$9" ] && a+=(--until "$9"); [ "${10}" != 0 ] && a+=(--max-failures "${10}")
+    [ "${13}" = true ] && a+=(--retry-backoff); [ "${14}" = true ] && a+=(--notify)
+    "$LOOPS_BIN" "${a[@]}"; return
+  fi
+  mkdir -p "$LOOPS_CLAIMS" 2>/dev/null &&
+  jq -nc --arg name "$1" --arg agent "$2" --arg prompt "$3" --arg schedule "$4" --arg lifetime "$5" --arg fl "$6" --arg stop "$7" \
+    --arg mr "$8" --arg until "$9" --arg mf "${10}" --arg tmo "${11}" --arg ov "${12}" --argjson bo "${13}" --argjson no "${14}" \
+    '{name:$name,agent:$agent,prompt:$prompt,schedule:$schedule,lifetime:$lifetime,"fail-lifetime":$fl,"stop-on":$stop,timeout:$tmo,overlap:$ov,"retry-backoff":$bo,notify:$no}
+     + (if $mr != "0" then {"max-runs":$mr} else {} end) + (if $until != "" then {until:$until} else {} end) + (if $mf != "0" then {"max-failures":$mf} else {} end)' >"$f.tmp" &&
+  mv -f "$f.tmp" "$f" && echo "asked the host to make the loop"
+}
+loop_wizard() { # agent id -> 0 made, 1 back
+  local agent=$1 name prompt sched life=1h fl=24h stop=never mr=0 until= mf=0 tmo=2h ov=skip bo=false no=true r
+  printf '\e[H\e[2J'
+  echo "${B}New loop: ${TITLE[$agent]}${R}   ${D}each run is a fresh orb; enter keeps [default]; < goes back${R}"; echo
+  ask "Name" "${TITLE[$agent],,} loop" || return 1; name=$REPLY
+  ask "Task for the agent each run" "" || return 1; prompt=$REPLY
+  [ -n "$prompt" ] || { echo "a loop needs a task"; sleep 1; return 1; }
+  echo; echo "  ${B}When?${R} ${D}every 6h · every 30m · daily 03:00 · weekly mon,thu 03:00 · once 2026-12-30T09:00 · after 10m (continuous)${R}"
+  while true; do
+    ask "Schedule" "every 6h" || return 1; sched=$REPLY
+    if r=$("$LOOPS_BIN" preview "$sched" 3 2>/dev/null); then echo "${D}$(printf '%s\n' "$r" | sed 's/^/    next: /')${R}"; break; fi
+    echo "${Y}not a schedule${R}"
+  done
+  echo; echo "  ${B}Each orb${R} ${D}is only ever marked for garbage collection, after the lifetime; 'keep' never${R}"
+  ask "Lifetime after a good run" "$life" || return 1; life=$REPLY
+  ask "Lifetime after a failed run (to look at it)" "$fl" || return 1; fl=$REPLY
+  ask "Longest a run may take" "$tmo" || return 1; tmo=$REPLY
+  echo; echo "  ${B}When does the loop end?${R} ${D}stop-on: never · success · failure · code:N (an exit code)${R}"
+  ask "Stop on" "$stop" || return 1; stop=$REPLY
+  ask "Stop after N runs (0: no limit)" "$mr" || return 1; mr=$REPLY
+  ask "Stop after N failures in a row (0: no limit)" "$mf" || return 1; mf=$REPLY
+  ask "Stop at (a date and time, empty: never)" "" || return 1; until=$REPLY
+  ask "If a run is still going when the next is due: skip or queue" "$ov" || return 1; ov=$REPLY
+  ask "Wait longer after each failure (backoff) y/n" "n" || return 1; [[ $REPLY =~ ^[yY] ]] && bo=true
+  ask "Tell me when it fails or ends y/n" "y" || return 1; [[ $REPLY =~ ^[yY] ]] || no=false
+  echo; echo "${B}$name${R}: ${TITLE[$agent]} · $sched · orb lives $life ($fl if it failed) · stop on $stop${mr:+, max runs $mr}"
+  ask "Create it? (y/n)" "y" || return 1
+  [[ $REPLY =~ ^[yY] ]] || return 1
+  if loop_submit "$name" "$agent" "$prompt" "$sched" "$life" "$fl" "$stop" "$mr" "$until" "$mf" "$tmo" "$ov" "$bo" "$no"; then
+    echo "${G}done${R} ${D}(it shows in the Dashboard tab)${R}"; sleep 2; return 0
+  fi
+  echo "${X}not made${R}"; sleep 2; return 1
+}
+mode_screen() { # agent -> sets MODE: now | loop
+  local sel=0 k rest
+  while true; do
+    printf '\e[H\e[2J'
+    echo "${B}${TITLE[$1]}${R}: how should it run?"; echo
+    [ $sel -eq 0 ] && echo "${I}> 1 Run it now, in this tab${R}" || echo "  1 Run it now, in this tab"
+    [ $sel -eq 1 ] && echo "${I}> 2 Run it on a schedule (a loop)${R}" || echo "  2 Run it on a schedule (a loop)"
+    echo "    ${D}a fresh orb each time, ended and cleaned up by rules you set${R}"; echo
+    echo "${D}↑/↓ or 1-2 · enter · < back${R}"
+    IFS= read -rsn1 k || return 1
+    if [ "$k" = $'\e' ]; then IFS= read -rsn2 -t 0.05 rest || rest=; case $rest in '[A') k=up ;; '[B') k=down ;; *) return 1 ;; esac; fi
+    case $k in up | k | down | j) sel=$((1 - sel)) ;; 1) MODE=now; return 0 ;; 2) MODE=loop; return 0 ;; '' | $'\n') MODE=$([ $sel = 0 ] && echo now || echo loop); return 0 ;; '<' | q) return 1 ;; esac
+  done
+}
+
 finish() { # exit status: end here, or become a shell when this is the command of a tab
   stty "$saved" 2>/dev/null; printf "\e[?25h"
   if [ -n "$THEN_SHELL" ]; then
@@ -193,6 +327,43 @@ load_and_order
 saved=$(stty -g)
 trap 'stty "$saved" 2>/dev/null; printf "\e[?25h"' EXIT
 printf '\e[?25l'
+if [ -n "$PROJECT_ARG" ]; then
+  if valid_project "$PROJECT_ARG"; then
+    write_claim "$PROJECT_ARG" "$([ -n "$PROJECT_NEW" ] && echo true || echo false)" || echo "could not say the project" >&2
+  else
+    echo "not a name that a project can have: $PROJECT_ARG" >&2
+  fi
+elif project_wanted; then
+  load_projects
+  psel=0
+  last=$(cat "$LASTP" 2>/dev/null)
+  for i in "${!PROJECTS[@]}"; do [ "${PROJECTS[$i]}" = "$DEFAULT_PROJECT" ] && psel=$i; done
+  for i in "${!PROJECTS[@]}"; do [ -n "$last" ] && [ "${PROJECTS[$i]}" = "$last" ] && psel=$i; done
+  while true; do
+    printf '\e[H\e[2J'
+    project_screen "$psel"
+    IFS= read -rsn1 k || break
+    if [ "$k" = $'\e' ]; then
+      IFS= read -rsn2 -t 0.05 rest || rest=
+      case $rest in '[A') k=up ;; '[B') k=down ;; *) k=q ;; esac
+    fi
+    case $k in
+    up | k) [ ${#PROJECTS[@]} -gt 0 ] && psel=$(((psel + ${#PROJECTS[@]} - 1) % ${#PROJECTS[@]})) ;;
+    down | j) [ ${#PROJECTS[@]} -gt 0 ] && psel=$(((psel + 1) % ${#PROJECTS[@]})) ;;
+    [1-9]) [ "$k" -le "${#PROJECTS[@]}" ] || continue; write_claim "${PROJECTS[$((k - 1))]}" false; break ;;
+    '' | $'\n') [ ${#PROJECTS[@]} -gt 0 ] || continue; write_claim "${PROJECTS[$psel]}" false; break ;;
+    n | N)
+      stty "$saved"; printf '\e[?25h\e[H\e[2J'
+      IFS= read -r -p "New project name (empty: back): " name
+      printf '\e[?25l'; stty -echo -icanon 2>/dev/null
+      [ -z "$name" ] && continue
+      if valid_project "$name"; then write_claim "$name" true; break; fi
+      echo "letters, digits, space . _ - ; at most 32"; sleep 1 ;;
+    s | S) break ;;
+    q | Q) finish 0 ;;
+    esac
+  done
+fi
 while true; do
   printf '\e[H\e[2J'
   screen "$sel"
@@ -209,7 +380,13 @@ while true; do
   [1-3]) sel=$((k - 1)); ;&
   '' | $'\n') # enter, or a digit falling through
     [ "$k" = "" ] || [[ $k =~ ^[1-3]$ ]] || continue
+    MODE=now
+    if [ -z "${AGENT_PICKER_NO_LOOPS:-}" ]; then mode_screen "${IDS[$sel]}" || continue; fi
     stty "$saved"; printf '\e[?25h\e[H\e[2J'
+    if [ "$MODE" = loop ]; then
+      if loop_wizard "${IDS[$sel]}"; then finish 0; fi
+      printf '\e[?25l'; stty -echo -icanon 2>/dev/null; continue
+    fi
     launch "${IDS[$sel]}"; finish $?
     ;;
   r) keep=${IDS[$sel]}; load_and_order; for i in "${!IDS[@]}"; do [ "${IDS[$i]}" = "$keep" ] && sel=$i; done ;;
