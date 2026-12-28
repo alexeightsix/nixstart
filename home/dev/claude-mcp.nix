@@ -15,7 +15,7 @@ let
 
   json = pkgs.formats.json { };
 
-  patch = json.generate "claude-mcp.json" { mcpServers = import ../../shared/claude-mcp.nix; };
+  patch = json.generate "claude-mcp.json" { mcpServers = import ../../shared/claude-mcp.nix { inherit pkgs; }; };
 
   claudeJson = "${config.home.homeDirectory}/.claude.json";
 

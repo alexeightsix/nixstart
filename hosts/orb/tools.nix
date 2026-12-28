@@ -20,6 +20,10 @@
     antigravity-cli
     pi-coding-agent
 
+    # A browser for agents to test web apps in: headless, through the
+    # chrome-devtools MCP server (shared/claude-mcp.nix) or Playwright.
+    chromium
+
     # Languages
     python3
     php

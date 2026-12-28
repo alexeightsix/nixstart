@@ -8,7 +8,7 @@ let
   claudeJson = builtins.toJSON {
     hasCompletedOnboarding = true;
     projects."/home/server/dev".hasTrustDialogAccepted = true;
-    mcpServers = import ../../shared/claude-mcp.nix;
+    mcpServers = import ../../shared/claude-mcp.nix { inherit pkgs; };
   };
 
   # The machine that runs the Orbs. The Mac's are ARM. Intel ones are the same on the server
