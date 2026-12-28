@@ -8,6 +8,7 @@
 {
   environment.systemPackages = with pkgs; [
     saved-text # the text double-tap End types on the Mac, for scripts too
+    speak # `speak TEXT`: reads it aloud, offline; agents can use it too
     disbar # hides macOS's Protection Override icon in the menu bar
     itsycal # calendar in the menu bar, with the events of macOS's own Calendar
     git
@@ -79,7 +80,6 @@
       "transmission"
       "vlc"
       "gimp"
-      "visual-studio-code"
       "opencode-desktop"
       "antigravity"
 
@@ -90,6 +90,7 @@
       "capso" # screenshots and screen recording (capso.nix)
       "keepingyouawake" # menu bar switch that keeps the screen on
       "orbstack" # Docker and Linux machines. 2.2.5; updates itself
+      "vorssaint" # menu bar toolkit: keep-awake, system monitor, volume mixer. Updates itself
     ];
   };
 }

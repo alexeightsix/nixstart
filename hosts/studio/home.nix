@@ -67,6 +67,27 @@ in
   xdg.configFile."rex/keys.lua".source = ../../shared/dotfiles/rex/keys.lua;
   xdg.configFile."rex/orbs.lua".source = ../../shared/dotfiles/rex/orbs.lua;
   xdg.configFile."rex/blocks.lua".source = ../../shared/dotfiles/rex/blocks.lua;
+  xdg.configFile."rex/agent-forward.lua".source = ../../shared/dotfiles/rex/agent-forward.lua;
+  xdg.configFile."rex/agent-forward-standard.lua".source = ../../shared/dotfiles/rex/agent-forward-standard.lua;
+
+  # A hand-placed overlay of Rex config (studio-agent-forward.sh) must never stop a switch. With the init.lua.backup
+  # that is already here, Home Manager refuses to back up a plain init.lua ("would be clobbered"), so before it
+  # checks its links the managed link is put back. Nothing happens when no overlay is placed; no .backup is touched.
+  home.activation.removeRexOverlay = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+    rexDir="$HOME/.config/rex"
+    if [ -e "$rexDir/.agent-forward.state" ]; then
+      . "$rexDir/.agent-forward.state"
+      if [ -f "$rexDir/init.lua" ] && [ ! -L "$rexDir/init.lua" ]; then
+        if [ -e "''${OLD_TARGET:-/nonexistent}" ]; then
+          run ln -s "$OLD_TARGET" "$rexDir/.init.lua.link"
+          run mv -f "$rexDir/.init.lua.link" "$rexDir/init.lua"
+        else
+          run rm -f "$rexDir/init.lua"
+        fi
+      fi
+      run rm -f "$rexDir/agent-forward.lua" "$rexDir/agent-forward-standard.lua" "$rexDir/.agent-forward.state" "$rexDir/.agent-forward.snap"
+    fi
+  '';
   # A link out of the store, so an edit applies at once.
   xdg.configFile."orbs/config.toml".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/${import ../../lib/checkout.nix}/hosts/orb/config.toml";

@@ -16,7 +16,7 @@
 5. In Finder, open Google Drive and press **Enable**.
 6. Run `hosts/studio/setup.sh` again. Your music is in `~/Audio`.
 7. In System Settings → Internet Accounts, add Google and leave only **Calendars** on. Open Itsycal and allow it to see your calendars.
-8. In System Settings → Menu Bar → **Menu Bar Controls**, turn off all but Itsycal and KeepingYouAwake.
+8. In System Settings → Menu Bar → **Menu Bar Controls**, turn off all but Itsycal and KeepingYouAwake, and leave **burn-bar** on if it is listed (usage limits of Claude, Codex and Neon).
 9. Open Disbar, click **Allow…** for the two settings files, skip Protection Override, and choose **None** for **All Apps**. Turn on **Open at login**.
 10. On the PS5: Settings → System → Remote Play → turn it on, then **Link Device**. Run `tv ps5-link` and type its code.
 

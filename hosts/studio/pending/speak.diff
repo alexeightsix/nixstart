@@ -1,0 +1,125 @@
+diff --git a/hosts/studio/apps.nix b/hosts/studio/apps.nix
+index e735e4e..910694e 100644
+--- a/hosts/studio/apps.nix
++++ b/hosts/studio/apps.nix
+@@ -8,6 +8,7 @@
+ {
+   environment.systemPackages = with pkgs; [
+     saved-text # the text double-tap End types on the Mac, for scripts too
++    speak # `speak TEXT`: reads it aloud, offline; agents can use it too
+     disbar # hides macOS's Protection Override icon in the menu bar
+     itsycal # calendar in the menu bar, with the events of macOS's own Calendar
+     git
+diff --git a/overlays.nix b/overlays.nix
+index ab944c7..3dd30e2 100644
+--- a/overlays.nix
++++ b/overlays.nix
+@@ -47,6 +47,7 @@ inputs: final: prev: {
+ 
+   disbar = final.callPackage ./packages/disbar { };
+   saved-text = final.callPackage ./packages/saved-text { };
++  speak = final.callPackage ./packages/speak { };
+   healthcheck = final.callPackage ./packages/healthcheck { };
+   move-checkout = final.callPackage ./packages/move-checkout { };
+   rex-float = final.callPackage ./packages/rex-float { };
+diff --git a/packages/speak/default.nix b/packages/speak/default.nix
+new file mode 100644
+index 0000000..1da451e
+--- /dev/null
++++ b/packages/speak/default.nix
+@@ -0,0 +1,63 @@
++# `speak`: reads text aloud on this Mac, offline (speak.sh). The engine is sherpa-onnx's own
++# build (Apache-2.0): nixpkgs' is in no cache and compiles ONNX Runtime. The voice model is
++# Kyutai's Pocket TTS, English (CC BY 4.0). Kokoro in this engine skips digits and unknown words.
++{
++  lib,
++  stdenvNoCC,
++  fetchurl,
++  writeShellApplication,
++}:
++let
++  releases = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
++
++  engine = stdenvNoCC.mkDerivation (finalAttrs: {
++    pname = "sherpa-onnx-bin";
++    version = "2.0.4";
++    src = fetchurl {
++      url = "${releases}/v${finalAttrs.version}/sherpa-onnx-v${finalAttrs.version}-osx-arm64-shared.tar.bz2";
++      hash = "sha256-yQdk+mCxqd805n4ncKQdH1Xn5BLA+KOM9DQVtauOAo4=";
++    };
++    # The program looks for its libraries beside itself.
++    installPhase = ''
++      mkdir -p $out/libexec
++      cp bin/sherpa-onnx-offline-tts lib/*.dylib $out/libexec/
++    '';
++    dontFixup = true; # any change breaks its signature
++    meta = {
++      homepage = "https://github.com/k2-fsa/sherpa-onnx";
++      license = lib.licenses.asl20;
++      sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
++      platforms = [ "aarch64-darwin" ];
++    };
++  });
++
++  model = stdenvNoCC.mkDerivation {
++    pname = "pocket-tts-int8";
++    version = "2026-01-26";
++    src = fetchurl {
++      url = "${releases}/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2";
++      hash = "sha256-9Np8e9Rl97keiRkUh/6QUEOWpR1vC8+U0Hh2M+JlcpM=";
++    };
++    installPhase = ''
++      mkdir $out
++      cp *.onnx *.json LICENSE test_wavs/bria.wav $out/
++    '';
++    dontFixup = true;
++    meta = {
++      homepage = "https://huggingface.co/kyutai/pocket-tts";
++      license = lib.licenses.cc-by-40;
++    };
++  };
++in
++writeShellApplication {
++  name = "speak";
++  text = ''
++    engine=${engine}/libexec/sherpa-onnx-offline-tts
++    model=${model}
++    ${builtins.readFile ./speak.sh}
++  '';
++  meta = {
++    description = "Read text aloud on this Mac, offline";
++    platforms = [ "aarch64-darwin" ];
++  };
++}
+diff --git a/packages/speak/speak.sh b/packages/speak/speak.sh
+new file mode 100644
+index 0000000..557495f
+--- /dev/null
++++ b/packages/speak/speak.sh
+@@ -0,0 +1,26 @@
++# speak TEXT..., or text on standard input: reads it aloud. Ctrl+C stops it.
++# The engine runs with the network denied by macOS, and the sound file is deleted after.
++if [[ $# -gt 0 ]]; then text=$*; else text=$(cat); fi
++
++# Code blocks aren't read; of Markdown's links only the words are.
++text=$(printf '%s\n' "$text" | /usr/bin/awk '/^[[:space:]]*```/ { code = !code; next } !code' |
++  /usr/bin/sed -E 's/\[([^]]*)\]\([^)]*\)/\1/g; s/[`*|#]+/ /g')
++[[ $text =~ [^[:space:]] ]] || { echo "speak: nothing to read" >&2; exit 1; }
++
++umask 077
++tmp=$(/usr/bin/mktemp -d)
++trap '/bin/rm -rf "$tmp"' EXIT
++
++/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$engine" \
++  --pocket-lm-flow="$model/lm_flow.int8.onnx" \
++  --pocket-lm-main="$model/lm_main.int8.onnx" \
++  --pocket-encoder="$model/encoder.onnx" \
++  --pocket-decoder="$model/decoder.int8.onnx" \
++  --pocket-text-conditioner="$model/text_conditioner.onnx" \
++  --pocket-vocab-json="$model/vocab.json" \
++  --pocket-token-scores-json="$model/token_scores.json" \
++  --reference-audio="$model/bria.wav" \
++  --num-threads=2 \
++  --output-filename="$tmp/speech.wav" \
++  -- "$text" >"$tmp/log" 2>&1 || { cat "$tmp/log" >&2; exit 1; }
++/usr/bin/afplay "$tmp/speech.wav"

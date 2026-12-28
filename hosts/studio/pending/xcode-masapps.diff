@@ -1,0 +1,14 @@
+--- a/hosts/studio/apps.nix
++++ b/hosts/studio/apps.nix
+@@ -52,6 +52,11 @@
+       upgrade = false;
+       cleanup = "none";
+     };
++    # Xcode from the Mac App Store (id 497799835), for building AeroSpace
++    # (aerospace-patched.nix). Needs the App Store signed in (nix-darwin also installs the mas formula).
++    masApps = {
++      Xcode = 497799835;
++    };
+     casks = [
+       "tailscale-app" # standalone Tailscale; sign in, name the machine studio
+       "rex-app" # the default terminal; rex-settings.sh puts it on the snapshot channel, and it updates itself

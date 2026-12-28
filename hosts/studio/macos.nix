@@ -64,7 +64,7 @@ _: {
       "com.apple.keyboard.fnState" = false;
       # Clicking beside a scroll bar's handle jumps there, as in GTK.
       AppleScrollerPagingBehavior = true;
-      AppleShowScrollBars = "WhenScrolling";
+      AppleShowScrollBars = "Always";
       # Tab reaches buttons and checkboxes, not only text fields.
       AppleKeyboardUIMode = 2;
       # No animation when windows open or a workspace changes. home.nix also

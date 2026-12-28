@@ -12,6 +12,10 @@ require("orbs")
 -- The blocks that plugins add: prefix + w
 require("blocks")
 
+-- New Agent Tab on a tab that a server hosts: prefix + a, prefix + c, ctrl+shift+t (hand-placed overlay:
+-- agent-forward-standard.lua; undo with studio-agent-forward.sh rollback)
+require("agent-forward-standard")
+
 -- The checklist widget (shared/dotfiles/rex/agent-widgets). It needs a Rex server
 -- 1.1.0-preview.2 or newer; older ones log a warning and skip it.
 require("agentwidgets.plugins")

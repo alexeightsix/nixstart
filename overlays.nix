@@ -47,11 +47,13 @@ inputs: final: prev: {
 
   disbar = final.callPackage ./packages/disbar { };
   saved-text = final.callPackage ./packages/saved-text { };
+  speak = final.callPackage ./packages/speak { };
   healthcheck = final.callPackage ./packages/healthcheck { };
   move-checkout = final.callPackage ./packages/move-checkout { };
   rex-float = final.callPackage ./packages/rex-float { };
   workspace = final.callPackage ./packages/workspace { };
   agent-bell = final.callPackage ./packages/agent-bell { };
+  burn-bar = final.callPackage ./packages/burn-bar { };
   rex-tailnet = final.callPackage ./packages/rex-tailnet { };
   creds = final.callPackage ./packages/creds { };
   tv = final.callPackage ./packages/tv { };

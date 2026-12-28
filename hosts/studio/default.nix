@@ -16,7 +16,9 @@ in
     ./apps.nix
     ./capso.nix
     ./audio.nix
+    ./burn-bar.nix
     ./macos.nix
+    ./neon-usage.nix
     ./orb.nix
     ./rex-tailnet.nix
     ./samsung.nix
