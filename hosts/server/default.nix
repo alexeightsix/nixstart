@@ -19,6 +19,7 @@
     ./brief.nix
     ./orb.nix
     ./agents.nix
+    ./ram-rgb.nix # the RAM lighting follows the dark in Montreal
     (import ../common/creds.nix "server")
     ../common/ssh.nix
     ../common/zsh.nix
