@@ -28,7 +28,7 @@ in
     old=${home}/Library/LaunchAgents/org.local.burn-bar.plist
     if [ -e "$old" ]; then
       echo "burn-bar: removing the hand-installed agent org.local.burn-bar" >&2
-      launchctl bootout gui/$(id -u ${user})/org.local.burn-bar 2>/dev/null || true
+      launchctl bootout "gui/$(id -u ${user})/org.local.burn-bar" 2>/dev/null || true
       rm -f "$old" ${home}/.local/share/burn/burn-bar
       rmdir ${home}/.local/share/burn 2>/dev/null || true
     fi
