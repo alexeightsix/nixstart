@@ -23,6 +23,7 @@ in
     codex # the migrated sessions in ~/.codex: codex resume
     git
     uv # for brief (brief.nix): its summaries, and working on it
+    python3 # agents reach for it for one-off scripts and edits; the orbs have it too
   ]);
 
   # Rex runs in server's user manager, from boot.
