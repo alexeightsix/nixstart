@@ -47,7 +47,7 @@ in
     old=${home}/Library/LaunchAgents/org.local.burn-neon-usage.plist
     if [ -e "$old" ]; then
       echo "neon-usage: removing the hand-installed agent org.local.burn-neon-usage" >&2
-      launchctl bootout gui/$(id -u ${user})/org.local.burn-neon-usage 2>/dev/null || true
+      launchctl bootout "gui/$(id -u ${user})/org.local.burn-neon-usage" 2>/dev/null || true
       rm -f "$old" ${home}/.local/share/burn/neon-usage.sh ${home}/.local/share/burn/neon-usage.jq
       rmdir ${home}/.local/share/burn 2>/dev/null || true
     fi
