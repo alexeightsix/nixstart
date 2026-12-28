@@ -9,7 +9,9 @@ if [[ -r $HOME/Creds/env ]]; then
   while IFS='=' read -r _name _value; do
     [[ $_name == [A-Z]* && -z ${(P)_name} ]] || continue
     case $_name in
-      CLAUDE_CODE_OAUTH_TOKEN) [[ $OSTYPE == darwin* || -f $HOME/.claude/.credentials.json ]] && continue ;;
+      # Only a Claude login of its own counts: the file also holds MCP servers'
+      # logins (mcpOAuth, shared through ~/Creds/home), which are not one.
+      CLAUDE_CODE_OAUTH_TOKEN) [[ $OSTYPE == darwin* ]] || grep -qs '"claudeAiOauth"' $HOME/.claude/.credentials.json && continue ;;
       GH_TOKEN) [[ -f $HOME/.config/gh/hosts.yml ]] && continue ;;
     esac
     export "$_name=$_value"
