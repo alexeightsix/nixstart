@@ -1,0 +1,7 @@
+{
+  "server-context": {
+    "PreInvocation": [
+      { "type": "command", "command": "~/.local/bin/neon-context-hook", "timeout": 5 }
+    ]
+  }
+}

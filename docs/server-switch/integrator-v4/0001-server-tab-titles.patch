@@ -1,0 +1,255 @@
+diff --git a/hosts/server/agents.nix b/hosts/server/agents.nix
+index 3f8c99f..634a65b 100644
+--- a/hosts/server/agents.nix
++++ b/hosts/server/agents.nix
+@@ -1,15 +1,28 @@
+-# What every agent on the server is told: shared/agents.md, machine-wide, for root too. The
+-# Orbs get it in their own prompt (hosts/orb).
++# What every agent on the server is told: shared/agents.md and hosts/server/prompt.md (this
++# machine, and its tabs), machine-wide, for root too. The Orbs get shared/agents.md in their own
++# prompt (hosts/orb), with their own text for being in an orb.
++#
++# Where each agent reads it:
++#   Claude Code   /etc/claude-code/CLAUDE.md                       (managed instructions)
++#   Codex         developer_instructions in /etc/codex/config.toml (managed config)
++#   Antigravity   ~/.gemini/GEMINI.md, its global rules file. It has no file for the whole
++#                 machine, so the user's own is linked to the text, and left alone where it exists.
+ { pkgs, ... }:
+ let
+-  prompt = builtins.readFile ../../shared/agents.md;
++  prompt = builtins.readFile ../../shared/agents.md + "\n" + builtins.readFile ./prompt.md;
++  tab-title = pkgs.callPackage ../../packages/tab-title { };
+ in
+ {
+-  environment.systemPackages = [ pkgs.rex-float ];
++  environment.systemPackages = [
++    pkgs.rex-float
++    tab-title
++  ];
+   environment.etc = {
+     "claude-code/CLAUDE.md".text = prompt;
+-    "codex/config.toml".source = (pkgs.formats.toml { }).generate "codex-config.toml" {
+-      developer_instructions = prompt;
+-    };
++    # A string in JSON is one in TOML too (as in orbs). pkgs.formats.toml would build json2x, a Rust tool, for any new text.
++    "codex/config.toml".source = pkgs.writeText "codex-config.toml" "developer_instructions = ${builtins.toJSON prompt}\n";
++    "agents/server.md".text = prompt;
+   };
++  # `L`: made where there is none, never over a file of the user's own.
++  systemd.tmpfiles.rules = [ "L /home/server/.gemini/GEMINI.md - - - - /etc/agents/server.md" ];
+ }
+diff --git a/hosts/server/prompt.md b/hosts/server/prompt.md
+new file mode 100644
+index 0000000..bc3422b
+--- /dev/null
++++ b/hosts/server/prompt.md
+@@ -0,0 +1,9 @@
++## This machine: the server
++
++You run on the server (`hostname` prints `server`), not in an orb. Rex and the orbs run here too, so use `rex` and `orbs` directly, with no ssh. Your tab is a window of a Rex session, and Rex sets `REX_BLOCK` to your pane.
++
++- Keep your tab title current. Set it when you start, in a few words (at most 40 characters, like `fix login redirect`), and set it again whenever what you are doing changes (a new task, a wider or narrower scope, debugging turning into review): `tab-title set "TITLE"`. If someone named the tab by hand, it answers `kept` and changes nothing: leave it. `tab-title clear` gives the tab its own name back. Don't use `rex window rename` for this, and never rename an orb's tab: that renames the orb (`tab-title` refuses them). Where it says this is not a Rex tab, skip it.
++
++- In your first reply of a session, say in one short sentence that you loaded these instructions (and your memory, if you have any). Then answer.
++
++- Before a task read `~/.cache/orbs/pain-points/` (the orbs see it as `/var/cache/shared`). When something hurts (a failing command, a missing tool, a wrong instruction, a flaky step, a workaround), write it down before moving on, even if solved: one file `pain-points/$(date +%F)-$(hostname)-SLUG.md` with what you tried, the exact error, the fix, and what should change. No secrets. Never edit another agent's note; add a new one.
+diff --git a/packages/tab-title/default.nix b/packages/tab-title/default.nix
+new file mode 100644
+index 0000000..6efe317
+--- /dev/null
++++ b/packages/tab-title/default.nix
+@@ -0,0 +1,28 @@
++# tab-title: an agent in a tab of the server's Rex names that tab (hosts/server/agents.nix tells it to).
++# A name someone typed on the tab wins. Not for orbs: their tabs are named by the Orbs block.
++{
++  lib,
++  runCommand,
++  makeWrapper,
++  bash,
++  coreutils,
++  gnused,
++  gawk,
++  jq,
++  util-linux,
++}:
++runCommand "tab-title"
++  {
++    nativeBuildInputs = [ makeWrapper ];
++    meta = {
++      description = "Name the Rex tab an agent runs in, unless someone named it";
++      mainProgram = "tab-title";
++      platforms = lib.platforms.linux;
++    };
++  }
++  ''
++    install -Dm755 ${./tab-title} $out/bin/tab-title
++    substituteInPlace $out/bin/tab-title --replace-fail '#!/usr/bin/env bash' '#!${lib.getExe bash}'
++    # rex comes from the PATH of the tab, as the version of the server that runs it.
++    wrapProgram $out/bin/tab-title --prefix PATH : ${lib.makeBinPath [ coreutils gnused gawk util-linux jq ]}
++  ''
+diff --git a/packages/tab-title/tab-title b/packages/tab-title/tab-title
+new file mode 100755
+index 0000000..866fb09
+--- /dev/null
++++ b/packages/tab-title/tab-title
+@@ -0,0 +1,80 @@
++#!/usr/bin/env bash
++# tab-title: names the Rex tab this program runs in, for what the agent is doing now. For tabs
++# that are not orbs (an agent in a tab of the server's Rex); an orb's tab is named through the
++# Orbs block, `orbsctl set_title`, and renaming it would rename the orb, so this refuses it.
++#
++#   tab-title set TITLE    a few words, at most 40 characters: `fix login redirect`
++#   tab-title clear        give the tab its own name back
++#   tab-title status       what the tab is called, and whether someone named it
++#
++# A title that someone typed on the tab wins: then set and clear change nothing and say `kept`.
++# That is told by what this program last gave the tab (in $XDG_STATE_HOME/tab-title): a name that
++# is neither that nor the tab's own was typed. Typing the tab's own name back (`Window xxxxxxxx`)
++# hands the tab back. Needs REX_BLOCK, which Rex sets in every terminal it opens.
++set -u
++MAX=40
++STATE=${XDG_STATE_HOME:-$HOME/.local/state}/tab-title
++die() { echo "tab-title: $*" >&2; exit 1; }
++usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
++
++cmd=${1:-}
++case $cmd in
++set) shift; [ $# -ge 1 ] || die "set needs a title"; title="$*" ;;
++clear | status) title= ;;
++-h | --help | help) usage; exit 0 ;;
++*) usage >&2; exit 2 ;;
++esac
++[ -n "${REX_BLOCK:-}" ] || die "this is not a Rex tab (REX_BLOCK is not set)"
++
++# What the tab is made of: its window and session, and the label of each pane in it.
++info=$(rex block inspect "$REX_BLOCK" 2>&1) || die "cannot look at $REX_BLOCK: $info"
++field() { sed -n "s/^$1: *//p" <<<"$2" | head -1; }
++win=$(field window "$info"); ses=$(field session "$info")
++[ -n "$win" ] && [ -n "$ses" ] || die "no window or session for $REX_BLOCK"
++winfo=$(rex window inspect -s "$ses" "$win" 2>&1) || die "cannot look at $win: $winfo"
++label=$(field label "$winfo")
++if awk '$2 ~ /^orb-/ || $3 == "dev.orbs.orbs" { found = 1 } END { exit !found }' < <(sed -n '/^BLOCK/,$p' <<<"$winfo" | tail -n +2); then
++  die "this tab is an orb's: use the Orbs block (orbsctl set_title), renaming it would rename the orb"
++fi
++
++id=${win#window:}
++own="Window ${id: -8}" # what Rex calls a window nobody named
++mkdir -p "$STATE" && chmod 700 "$STATE" || die "cannot write $STATE"
++file=$STATE/$id
++exec 9>"$file.lock" && flock -w 10 9 || die "another tab-title is running for this tab"
++applied=$(cat "$file" 2>/dev/null || true)
++
++# Who named the tab now: "own" (nobody), "agent" (what this program set) or "manual" (someone typed it).
++if [ -z "$label" ] || [ "$label" = "$own" ]; then who=own
++elif [ -n "$applied" ] && [ "$label" = "$applied" ]; then who=agent
++else who=manual; fi
++[ "$who" = own ] && [ -n "$applied" ] && rm -f "$file" # the tab was handed back
++
++case $cmd in
++status) echo "tab: ${label:-$own} ($who)"; exit 0 ;;
++esac
++if [ "$who" = manual ]; then
++  echo "kept: the tab is named \"$label\" by hand; nothing changed. Leave it; set a title again only after the name is cleared."
++  exit 0
++fi
++
++if [ "$cmd" = set ]; then
++  title=$(printf %s "$title" | tr "[:cntrl:]" " " | sed -e "s/^ *//" -e "s/ *$//")
++  [ -n "$title" ] || cmd=clear # an empty title gives the name back
++fi
++
++if [ "$cmd" = clear ]; then
++  rex window rename -s "$ses" "$win" "$own" >/dev/null || die "rename failed"
++  rm -f "$file"
++  echo "cleared: the tab is called $own"
++  exit 0
++fi
++
++[ "${#title}" -le $MAX ] || title="${title:0:$((MAX - 1))}…"
++# Written first: a name typed in between is then still told from this one.
++printf '%s' "$title" > "$file.tmp" && mv "$file.tmp" "$file" || die "cannot write $file"
++if ! rex window rename -s "$ses" "$win" "$title" >/dev/null; then
++  [ -n "$applied" ] && printf '%s' "$applied" > "$file" || rm -f "$file"
++  die "rename failed"
++fi
++echo "set: $title"
+diff --git a/packages/tab-title/tests/run.sh b/packages/tab-title/tests/run.sh
+new file mode 100755
+index 0000000..0897698
+--- /dev/null
++++ b/packages/tab-title/tests/run.sh
+@@ -0,0 +1,74 @@
++#!/usr/bin/env bash
++# Runs tab-title against a throwaway Rex server (own socket, HOME and state): no other Rex, no real tab.
++#   tests/run.sh REX_BINARY TAB_TITLE
++set -uo pipefail
++REX=${1:?usage: run.sh REX_BINARY TAB_TITLE}; TT=$(readlink -f "${2:?}")
++T=$(mktemp -d); chmod 700 "$T"
++export HOME=$T/home XDG_RUNTIME_DIR=$T/run XDG_CONFIG_HOME=$T/cfg XDG_STATE_HOME=$T/st XDG_DATA_HOME=$T/data XDG_CACHE_HOME=$T/cache
++export REX_SERVER=unix://$T/s.sock PATH="$(dirname "$REX"):$PATH"
++unset REX_SESSION REX_BLOCK REX_CLIENT
++mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME"; chmod 700 "$XDG_RUNTIME_DIR"
++: > "$T/init.lua"
++"$REX" server run --listen "$REX_SERVER" --state-dir "$T/state" --config "$T/init.lua" --restore=false > "$T/server.log" 2>&1 & SRV=$!
++trap 'kill $SRV 2>/dev/null; wait 2>/dev/null; rm -rf "$T"' EXIT
++for i in $(seq 50); do [[ -S $T/s.sock ]] && break; sleep 0.2; done
++[[ -S $T/s.sock ]] || { echo "server did not start"; cat "$T/server.log"; exit 2; }
++
++fail=0
++ok() { echo "ok   $1"; }
++bad() { echo "FAIL $1"; fail=$((fail + 1)); }
++eq() { [[ "$2" == "$3" ]] && ok "$1" || bad "$1: got [$2] want [$3]"; }
++has() { [[ "$2" == *"$3"* ]] && ok "$1" || bad "$1: got [$2] want it to contain [$3]"; }
++
++rex new Test >/dev/null 2>&1
++rex run -s Test --label agents --focus=false -- bash --norc >/dev/null; sleep 1   # a tab like the picker's
++B=$(rex block ls -s Test | awk '$4=="agents"{print $1" "$2}'); BID=$(rex block ls -s Test | awk '$4=="agents"{print $2}')
++FULL=$(rex block inspect -s Test "$BID" | sed -n 's/^block: //p')
++WIN=$(rex block inspect -s Test "$BID" | sed -n 's/^window: //p')
++OWN="Window ${WIN: -8}"
++label() { rex window inspect -s Test "$WIN" | sed -n 's/^label: //p'; }
++tt() { REX_BLOCK=$FULL "$TT" "$@" 2>&1; }
++
++eq "a new tab has Rex's own name" "$(label)" "$OWN"
++echo "-- in the tab itself (REX_BLOCK set by Rex)"
++printf '%s' "$TT set 'first title' > $T/in-tab.out 2>&1" | rex send -s Test -b agents; rex send-key -s Test -b agents enter; sleep 3
++eq "set from inside the tab renames it" "$(label)" "first title"
++has "…and says so" "$(cat "$T/in-tab.out")" "set: first title"
++
++echo "-- agent titles"
++tt status | grep -q "(agent)" && ok "status says agent" || bad "status: $(tt status)"
++tt set "second title" >/dev/null; eq "a newer agent title replaces the first" "$(label)" "second title"
++tt set "$(printf "x%.0s" $(seq 60))" >/dev/null; l=$(label); eq "a long title is cut to 40" "${#l}" "40"
++tt set "line one
++line two" >/dev/null; eq "control characters become spaces" "$(label)" "line one line two"
++
++echo "-- a title typed on the tab wins"
++rex window rename -s Test "$WIN" "VS Code via Nix"
++out=$(tt set "agent wants this"); has "set says kept" "$out" "kept"
++eq "the typed title stays" "$(label)" "VS Code via Nix"
++out=$(tt clear); has "clear says kept" "$out" "kept"; eq "…and keeps it" "$(label)" "VS Code via Nix"
++tt status | grep -q "(manual)" && ok "status says manual" || bad "status: $(tt status)"
++sleep 1; eq "still kept later" "$(label)" "VS Code via Nix"
++rex window rename -s Test "$WIN" "line one line two"   # someone types exactly what the agent last set
++out=$(tt set "after retype"); eq "the title the agent last set, typed again, is the agent's own" "$(label)" "after retype"
++
++echo "-- handing the tab back"
++rex window rename -s Test "$WIN" "typed again"
++tt set "blocked" >/dev/null; eq "typed again is kept" "$(label)" "typed again"
++rex window rename -s Test "$WIN" "$OWN"
++tt set "agents may name it again" >/dev/null; eq "typing Rex's own name back hands the tab over" "$(label)" "agents may name it again"
++tt clear >/dev/null; eq "clear gives Rex's own name back" "$(label)" "$OWN"
++tt set "" >/dev/null; eq "an empty title is clear" "$(label)" "$OWN"
++
++echo "-- never an orb's tab, never outside Rex"
++rex run -s Test --label orb-fake --focus=false -- sleep 60 >/dev/null; sleep 1
++OB=$(rex block ls -s Test | awk '$4=="orb-fake"{print $2}'); OFULL=$(rex block inspect -s Test "$OB" | sed -n 's/^block: //p')
++OWIN=$(rex block inspect -s Test "$OB" | sed -n 's/^window: //p')
++before=$(rex window inspect -s Test "$OWIN" | sed -n 's/^label: //p')
++out=$(REX_BLOCK=$OFULL "$TT" set "rename the orb" 2>&1); has "an orb's tab is refused" "$out" "orbsctl set_title"
++eq "…and its label is untouched" "$(rex window inspect -s Test "$OWIN" | sed -n 's/^label: //p')" "$before"
++out=$(env -u REX_BLOCK "$TT" set x 2>&1); has "outside Rex it says so" "$out" "not a Rex tab"
++"$TT" frobnicate >/dev/null 2>&1; eq "an unknown command exits 2" "$?" "2"
++
++echo
++[[ $fail -eq 0 ]] && { echo "all passed"; exit 0; } || { echo "$fail FAILED"; exit 1; }

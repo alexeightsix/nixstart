@@ -1,0 +1,522 @@
+diff --git a/packages/agent-picker/agent-picker b/packages/agent-picker/agent-picker
+index 041ac6d..283afe1 100755
+--- a/packages/agent-picker/agent-picker
++++ b/packages/agent-picker/agent-picker
+@@ -4,7 +4,9 @@
+ # (its /usage.json); anything burn does not report is shown as "unavailable", never guessed.
+ # Needs bash, curl and jq. No network write, no credentials read.
+ #
+-#   agent-picker             interactive; runs the agent as a child, so the caller's shell follows
++#   agent-picker             interactive; runs the agent as a child, so the caller's shell follows.
++#                            Three boxes side by side (one per agent, most remaining first) when the terminal is wide
++#                            enough, else a list. A single click on a box or a row starts that agent; keys work too.
+ #   agent-picker --render    print the screen once and exit (no keys, no launch)
+ #   agent-picker --then-shell  after the agent ends, or on q, become a shell (for a tab whose command this is)
+ #   agent-picker --help
+@@ -16,6 +18,9 @@
+ #   AGENT_PICKER_DRY=1    print the command instead of running it
+ #   AGENT_PICKER_SHELL    the shell for --then-shell (default $SHELL, else sh)
+ #   AGENT_PICKER_NOW      epoch seconds, for tests
++#   AGENT_PICKER_COLS/ROWS  the screen size when this is not a terminal (--render), default 80x24
++#   AGENT_PICKER_MOUSE=0  no mouse: keys only
++#   AGENT_PICKER_CONTEXT  a short read-only label shown beside the title (what this tab is for); never interpreted
+ #   NO_COLOR              no colours
+ 
+ set -u
+@@ -31,7 +36,7 @@ case "${1:-}" in
+ --then-shell) THEN_SHELL=1; shift ;;
+ esac
+ case "${1:-}" in
+--h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
++-h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+ esac
+ 
+ if [ -n "${NO_COLOR:-}" ] || [ ! -t 1 ] && [ -z "${AGENT_PICKER_COLOR:-}" ]; then
+@@ -44,11 +49,24 @@ now() { echo "${AGENT_PICKER_NOW:-$(date +%s)}"; }
+ 
+ SNAP=
+ LOADERR=
++# The cache is only ever a COPY of a snapshot burn really gave, kept to show (labelled, with its age) when burn cannot be reached
++# right now, for instance in an orb that was just restored and whose tailnet is not up yet. Nothing in it is made up.
++CACHE=${AGENT_PICKER_CACHE:-${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/agent-picker}/usage.json
++CACHE_MAX=${AGENT_PICKER_CACHE_MAX:-21600} # seconds after which a cached copy is not shown at all
+ load() {
+   SNAP= LOADERR=
+-  local raw
++  local raw rc why t
+   case $URL in
+-  http://* | https://*) raw=$(curl -fsS -m 4 "$URL" 2>&1) || { LOADERR="burn unreachable"; return; } ;;
++  http://* | https://*)
++    raw=$(curl -fsS -m "${AGENT_PICKER_TIMEOUT:-4}" "$URL" 2>/dev/null); rc=$?
++    # a first connection over a relay can be slow: one more try, longer, only for a timeout
++    [ $rc -eq 28 ] && { raw=$(curl -fsS -m "${AGENT_PICKER_RETRY_TIMEOUT:-10}" "$URL" 2>/dev/null); rc=$?; }
++    if [ $rc -ne 0 ]; then
++      case $rc in
++      6) why="its name does not resolve" ;; 7) why="connection refused" ;; 28) why="timed out" ;; 22) why="burn answered an error" ;;
++      35 | 51 | 58 | 60) why="a TLS error" ;; *) why="curl $rc" ;; esac
++      LOADERR="burn unreachable: $why"; use_cache; return
++    fi ;;
+   *) raw=$(cat "$URL" 2>/dev/null) || { LOADERR="snapshot file unreadable"; return; } ;;
+   esac
+   if ! jq -e '.agents | type == "array"' >/dev/null 2>&1 <<<"$raw"; then
+@@ -56,8 +74,18 @@ load() {
+     return
+   fi
+   SNAP=$raw
++  case $URL in http://* | https://*) { mkdir -p "$(dirname "$CACHE")" && printf '%s' "$raw" > "$CACHE.tmp.$$" && mv -f "$CACHE.tmp.$$" "$CACHE"; } 2>/dev/null || rm -f "$CACHE.tmp.$$" 2>/dev/null ;; esac
+ }
+-load_and_order() { load; order; }
++use_cache() { # after a failed fetch: the last real snapshot, if recent enough, shown with its age and why it is old
++  local raw at t
++  [ -r "$CACHE" ] || return 0; raw=$(cat "$CACHE" 2>/dev/null) || return 0
++  jq -e '.agents | type == "array"' >/dev/null 2>&1 <<<"$raw" || return 0
++  at=$(jq -r '.generatedAt // empty' <<<"$raw"); t=$(date -d "$at" +%s 2>/dev/null) || return 0
++  [ $(($(now) - t)) -le "$CACHE_MAX" ] || return 0
++  SNAP=$raw; CACHED="last good copy, ${LOADERR#burn unreachable: }"
++}
++CACHED=
++load_and_order() { CACHED=; load; order; }
+ 
+ # Most remaining first: an agent is ranked by its most constrained limit as displayed (100 minus the
+ # used percent shown), the highest on top. An agent with no usage figure at all goes last, in the
+@@ -143,22 +171,152 @@ freshness() {
+   local at t age
+   at=$(jq -r '.generatedAt // empty' <<<"$SNAP"); t=$(date -d "$at" +%s 2>/dev/null) || { echo "${D}snapshot age unknown${R}"; return; }
+   age=$(($(now) - t))
+-  if [ "$age" -gt "$STALE" ]; then echo "${Y}usage snapshot is $((age / 60))m old${R}"; else echo "${D}usage as of $((age < 0 ? 0 : age))s ago${R}"; fi
++  if [ -n "$CACHED" ]; then echo "${Y}burn unreachable now ($CACHED): figures are from $((age / 60))m ago${R}"
++  elif [ "$age" -gt "$STALE" ]; then echo "${Y}usage snapshot is $((age / 60))m old${R}"; else echo "${D}usage as of $((age < 0 ? 0 : age))s ago${R}"; fi
+ }
+ 
+-screen() { # selected index
+-  local sel=$1 i id mark
+-  echo "${B}Start an agent${R}   $(freshness)"
+-  echo
++# ---------------------------------------------------------------------------------------------------------------
++# Screen. One function per layout builds the whole screen as lines (SCR) and the clickable regions (HIT_*), so what
++# is drawn and what a click means can never disagree. Wide: three boxes. Narrow or short: the list.
++MINBOX=24 GAP=2
++ROWS=24 COLS=80
++screen_size() {
++  local r c
++  if [ -n "${AGENT_PICKER_COLS:-}" ]; then COLS=$AGENT_PICKER_COLS; ROWS=${AGENT_PICKER_ROWS:-24}
++  elif [ -t 0 ]; then read -r r c < <(stty size 2>/dev/null) && { ROWS=$r; COLS=$c; }; fi
++  [[ $COLS =~ ^[0-9]+$ ]] && [ "$COLS" -ge 1 ] || COLS=80
++  [[ $ROWS =~ ^[0-9]+$ ]] && [ "$ROWS" -ge 1 ] || ROWS=24
++}
++rep() { local n=$1 ch=$2 out=; while [ "$n" -gt 0 ]; do out+=$ch; n=$((n - 1)); done; printf %s "$out"; }
++bar_w() { # used percent, width -> cells
++  local p=$1 w=$2 n i out=
++  n=$(((p * w + 50) / 100)); [ "$n" -gt "$w" ] && n=$w; [ "$n" -lt 0 ] && n=0
++  for ((i = 0; i < w; i++)); do [ $i -lt $n ] && out+="█" || out+="░"; done; printf %s "$out"
++}
++wrap_lines() { # style text width -> "style<TAB>line" per wrapped line
++  local st=$1 line; while IFS= read -r line; do printf '%s\t%s\n' "$st" "$line"; done < <(printf '%s\n' "$2" | fold -s -w "$3")
++}
++# What one agent's box says, as "style<TAB>text" lines of at most $2 characters. The same facts as usage_lines,
++# never more: unavailable stays unavailable, a figure measured on another machine says so, sign-in is not claimed.
++box_content() {
++  local id=$1 tw=$2 st rows why host fresh t age label used reset active bw
++  if [ -z "$SNAP" ]; then wrap_lines w "usage unavailable" "$tw"; wrap_lines d "($LOADERR)" "$tw"; return; fi
++  st=$(jq -r --arg id "$id" '[.agents[] | select(.id == $id)] | if length == 0 then "missing" else .[0].status // "unknown" end' <<<"$SNAP")
++  if [ "$st" = missing ]; then wrap_lines w "usage unavailable" "$tw"; wrap_lines d "(burn does not report it)" "$tw"; return; fi
++  rows=$(jq -r --arg id "$id" '
++    .agents[] | select(.id == $id) | .limits[]? | select((.usedPercent | type) == "number") |
++    [ ((.group // .name // "limit") + (if (.scope // "") != "" and .scope != $id then " " + .scope else "" end)),
++      (.usedPercent | floor | tostring), (.resetsAt // ""), ((.active // true) | tostring) ] | @tsv' <<<"$SNAP")
++  if [ -z "$rows" ]; then
++    why=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | (.error // .warnings[0]? // "")' <<<"$SNAP")
++    wrap_lines w "usage unavailable" "$tw"; wrap_lines d "(burn status: $st${why:+; $why})" "$tw"
++  else
++    bw=$((tw - 5)); [ "$bw" -lt 4 ] && bw=4
++    while IFS=$'\t' read -r label used reset active; do
++      st2=n; [ "$active" = false ] && st2=d
++      printf '%s\t%s\n' "$st2" "${label:0:$tw}"
++      printf '%s\t%s %3d%%\n' "$st2" "$(bar_w "$used" "$bw")" "$used"
++      [ -n "$reset" ] && printf 'd\tresets %s\n' "$(until_text "$reset")"
++    done <<<"$rows"
++    [ "$st" = partial ] && wrap_lines d "(burn: partial data)" "$tw"
++  fi
++  host=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | (.source.method // "") | capture("in (?<h>[A-Za-z0-9_.-]+)'"'"'s login session").h // empty' <<<"$SNAP" 2>/dev/null)
++  if [ -n "$host" ]; then case $host in "$(hostname -s 2>/dev/null)" | server | localhost) host= ;; esac; fi
++  if [ -n "$host" ]; then
++    fresh=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | .source.freshAt // empty' <<<"$SNAP"); age=
++    if [ -n "$fresh" ] && t=$(date -d "$fresh" +%s 2>/dev/null); then age=", $((($(now) - t) / 60))m ago"; fi
++    wrap_lines d "usage measured on ${host^}$age, not on this machine" "$tw"
++    wrap_lines w "start here: sign-in not verified" "$tw"; wrap_lines d "(enter tries it; the agent asks if it must log in)" "$tw"
++  fi
++}
++style() { # style text -> text with colour for the style
++  case $1 in t) printf '%s%s%s' "$B" "$2" "$R" ;; d) printf '%s%s%s' "$D" "$2" "$R" ;; w) printf '%s%s%s' "$Y" "$2" "$R" ;; *) printf %s "$2" ;; esac
++}
++HIT_MODE=none; declare -a HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=(); SCR=()
++footer() { # layout -> one line that fits the terminal
++  local n=${#IDS[@]} t
++  if [ "$1" = boxes ]; then
++    for t in "most remaining first · click a box or press 1-$n · ←/→ choose · enter start · r refresh · q shell" "click a box · 1-$n · ←/→ · enter · r refresh · q shell" "click · 1-$n · ←/→ · r · q"; do [ ${#t} -le "$COLS" ] && break; done
++  else
++    for t in "most remaining first · click a row · ↑/↓ or 1-$n choose · enter start · r refresh · q shell" "click a row · ↑/↓ · 1-$n · enter · r refresh · q shell" "click · ↑/↓ · 1-$n · r · q"; do [ ${#t} -le "$COLS" ] && break; done
++  fi
++  printf '%s%s%s' "$D" "$t" "$R"
++}
++widest() { local l m=0 p; for l in "${SCR[@]}"; do p=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$l"); [ ${#p} -gt $m ] && m=${#p}; done; echo $m; }
++build_boxes() { # selected index; sets SCR and the regions
++  local sel=$1 n=${#IDS[@]} bw tw lm i id r h=0 maxh=0 line top bot v tl tr bl br hz x0 y0=3
++  bw=$(((COLS - 2 - GAP * (n - 1)) / n)); [ "$bw" -gt 34 ] && bw=34; tw=$((bw - 4))
++  local -a content=() cnt=()
++  for i in "${!IDS[@]}"; do id=${IDS[$i]}
++    mapfile -t "cont_$i" < <(box_content "$id" "$tw"); local -n ref="cont_$i"; cnt[$i]=${#ref[@]}; [ "${cnt[$i]}" -gt "$maxh" ] && maxh=${cnt[$i]}; unset -n ref
++  done
++  # title, a blank line, the content: the box is as tall as its longest content
++  h=$((maxh + 4)); lm=$(((COLS - (bw * n + GAP * (n - 1))) / 2)); [ "$lm" -lt 0 ] && lm=0
++  SCR=("${B}Start an agent${R}${AGENT_PICKER_CONTEXT:+  ${D}· ${AGENT_PICKER_CONTEXT:0:40}${R}}   $(freshness)" "")
++  HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=()
++  for i in "${!IDS[@]}"; do x0=$((lm + i * (bw + GAP) + 1)); HIT_X0[$i]=$x0; HIT_X1[$i]=$((x0 + bw - 1)); HIT_Y0[$i]=$y0; HIT_Y1[$i]=$((y0 + h - 1)); done
++  for ((r = 0; r < h; r++)); do
++    line=$(rep "$lm" " ")
++    for i in "${!IDS[@]}"; do
++      id=${IDS[$i]}; local -n ref="cont_$i"
++      if [ "$i" = "$sel" ]; then tl=┏ tr=┓ bl=┗ br=┛ hz=━ v=┃; else tl=┌ tr=┐ bl=└ br=┘ hz=─ v=│; fi
++      if [ $r -eq 0 ]; then seg="$tl$(rep $((bw - 2)) "$hz")$tr"
++      elif [ $r -eq $((h - 1)) ]; then seg="$bl$(rep $((bw - 2)) "$hz")$br"
++      else
++        local txt= stl=n
++        if [ $r -eq 1 ]; then if [ "$i" = "$sel" ]; then txt="▶ $((i + 1)) ${TITLE[$id]}"; else txt="  $((i + 1)) ${TITLE[$id]}"; fi; stl=t
++        elif [ $r -ge 3 ] && [ $((r - 3)) -lt "${cnt[$i]}" ]; then IFS=$'\t' read -r stl txt <<<"${ref[$((r - 3))]}"; fi
++        local pad=$((tw - ${#txt})); [ "$pad" -lt 0 ] && pad=0
++        seg="$v $(style "$stl" "$txt")$(rep "$pad" " ") $v"
++      fi
++      unset -n ref; [ "$i" = "$sel" ] && seg="$B$seg$R"
++      line+=$seg; [ "$i" -lt $((n - 1)) ] && line+=$(rep "$GAP" " ")
++    done
++    SCR+=("$line")
++  done
++  SCR+=("" "$(footer boxes)")
++  HIT_MODE=boxes
++}
++build_list() { # selected index; the one-column layout, one row range per agent
++  local sel=$1 i id mark l r=3
++  SCR=("${B}Start an agent${R}${AGENT_PICKER_CONTEXT:+  ${D}· ${AGENT_PICKER_CONTEXT:0:40}${R}}   $(freshness)" ""); HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=()
+   for i in "${!IDS[@]}"; do
+-    id=${IDS[$i]}
++    id=${IDS[$i]}; HIT_Y0[$i]=$((${#SCR[@]} + 1)); HIT_X0[$i]=1; HIT_X1[$i]=$COLS
+     if [ "$i" -eq "$sel" ]; then mark="${I}> $((i + 1)) ${TITLE[$id]}${R}"; else mark="  $((i + 1)) ${B}${TITLE[$id]}${R}"; fi
+-    echo "$mark"
+-    usage_lines "$id"
+-    echo
++    SCR+=("$mark"); while IFS= read -r l; do SCR+=("$l"); done < <(usage_lines "$id")
++    HIT_Y1[$i]=$((${#SCR[@]} + 1)); SCR+=("")
++  done
++  SCR+=("$(footer list)")
++  HIT_MODE=list
++}
++build_stack() { # selected index; for terminals too narrow for the list: one wrapped column, nothing cut off
++  local sel=$1 i id tw stl txt
++  tw=$((COLS - 4)); [ "$tw" -lt 10 ] && tw=10
++  SCR=("${B}Start an agent${R}" "${AGENT_PICKER_CONTEXT:+${D}${AGENT_PICKER_CONTEXT:0:$((COLS - 1))}${R}}"); HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=()
++  [ -z "${AGENT_PICKER_CONTEXT:-}" ] && SCR=("${B}Start an agent${R}")
++  for i in "${!IDS[@]}"; do
++    id=${IDS[$i]}; HIT_Y0[$i]=$((${#SCR[@]} + 1)); HIT_X0[$i]=1; HIT_X1[$i]=$COLS
++    if [ "$i" -eq "$sel" ]; then SCR+=("${I}> $((i + 1)) ${TITLE[$id]}${R}"); else SCR+=("  $((i + 1)) ${B}${TITLE[$id]}${R}"); fi
++    while IFS=$'\t' read -r stl txt; do SCR+=("  $(style "$stl" "$txt")"); done < <(box_content "$id" "$tw")
++    HIT_Y1[$i]=${#SCR[@]}; SCR+=("")
+   done
+-  echo "${D}most remaining first · ↑/↓ or 1-3 choose · enter start · r refresh · q shell${R}"
++  SCR+=("${D}click · ↑/↓ · 1-${#IDS[@]} · r · q${R}"); HIT_MODE=stack
++}
++build_screen() { # selected index: boxes when they fit, else the list when it fits, else one wrapped column
++  local n=${#IDS[@]} need
++  need=$((MINBOX * n + GAP * (n - 1) + 2))
++  if [ "$COLS" -ge "$need" ]; then
++    build_boxes "$1"; [ "$ROWS" -ge $((${#SCR[@]} + 1)) ] && return
++  fi
++  build_list "$1"; [ "$(widest)" -le "$COLS" ] && return
++  build_stack "$1"
++}
++hit() { # x y -> index of the agent under that cell, or -1
++  local i; for i in "${!IDS[@]}"; do
++    [ "$2" -ge "${HIT_Y0[$i]}" ] && [ "$2" -le "${HIT_Y1[$i]}" ] && [ "$1" -ge "${HIT_X0[$i]}" ] && [ "$1" -le "${HIT_X1[$i]}" ] && { echo "$i"; return; }
++  done; echo -1
+ }
++draw() { local l; build_screen "$1"; printf '\e[H\e[2J'; for l in "${SCR[@]}"; do printf '%s\e[K\r\n' "$l"; done; }
+ 
+ launch() { # id
+   local id=$1
+@@ -167,9 +325,11 @@ launch() { # id
+   # shellcheck disable=SC2086
+   ${CMD[$id]}
+ }
+-
++MOUSE_ON=
++ui_on() { printf '\e[?25l'; if [ "${AGENT_PICKER_MOUSE:-1}" != 0 ]; then printf '\e[?1000h\e[?1006h'; MOUSE_ON=1; fi; }
++ui_off() { [ -n "$MOUSE_ON" ] && printf '\e[?1006l\e[?1000l'; MOUSE_ON=; printf '\e[?25h'; }
+ finish() { # exit status: end here, or become a shell when this is the command of a tab
+-  stty "$saved" 2>/dev/null; printf "\e[?25h"
++  ui_off; stty "$saved" 2>/dev/null
+   if [ -n "$THEN_SHELL" ]; then
+     local sh=${AGENT_PICKER_SHELL:-${SHELL:-sh}}
+     if [ -n "${AGENT_PICKER_DRY:-}" ]; then echo "would run shell: $sh"; exit "$1"; fi
+@@ -180,40 +340,69 @@ finish() { # exit status: end here, or become a shell when this is the command o
+ saved=
+ 
+ if [ "${1:-}" = "--render" ]; then
+-  load_and_order; screen -1; exit 0
++  screen_size; load_and_order; build_screen -1; printf '%s\n' "${SCR[@]}"; exit 0
+ fi
+-
+ if [ ! -t 0 ] || [ ! -t 1 ]; then
+   # Not a terminal: nothing to choose with. Show the options and leave.
+-  load_and_order; screen -1; exit 0
++  screen_size; load_and_order; build_screen -1; printf '%s\n' "${SCR[@]}"; exit 0
+ fi
+ 
+-sel=0
+-load_and_order
+-saved=$(stty -g)
+-trap 'stty "$saved" 2>/dev/null; printf "\e[?25h"' EXIT
+-printf '\e[?25l'
+-while true; do
+-  printf '\e[H\e[2J'
+-  screen "$sel"
+-  IFS= read -rsn1 k || break
+-  if [ "$k" = $'\e' ]; then
+-    IFS= read -rsn2 -t 0.05 rest || rest=
+-    case $rest in
+-    '[A') k=up ;; '[B') k=down ;; *) k=q ;;
++# One key or mouse event: sets K to up/down/left/right/enter/esc/tick/ignore/mouse/the character, and MB MX MY MF for a mouse event.
++read_input() {
++  local c c2 ch seq body rc
++  IFS= read -rsn1 -t 0.25 c; rc=$?
++  if [ $rc -gt 128 ]; then K=tick; return 0; fi        # timeout, or a signal (resize)
++  [ $rc -ne 0 ] && return 1                              # end of input
++  if [ "$c" = $'\e' ]; then
++    IFS= read -rsn1 -t 0.05 c2 || { K=esc; return 0; }
++    case $c2 in
++    '[')
++      seq=; while IFS= read -rsn1 -t 0.05 ch; do seq+=$ch; case $ch in [@-~]) break ;; esac; done
++      case $seq in
++      A) K=up ;; B) K=down ;; C) K=right ;; D) K=left ;; Z) K=backtab ;;
++      '<'*[Mm])
++        MF=${seq: -1}; body=${seq:1:${#seq}-2}; IFS=';' read -r MB MX MY <<<"$body"
++        if [[ $MB =~ ^[0-9]+$ && $MX =~ ^[0-9]+$ && $MY =~ ^[0-9]+$ ]]; then K=mouse; else K=ignore; fi ;;
++      *) K=ignore ;;
++      esac ;;
++    O) IFS= read -rsn1 -t 0.05 ch; case $ch in A) K=up ;; B) K=down ;; C) K=right ;; D) K=left ;; *) K=ignore ;; esac ;;
++    *) K=esc ;;
+     esac
++    return 0
+   fi
+-  case $k in
+-  up | k) sel=$(((sel + ${#IDS[@]} - 1) % ${#IDS[@]})) ;;
+-  down | j) sel=$(((sel + 1) % ${#IDS[@]})) ;;
+-  [1-3]) sel=$((k - 1)); ;&
+-  '' | $'\n') # enter, or a digit falling through
+-    [ "$k" = "" ] || [[ $k =~ ^[1-3]$ ]] || continue
+-    stty "$saved"; printf '\e[?25h\e[H\e[2J'
+-    launch "${IDS[$sel]}"; finish $?
+-    ;;
+-  r) keep=${IDS[$sel]}; load_and_order; for i in "${!IDS[@]}"; do [ "${IDS[$i]}" = "$keep" ] && sel=$i; done ;;
+-  q | Q) break ;;
++  case $c in '') K=enter ;; $'\t') K=tab ;; *) K=$c ;; esac
++}
++
++sel=0 PRESS=-1 K= MB= MX= MY= MF= RESIZED=
++screen_size; load_and_order
++saved=$(stty -g)
++trap 'ui_off; stty "$saved" 2>/dev/null' EXIT
++trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP; trap 'RESIZED=1' WINCH
++ui_on
++need=1; ocols=$COLS orows=$ROWS
++start() { stty "$saved"; ui_off; printf '\e[H\e[2J'; launch "${IDS[$1]}"; finish $?; }
++while true; do
++  if [ -n "$RESIZED" ]; then RESIZED=; screen_size; need=1; fi
++  [ "$need" = 1 ] && { draw "$sel"; need=0; }
++  read_input || break
++  n=${#IDS[@]}
++  case $K in
++  tick) screen_size; { [ "$COLS" != "$ocols" ] || [ "$ROWS" != "$orows" ]; } && { ocols=$COLS orows=$ROWS; need=1; } ;;
++  up | left | backtab | k | h) sel=$(((sel + n - 1) % n)); need=1 ;;
++  down | right | tab | j | l) sel=$(((sel + 1) % n)); need=1 ;;
++  [1-9]) [ "$K" -le "$n" ] && { sel=$((K - 1)); start "$sel"; } ;;
++  enter) start "$sel" ;;
++  r) keep=${IDS[$sel]}; load_and_order; for i in "${!IDS[@]}"; do [ "${IDS[$i]}" = "$keep" ] && sel=$i; done; need=1 ;;
++  q | Q | esc) break ;;
++  mouse)
++    [ -n "$MOUSE_ON" ] || continue   # AGENT_PICKER_MOUSE=0: whatever arrives is not a click
++    # Only a plain left click (no modifier, no motion, no wheel) counts: press on a box, release on the SAME box starts it.
++    if [ "$MB" = 0 ]; then
++      h=$(hit "$MX" "$MY")
++      if [ "$MF" = M ]; then PRESS=$h; if [ "$h" -ge 0 ] && [ "$h" != "$sel" ]; then sel=$h; need=1; fi
++      else [ "$PRESS" -ge 0 ] && [ "$h" = "$PRESS" ] && { PRESS=-1; start "$h"; }; PRESS=-1; fi
++    else [ "$MF" = m ] && PRESS=-1; fi ;;
+   esac
+ done
++printf '\e[H\e[2J'   # leaving: do not leave dead, clickable-looking boxes above the prompt
+ finish 0
+diff --git a/packages/agent-picker/tests/boxes_render.sh b/packages/agent-picker/tests/boxes_render.sh
+new file mode 100755
+index 0000000..7eb5369
+--- /dev/null
++++ b/packages/agent-picker/tests/boxes_render.sh
+@@ -0,0 +1,64 @@
++#!/usr/bin/env bash
++# Layout, fallback, honest states and the labelled cache of agent-picker, with no terminal. Fixtures only; one throwaway loopback server.
++cd "$(dirname "$0")/.." || exit 1
++export LC_ALL=C.UTF-8; fx=tests/fixtures; fail=0
++ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=$((fail + 1)); }
++now_of() { date -d "$(jq -r .generatedAt $1)" +%s; }
++R() { # fixture cols [rows] -> render
++  local n; n=$(now_of $fx/$1.json 2>/dev/null) || n=$(date +%s)
++  AGENT_PICKER_URL=$fx/$1.json AGENT_PICKER_NOW=$n AGENT_PICKER_COLS=$2 AGENT_PICKER_ROWS=${3:-40} ./agent-picker --render; }
++col() { # screen box(1-3) -> that box's columns of every box row (cut by the top border's positions)
++  local top starts; top=$(grep -m1 '┌' <<<"$1"); starts=$(awk -v t="$top" 'BEGIN{n=0; for(i=1;i<=length(t);i++) if (substr(t,i,1)=="┌") {s[++n]=i}; for(i=1;i<=n;i++) printf "%d ", s[i]}')
++  local a b; a=$(awk -v k=$2 '{print $k}' <<<"$starts"); b=$(awk -v k=$2 '{print $k}' <<<"$starts"); b=$((a + $(awk -v t="$top" 'BEGIN{i=index(t,"┐"); print i-index(t,"┌")}')))
++  while IFS= read -r l; do printf '%s\n' "${l:$((a - 1)):$((b - a + 1))}"; done < <(grep -E '^ *[┌│└]' <<<"$1")
++}
++echo "== boxes: structure, on every fixture, at many widths"
++for f in live-snapshot neon-studio no-neon malformed; do
++  bad_w=
++  for w in 78 79 85 90 100 120 140 160 200; do
++    out=$(R ${f%.json} $w); max=$(awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }' <<<"$out")
++    [ "$max" -le "$w" ] && grep -q '┌' <<<"$out" && [ "$(grep -c '┌' <<<"$out")" -eq 1 ] || bad_w+=" $w(max $max)"
++  done; [ -z "$bad_w" ] && ok "$f: three boxes on one row set, no line wider than the terminal (78..200 cols)" || bad "$f: $bad_w"
++done
++out=$(R neon-studio 78); grep -q '┌' <<<"$out" && ok "78 columns is the smallest box layout" || bad "78 cols not boxes"
++out=$(R neon-studio 77); ! grep -q '┌' <<<"$out" && grep -q '1 Neon' <<<"$out" && ok "77 columns falls back to the list" || bad "77 cols not list"
++out=$(R neon-studio 100 12); ! grep -q '┌' <<<"$out" && ok "too few rows for the tallest box: list" || bad "short terminal still boxes"
++out=$(R neon-studio 100 40); grep -q '┌' <<<"$out" && ok "enough rows: boxes" || bad "tall terminal not boxes"
++out=$(R neon-studio 100); [ "$(grep -m1 -E '^ *│ +  1 ' <<<"$out" | grep -c 'Neon')" = 1 ] && [ "$(grep -m1 '│   1 ' <<<"$out" | grep -o '[123] [A-Z][a-z]*' | tr '\n' ' ')" = "1 Neon 2 Claude 3 Codex " ] && ok "titles on one row, most remaining first: Neon Claude Codex" || bad "title order: $(grep -m1 '│   1 ' <<<"$out")"
++out=$(R live-snapshot 100); [ "$(grep -m1 '│   1 ' <<<"$out" | grep -o '[123] [A-Z][a-z]*' | tr '\n' ' ')" = "1 Claude 2 Codex 3 Neon " ] && ok "unknown usage goes last: Claude Codex Neon" || bad "order live"
++out=$(R no-neon 100); [ "$(grep -m1 '│   1 ' <<<"$out" | grep -o '[123] [A-Z][a-z]*' | tr '\n' ' ')" = "1 Claude 2 Codex 3 Neon " ] && ok "an agent burn omits goes last" || bad "order no-neon"
++out=$(AGENT_PICKER_URL=/nonexistent AGENT_PICKER_COLS=100 ./agent-picker --render); [ "$(grep -m1 '│   1 ' <<<"$out" | grep -o '[123] [A-Z][a-z]*' | tr '\n' ' ')" = "1 Claude 2 Neon 3 Codex " ] && ok "burn unreadable keeps the default order" || bad "order unreadable"
++echo "== boxes: honest states stay inside the right box"
++out=$(R neon-studio 100); c1=$(col "$out" 1); c2=$(col "$out" 2); c3=$(col "$out" 3)
++grep -q 'usage measured on Studio' <<<"$c1" && grep -q 'sign-in not' <<<"$c1" && ok "Neon box says Studio measured it and sign-in is not verified" || bad "neon box notes"
++! grep -q 'sign-in not' <<<"$c2$c3" && ! grep -q 'measured on' <<<"$c2$c3" && ok "the other boxes make no readiness claim" || bad "readiness leaked"
++grep -q '26%' <<<"$c3" && grep -q '2%' <<<"$c2" && ok "figures are in their own boxes (Claude 2%, Codex 26%)" || bad "figures misplaced"
++out=$(R live-snapshot 100); c3=$(col "$out" 3); grep -q 'usage unavailable' <<<"$c3" && grep -q 'burn status: error' <<<"$c3" && ok "Neon unavailable is said, not invented (third box)" || bad "neon unavailable: $c3"
++out=$(R no-neon 100); grep -q 'burn does not' <<<"$(col "$out" 3)" && ok "missing agent says so" || bad "missing agent"
++out=$(R malformed 100); [ "$(grep -o 'usage unavailable' <<<"$out" | wc -l)" -ge 3 ] && grep -q 'unexpected' <<<"$out" && ok "malformed snapshot: all three say unavailable, with the reason" || bad "malformed"
++grep -q $'\e' <<<"$(R neon-studio 100)" && bad "escape codes when piped" || ok "no escape codes when piped"
++echo "== narrow: the single wrapped column"
++out=$(R neon-studio 40); max=$(awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }' <<<"$out"); [ "$max" -le 40 ] && grep -q '1 Neon' <<<"$out" && grep -q 'sign-in not' <<<"$out" && ok "40 columns: nothing cut off (longest $max), sign-in note kept" || bad "narrow: max $max"
++out=$(R neon-studio 12); grep -q '1 Neon' <<<"$out" && ok "12 columns still renders all three agents (nothing can fit, but nothing breaks)" || bad "12 cols"
++echo "== optional context label (a project name etc.): shown, never interpreted"
++out=$(AGENT_PICKER_CONTEXT="project: rinkside" R neon-studio 100); head -1 <<<"$out" | grep -q 'project: rinkside' && ok "shown beside the title" || bad "context not shown"
++head -1 <<<"$(R neon-studio 100)" | grep -q 'project' && bad "context shown without being set" || ok "absent when unset"
++echo "== burn unreachable: reasons, retry, and the labelled cache"
++export AGENT_PICKER_COLS=100; C=$(mktemp -d); export AGENT_PICKER_CACHE=$C/c
++t() { AGENT_PICKER_URL=$1 ./agent-picker --render 2>&1; }
++grep -q 'connection refused' <<<"$(t http://127.0.0.1:9/u.json)" && ok "refused is said as refused" || bad "refused"
++grep -q 'does not resolve' <<<"$(t http://nonexistent.invalid/u.json)" && ok "DNS failure is said as DNS" || bad "dns"
++out=$(AGENT_PICKER_TIMEOUT=1 AGENT_PICKER_RETRY_TIMEOUT=1 t http://10.255.255.1:8888/u.json); grep -q 'timed out' <<<"$out" && ok "timeout is said as a timeout (after one longer retry)" || bad "timeout"
++[ ! -e $C/c/usage.json ] && ok "no cache was invented by failures" || bad "cache appeared"
++if command -v python3 >/dev/null; then
++  P=$(( (RANDOM % 2000) + 20000 )); python3 -m http.server $P --bind 127.0.0.1 --directory $fx >/dev/null 2>&1 & echo $! > $C/pid; sleep 1
++  U=http://127.0.0.1:$P/neon-studio.json; export AGENT_PICKER_NOW=$(now_of $fx/neon-studio.json)
++  out=$(t $U); grep -q '26%' <<<"$out" && [ -s $C/c/usage.json ] && ok "a live fetch shows the figures and keeps a copy" || bad "live fetch/cache"
++  kill $(cat $C/pid) 2>/dev/null; sleep 0.5
++  out=$(AGENT_PICKER_NOW=$((AGENT_PICKER_NOW + 600)) t $U)
++  grep -q '26%' <<<"$out" && grep -q 'burn unreachable now' <<<"$out" && grep -q 'figures are from 10m ago' <<<"$out" && ok "burn gone: the last real figures, labelled unreachable and 10m old" || bad "cached display: $(head -1 <<<"$out")"
++  out=$(AGENT_PICKER_CACHE_MAX=60 AGENT_PICKER_NOW=$((AGENT_PICKER_NOW + 600)) t $U); ! grep -q '26%' <<<"$out" && grep -q 'usage unavailable' <<<"$out" && ok "too old to show: not shown, unavailable" || bad "old cache shown"
++  echo 'not json' > $C/c/usage.json; out=$(t $U); ! grep -q '%' <<<"$out" && grep -q 'usage unavailable' <<<"$out" && ok "a corrupt cache is ignored" || bad "corrupt cache"
++else echo "skip cache tests: no python3 here"; fi
++rm -rf $C
++echo; [ $fail -eq 0 ] && echo "all passed" || echo "$fail FAILED"; [ $fail -eq 0 ]
+diff --git a/packages/agent-picker/tests/boxes_rex.sh b/packages/agent-picker/tests/boxes_rex.sh
+new file mode 100755
+index 0000000..0bdf219
+--- /dev/null
++++ b/packages/agent-picker/tests/boxes_rex.sh
+@@ -0,0 +1,79 @@
++#!/usr/bin/env bash
++# agent-picker in a REAL Rex terminal (private server): click bytes through Rex's pty and emulator, keys through Rex's own key
++# encoder, resize through Rex's resize, and the emulator's own `modes` for cleanup. No live Rex, no real agent (DRY).
++#   tests/boxes_rex.sh REX_BINARY
++set -uo pipefail
++REX=${1:?usage: boxes_rex.sh REX_BINARY}; HERE=$(cd "$(dirname "$0")/.." && pwd); PK=$HERE/agent-picker; FX=$HERE/tests/fixtures
++export LC_ALL=C.UTF-8
++T=$(mktemp -d); chmod 700 $T
++export HOME=$T/home XDG_RUNTIME_DIR=$T/run XDG_CONFIG_HOME=$T/cfg XDG_STATE_HOME=$T/st XDG_DATA_HOME=$T/data XDG_CACHE_HOME=$T/cache REX_SERVER=unix://$T/s.sock PATH="$(dirname $REX):$PATH"
++unset REX_SESSION REX_BLOCK REX_CLIENT; mkdir -p $HOME $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR; : > $T/init.lua
++$REX server run --listen $REX_SERVER --state-dir $T/state --config $T/init.lua --restore=false > $T/server.log 2>&1 & SRV=$!
++trap 'kill $SRV 2>/dev/null; wait 2>/dev/null; rm -rf $T' EXIT
++for i in $(seq 50); do [[ -S $T/s.sock ]] && break; sleep 0.2; done
++fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=$((fail + 1)); }
++rex new Test >/dev/null 2>&1
++rex run -s Test --label t --focus=false -- bash --norc >/dev/null; sleep 0.8; B=$(rex block ls -s Test | awk '$4=="t"{print $2}')
++NOW=$(date -d "$(jq -r .generatedAt $FX/neon-studio.json)" +%s)
++size() { rex block call -b $B resize "{\"columns\":$1,\"rows\":$2}" >/dev/null; sleep 0.4; }
++scr() { rex block call -b $B format '{"format":"text","area":{"from":{"tag":"active","x":0,"y":0}}}' | jq -r .content; }
++mode() { rex block call -b $B modes | jq -r --argjson n "$1" '[.modes[] | select(.number == $n and ((.ansi // false) | not)) | .set][0]'; }
++typeline() { rex block call -b $B input "$(jq -nc --arg t "$1" '{parts:[{text:$t},{key:"enter"}]}')" >/dev/null; }
++raw() { rex block call -b $B input "$(jq -nc --arg t "$1" '{parts:[{text:$t}]}')" >/dev/null; sleep 0.25; }
++key() { rex send-key -s Test -b t "$@"; sleep 0.3; }
++waitfor() { local i; for i in $(seq 40); do scr | grep -qE -- "$1" && return 0; sleep 0.2; done; return 1; }
++gone() { local i; for i in $(seq 25); do scr | grep -qE -- "$1" || return 0; sleep 0.2; done; return 1; }
++start() { # [extra env] -> a fresh picker (DRY: it prints what it would run)
++  typeline "clear; env AGENT_PICKER_URL=$FX/${FIXTURE:-neon-studio}.json AGENT_PICKER_NOW=$NOW AGENT_PICKER_DRY=1 AGENT_PICKER_CLAUDE=C AGENT_PICKER_NEON=N AGENT_PICKER_CODEX=X AGENT_PICKER_CACHE=$T/pc ${1:-} $PK ${2:-}"
++  waitfor 'Start an agent'; sleep 0.3; }
++# geometry from what is DRAWN (not from the script's own numbers): title row, and the columns of the box corners
++geom() { S=$(scr); TY=$(grep -n -m1 -E '^ *[│┃] (▶| ) [0-9] ' <<<"$S" | cut -d: -f1); BX=(); local top l i; top=$(sed -n "$((TY - 1))p" <<<"$S"); for ((i = 0; i < ${#top}; i++)); do [[ ${top:$i:1} == [┌┏] ]] && BX+=($((i + 1))); done; }
++click() { # x y [button] -> press then release, as a terminal sends them (SGR)
++  raw "$(printf '\e[<%d;%d;%dM\e[<%d;%d;%dm' "${3:-0}" "$1" "$2" "${3:-0}" "$1" "$2")"; sleep 0.3; }
++pick_pid() { pgrep -f "^(/[^ ]*/)?bash $PK( |\$)" | head -1; }   # the picker's own process, nothing that merely mentions its path
++ran() { scr | grep -oE 'would run: [A-Z]+' | tail -1; }
++alive() { scr | grep -q 'Start an agent' && ! scr | grep -q 'would run'; }
++clean() { [ "$(mode 1000)" != true ] && [ "$(mode 1006)" != true ] && [ "$(mode 25)" = true ]; }
++
++echo "== real terminal: modes while it runs, and boxes drawn"
++size 100 30; start; geom
++[ "$(mode 1000)" = true ] && [ "$(mode 1006)" = true ] && [ "$(mode 25)" = false ] && ok "mouse reporting (1000+1006) on, cursor hidden while the picker runs" || bad "modes while running: 1000=$(mode 1000) 1006=$(mode 1006) cursor=$(mode 25)"
++[ ${#BX[@]} -eq 3 ] && ok "three boxes drawn, corners at columns ${BX[*]}" || bad "boxes: ${BX[*]:-none}"
++CY=$((TY + 2)); cx() { echo $((BX[$1] + 4)); }
++echo "== one click on a box starts that agent (box order is most remaining first: Neon, Claude, Codex)"
++click $(cx 1) $CY; [ "$(ran)" = "would run: C" ] && ok "click on box 2 -> Claude" || bad "box 2: $(ran)"
++clean && ok "after the launch: mouse reporting off, cursor back" || bad "dirty terminal after launch: 1000=$(mode 1000) 1006=$(mode 1006) cursor=$(mode 25)"
++start; geom; click $(cx 2) $CY; [ "$(ran)" = "would run: X" ] && ok "click on box 3 -> Codex" || bad "box 3: $(ran)"
++start; geom; click $(cx 0) $CY; [ "$(ran)" = "would run: N" ] && ok "click on box 1 -> Neon" || bad "box 1: $(ran)"
++start; geom; click $((BX[0] + 2)) $((TY + 6)); [ "$(ran)" = "would run: N" ] && ok "a click low in a box (its usage lines) counts" || bad "low click: $(ran)"
++start; geom; click ${BX[1]} ${TY} ; [ "$(ran)" = "would run: C" ] && ok "a click on a box's own edge column counts" || bad "edge click: $(ran)"
++echo "== clicks that must NOT start anything"
++start; geom; W=$((BX[1] - 1)); click $W $CY; alive && ok "click in the gap between boxes: nothing" || bad "gap click started: $(ran)"
++click $(cx 1) 1; alive && ok "click above the boxes: nothing" || bad "above click started: $(ran)"
++click $(cx 1) $((CY + 40)); alive && ok "click below the boxes: nothing" || bad "below click started"
++for b in 1 2 16 32 64 65 4 8; do click $(cx 1) $CY $b; done; alive && ok "middle/right/ctrl/alt/motion/wheel clicks: nothing" || bad "a modified click started: $(ran)"
++raw "$(printf '\e[<0;%d;%dM\e[<0;%d;%dm' $(cx 0) $CY $(cx 2) $CY)"; alive && ok "press on one box, release on another: nothing" || bad "drag started: $(ran)"
++for g in '\e[<99999999999;1;1M' '\e[<a;b;cM' '\e[<0;1M' '\e[999~' '\e[<0;0;0M' '\e[<-1;-1;-1m' '\e[<0;99999;99999M'; do raw "$(printf "$g")"; done; alive && ok "malformed/hostile mouse sequences are ignored" || bad "garbage started something: $(ran)"
++click $(cx 1) $CY; [ "$(ran)" = "would run: C" ] && ok "...and the picker still answers a normal click afterwards" || bad "picker dead after garbage: $(ran)"
++echo "== keyboard (Rex's own key encoder)"
++for spec in "right enter:C" "tab tab enter:X" "shift+tab enter:X" "down enter:C" "up enter:X" "left enter:X" "2:C" "3:X" "1:N" "enter:N" "j j enter:X" "k enter:X" "r enter:N" "r 3:X"; do
++  keys=${spec%%:*}; want=${spec##*:}; start; for k in $keys; do key $k; done; [ "$(ran)" = "would run: $want" ] && ok "keys [$keys] -> $want" || bad "keys [$keys] -> $(ran), wanted $want"
++done
++start; key q; gone 'Start an agent' && ! scr | grep -q 'would run' && clean && ok "q: leaves, runs nothing, terminal clean" || bad "q"
++start 'AGENT_PICKER_MOUSE=0'; geom; [ "$(mode 1000)" != true ] && ok "AGENT_PICKER_MOUSE=0: mouse reporting never turned on" || bad "mouse on despite =0"
++click $(cx 1) $CY; alive && ok "...and click bytes that arrive anyway are ignored" || bad "click acted with mouse off"; key 2; [ "$(ran)" = "would run: C" ] && ok "...keys still work" || bad "keys with mouse off"
++echo "== resize: boxes <-> list <-> single column, hit-testing follows the new geometry"
++size 100 30; start; size 60 30; waitfor '^  1 Neon'; ! scr | grep -q '┌' && ok "60 columns: the list" || bad "60 cols not list"
++S=$(scr); LY=$(grep -n -m1 '^  2 Claude' <<<"$S" | cut -d: -f1); click 8 $((LY + 1)); [ "$(ran)" = "would run: C" ] && ok "click on the second row of the list -> Claude" || bad "list click: $(ran)"
++size 100 30; start; size 40 30; waitfor '1 Neon'; S=$(scr); max=$(awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }' <<<"$S"); [ "$max" -le 40 ] && ok "40 columns: single column, nothing wider than the terminal ($max)" || bad "40 cols max $max"
++LY=$(grep -n -m1 '^  3 Codex\|> 3 Codex' <<<"$S" | cut -d: -f1); click 5 $((LY + 1)); [ "$(ran)" = "would run: X" ] && ok "click in the single column -> Codex" || bad "stack click: $(ran)"
++size 60 30; start; size 100 30; waitfor '┌'; geom; click $(cx 1) $CY; [ "$(ran)" = "would run: C" ] && ok "list -> boxes while running: the click uses the NEW boxes" || bad "after widen: $(ran)"
++size 100 8; start; ! scr | grep -q '┌' && ok "100x8 (too short for boxes): the list" || bad "short terminal still boxes"
++size 100 30
++echo "== cleanup on every way out"
++start; kill -TERM "$(pick_pid)" 2>/dev/null; gone 'Start an agent'; clean && ok "SIGTERM: mouse reporting off, cursor back" || bad "SIGTERM left the terminal dirty: 1000=$(mode 1000) cursor=$(mode 25)"
++typeline 'echo SANE-AFTER-TERM'; waitfor 'SANE-AFTER-TERM' && ok "the shell reads and echoes normally afterwards" || bad "shell not sane"
++start; kill -INT "$(pick_pid)" 2>/dev/null; gone 'Start an agent'; clean && ok "SIGINT: terminal clean" || bad "SIGINT dirty"
++start; kill -HUP "$(pick_pid)" 2>/dev/null; sleep 0.5; clean && ok "SIGHUP: terminal clean" || bad "SIGHUP dirty"
++start '' --then-shell >/dev/null 2>&1; geom; AGENT_PICKER_SHELL=ZSH; click $(cx 2) $CY; sleep 0.4; scr | grep -q 'would run: X' && clean && ok "--then-shell: click starts the agent, terminal clean" || bad "then-shell click"
++echo; [[ $fail -eq 0 ]] && echo "all passed" || echo "$fail FAILED"; [[ $fail -eq 0 ]]
+diff --git a/packages/agent-picker/tests/run.sh b/packages/agent-picker/tests/run.sh
+index 8370d96..d6f5b53 100755
+--- a/packages/agent-picker/tests/run.sh
++++ b/packages/agent-picker/tests/run.sh
+@@ -3,6 +3,7 @@
+ cd "$(dirname "$0")/.." || exit 1
+ fx=tests/fixtures; fail=0
+ export AGENT_PICKER_NOW=$(date -d "$(jq -r .generatedAt $fx/live-snapshot.json)" +%s)
++export AGENT_PICKER_COLS=100 AGENT_PICKER_ROWS=1   # a short, wide terminal: the list layout; tests/boxes_render.sh covers the boxes
+ check() { # name, haystack, needle
+   if grep -qF -- "$3" <<<"$2"; then echo "ok   $1"; else echo "FAIL $1: missing '$3'"; fail=1; fi; }
+ absent() { if grep -qF -- "$3" <<<"$2"; then echo "FAIL $1: found '$3'"; fail=1; else echo "ok   $1"; fi; }

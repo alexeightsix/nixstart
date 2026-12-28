@@ -1,0 +1,170 @@
+--- a/hosts/server/default.nix
++++ b/hosts/server/default.nix
+@@ -18,6 +18,7 @@
+     ./samsung.nix
+     ./brief.nix
+     ./orb.nix
++    ./orbs-socat.nix # the orbs daemon: web links find socat in the system closure, until the orbs input has it
+     ./agents.nix
+     (import ../common/creds.nix "server")
+     ../common/ssh.nix
+--- a/hosts/server/orbs-socat-lookup.patch
++++ b/hosts/server/orbs-socat-lookup.patch
+@@ -0,0 +1,114 @@
++diff --git a/runtime/weblink_test.go b/runtime/weblink_test.go
++index 3f87183..ffb5d04 100644
++--- a/runtime/weblink_test.go
+++++ b/runtime/weblink_test.go
++@@ -4,6 +4,7 @@ import (
++ 	"bufio"
++ 	"encoding/base64"
++ 	"encoding/json"
+++	"net"
++ 	"net/http"
++ 	"os"
++ 	"os/exec"
++@@ -83,6 +84,61 @@ func TestScrubVisits(t *testing.T) {
++ 	}
++ }
++ 
+++// An orb made before socat was in the base has it only in the system's store paths.
+++func TestWebLinkFindsSocat(t *testing.T) {
+++	sh, err := exec.LookPath("sh")
+++	if err != nil {
+++		t.Skip("sh is not installed")
+++	}
+++	home, err := os.MkdirTemp("/tmp", "orbs") // the path of a socket must be short
+++	if err != nil {
+++		t.Fatal(err)
+++	}
+++	defer os.RemoveAll(home)
+++	socket, err := net.Listen("unix", filepath.Join(home, ".orbs-shell"))
+++	if err != nil {
+++		t.Fatal(err)
+++	}
+++	defer socket.Close()
+++
+++	program := func(path, text string) {
+++		os.MkdirAll(filepath.Dir(path), 0o755)
+++		if err := os.WriteFile(path, []byte("#!"+sh+"\n"+text+"\n"), 0o755); err != nil {
+++			t.Fatal(err)
+++		}
+++	}
+++	bin, store := filepath.Join(home, "bin"), filepath.Join(home, "store")
+++	os.Mkdir(bin, 0o755)
+++	for _, tool := range []string{"sed", "tail", "id", "pgrep", "cat"} { // not socat, even if this machine has it
+++		if path, err := exec.LookPath(tool); err == nil {
+++			os.Symlink(path, filepath.Join(bin, tool))
+++		}
+++	}
+++	run := func() (string, error) {
+++		cmd := exec.Command(sh, "-c", weblinkScript, "--", "redraw")
+++		cmd.Env = []string{"HOME=" + home, "PATH=" + bin}
+++		out, err := cmd.CombinedOutput()
+++		return string(out), err
+++	}
+++
+++	if out, err := run(); err == nil || !strings.Contains(out, "socat is missing") {
+++		t.Errorf("with no socat: %v %q", err, out)
+++	}
+++	program(filepath.Join(bin, "nix-store"), `[ "$*" = "-qR /run/current-system" ] && printf '%s\n' `+
+++		store+"/a-socat-1.8.1.3 "+store+"/b-socat-1.8.1.3-doc "+store+"/c-not-socat")
+++	if out, err := run(); err == nil || !strings.Contains(out, "socat is missing") {
+++		t.Errorf("with a path that has no program: %v %q", err, out)
+++	}
+++	program(filepath.Join(store, "a-socat-1.8.1.3/bin/socat"), "echo system $* >&2")
+++	if out, err := run(); err != nil || out != "system -t1 STDIO UNIX-CONNECT:.orbs-shell\n" {
+++		t.Errorf("from the system: %v %q", err, out)
+++	}
+++	program(filepath.Join(bin, "socat"), "echo path $* >&2")
+++	if out, err := run(); err != nil || out != "path -t1 STDIO UNIX-CONNECT:.orbs-shell\n" {
+++		t.Errorf("one in PATH goes first: %v %q", err, out)
+++	}
+++}
+++
++ // A real dtach session, shared by a real helper and a real browser's requests (without the browser).
++ func TestWebLink(t *testing.T) {
++ 	for _, tool := range []string{"dtach", "socat", "pgrep", "stty"} {
++diff --git a/runtime/weblink_watch.go b/runtime/weblink_watch.go
++index d08827f..e1a367d 100644
++--- a/runtime/weblink_watch.go
+++++ b/runtime/weblink_watch.go
++@@ -36,12 +36,14 @@ import (
++ // again; a shell at its prompt may not.
++ //
++ // Limits: a program that is not told to redraw by SIGWINCH stays garbled for a late browser
++-// until it paints; the helper needs socat, pgrep and stty in the orb (socat is in the base
++-// since this version: an older orb says to rebuild it); the page has the terminal's size as
+++// until it paints; the helper needs socat, pgrep and stty in the orb (an orb made
+++// before socat was in the base has it in its system all the same, as Claude Code needs it: it is
+++// taken from there); the page has the terminal's size as
++ // the helper reads it every 2 seconds.
++ 
++ const weblinkScript = `cd ~ && [ -S .orbs-shell ] || { echo "There is no shell in this orb to show: open one first, orbs shell NAME." >&2; exit 3; }
++-command -v socat >/dev/null || { echo "socat is missing in this orb: orbs rebuild NAME adds it." >&2; exit 4; }
+++socat=$(command -v socat || nix-store -qR /run/current-system 2>/dev/null | sed -n 's|^\(/.*-socat-[0-9.]*\)$|\1/bin/socat|p' | tail -n 1)
+++[ -x "$socat" ] || { echo "socat is missing in this orb: orbs rebuild NAME adds it." >&2; exit 4; }
++ size() {
++ 	for pid in $(pgrep -u "$(id -u)" -f '[d]tach .*\.orbs-shell' 2>/dev/null); do
++ 		[ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$PWD" ] || continue
++@@ -60,7 +62,7 @@ redraw() {
++ }
++ case $1 in
++ redraw)
++-	redraw | socat -t1 STDIO UNIX-CONNECT:.orbs-shell >/dev/null
+++	redraw | "$socat" -t1 STDIO UNIX-CONNECT:.orbs-shell >/dev/null
++ 	;;
++ watch)
++ 	was=$(size) || was="0 0"
++@@ -68,7 +70,7 @@ watch)
++ 	( while sleep 2; do kill -0 $$ 2>/dev/null || exit; now=$(size) && [ "$now" != "$was" ] && { was=$now; echo "size $now" >&2; }; done ) &
++ 	loop=$!
++ 	trap 'kill $loop 2>/dev/null' EXIT HUP TERM
++-	{ printf '\001\000\000\000\000\000\000\000\000\000'; redraw; exec sleep "$2"; } | socat -t0 STDIO UNIX-CONNECT:.orbs-shell
+++	{ printf '\001\000\000\000\000\000\000\000\000\000'; redraw; exec sleep "$2"; } | "$socat" -t0 STDIO UNIX-CONNECT:.orbs-shell
++ 	kill $loop 2>/dev/null
++ 	;;
++ esac`
+--- a/hosts/server/orbs-socat.nix
++++ b/hosts/server/orbs-socat.nix
+@@ -0,0 +1,40 @@
++# The orbs daemon with one fix: the web link helper, which the daemon runs inside an orb, finds
++# socat in the orb's system closure when it is not in PATH (an orb made before socat was in the
++# base). The change is the V2 agent's, in runtime/weblink_watch.go of orbchestra, and is not in the
++# `orbs` input yet: this module patches the package until it is. Remove this file, the patch and
++# the line in default.nix then.
++#
++# Other changes to the Go package can join without a second definition of services.orbs.package,
++# which would conflict: add their patch (-p1, against the orbs source) to the list,
++#     services.orbs.extraPatches = [ ./another.patch ];
++# With the list empty the package is the input's own, untouched.
++#
++# Effect of a switch: the package's store path changes, so orbs.service (and the Rex watcher, which
++# is given the orbs binary's path) restart with it. Orbs and their sessions keep running.
++{
++  config,
++  inputs,
++  lib,
++  pkgs,
++  ...
++}:
++let
++  cfg = config.services.orbs;
++  upstream = inputs.orbs.packages.${pkgs.stdenv.hostPlatform.system}.default;
++in
++{
++  options.services.orbs.extraPatches = lib.mkOption {
++    type = lib.types.listOf lib.types.path;
++    default = [ ];
++    description = "Patches for the orbs package (-p1, against its source), until the orbs input has them.";
++  };
++
++  config = lib.mkIf cfg.enable {
++    services.orbs.extraPatches = [ ./orbs-socat-lookup.patch ];
++    services.orbs.package = lib.mkIf (cfg.extraPatches != [ ]) (
++      upstream.overrideAttrs (old: {
++        patches = (old.patches or [ ]) ++ cfg.extraPatches;
++      })
++    );
++  };
++}

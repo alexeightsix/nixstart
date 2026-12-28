@@ -1,0 +1,408 @@
+#!/usr/bin/env bash
+# agent-picker: choose which coding agent a new tab starts (Claude, Neon, Codex), with the
+# usage of each shown under its option. Usage comes only from burn's existing snapshot
+# (its /usage.json); anything burn does not report is shown as "unavailable", never guessed.
+# Needs bash, curl and jq. No network write, no credentials read.
+#
+#   agent-picker             interactive; runs the agent as a child, so the caller's shell follows.
+#                            Three boxes side by side (one per agent, most remaining first) when the terminal is wide
+#                            enough, else a list. A single click on a box or a row starts that agent; keys work too.
+#   agent-picker --render    print the screen once and exit (no keys, no launch)
+#   agent-picker --then-shell  after the agent ends, or on q, become a shell (for a tab whose command this is)
+#   agent-picker --help
+#
+# Environment (all optional):
+#   AGENT_PICKER_URL      burn snapshot: http(s) URL or file path
+#                         (default http://server.tailc159c9.ts.net:8888/usage.json)
+#   AGENT_PICKER_CLAUDE / _NEON / _CODEX   launch command (default claude / agy / codex)
+#   AGENT_PICKER_DRY=1    print the command instead of running it
+#   AGENT_PICKER_SHELL    the shell for --then-shell (default $SHELL, else sh)
+#   AGENT_PICKER_NOW      epoch seconds, for tests
+#   AGENT_PICKER_COLS/ROWS  the screen size when this is not a terminal (--render), default 80x24
+#   AGENT_PICKER_MOUSE=0  no mouse: keys only
+#   AGENT_PICKER_CONTEXT  a short read-only label shown beside the title (what this tab is for); never interpreted
+#   NO_COLOR              no colours
+
+set -u
+URL=${AGENT_PICKER_URL:-http://server.tailc159c9.ts.net:8888/usage.json}
+DEFAULT_IDS=(claude neon codex) # the order of ties, and of everything when no usage is known
+IDS=("${DEFAULT_IDS[@]}")
+declare -A TITLE=([claude]="Claude" [neon]="Neon" [codex]="Codex")
+declare -A CMD=([claude]="${AGENT_PICKER_CLAUDE:-claude}" [neon]="${AGENT_PICKER_NEON:-agy}" [codex]="${AGENT_PICKER_CODEX:-codex}")
+STALE=900 # seconds after which a snapshot is called old
+
+THEN_SHELL=
+case "${1:-}" in
+--then-shell) THEN_SHELL=1; shift ;;
+esac
+case "${1:-}" in
+-h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+
+if [ -n "${NO_COLOR:-}" ] || [ ! -t 1 ] && [ -z "${AGENT_PICKER_COLOR:-}" ]; then
+  B= D= R= G= Y= X= I=
+else
+  B=$'\e[1m' D=$'\e[2m' R=$'\e[0m' G=$'\e[32m' Y=$'\e[33m' X=$'\e[31m' I=$'\e[7m'
+fi
+
+now() { echo "${AGENT_PICKER_NOW:-$(date +%s)}"; }
+
+SNAP=
+LOADERR=
+# The cache is only ever a COPY of a snapshot burn really gave, kept to show (labelled, with its age) when burn cannot be reached
+# right now, for instance in an orb that was just restored and whose tailnet is not up yet. Nothing in it is made up.
+CACHE=${AGENT_PICKER_CACHE:-${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/agent-picker}/usage.json
+CACHE_MAX=${AGENT_PICKER_CACHE_MAX:-21600} # seconds after which a cached copy is not shown at all
+load() {
+  SNAP= LOADERR=
+  local raw rc why t
+  case $URL in
+  http://* | https://*)
+    raw=$(curl -fsS -m "${AGENT_PICKER_TIMEOUT:-4}" "$URL" 2>/dev/null); rc=$?
+    # a first connection over a relay can be slow: one more try, longer, only for a timeout
+    [ $rc -eq 28 ] && { raw=$(curl -fsS -m "${AGENT_PICKER_RETRY_TIMEOUT:-10}" "$URL" 2>/dev/null); rc=$?; }
+    if [ $rc -ne 0 ]; then
+      case $rc in
+      6) why="its name does not resolve" ;; 7) why="connection refused" ;; 28) why="timed out" ;; 22) why="burn answered an error" ;;
+      35 | 51 | 58 | 60) why="a TLS error" ;; *) why="curl $rc" ;; esac
+      LOADERR="burn unreachable: $why"; use_cache; return
+    fi ;;
+  *) raw=$(cat "$URL" 2>/dev/null) || { LOADERR="snapshot file unreadable"; return; } ;;
+  esac
+  if ! jq -e '.agents | type == "array"' >/dev/null 2>&1 <<<"$raw"; then
+    LOADERR="burn answered something unexpected"
+    return
+  fi
+  SNAP=$raw
+  case $URL in http://* | https://*) { mkdir -p "$(dirname "$CACHE")" && printf '%s' "$raw" > "$CACHE.tmp.$$" && mv -f "$CACHE.tmp.$$" "$CACHE"; } 2>/dev/null || rm -f "$CACHE.tmp.$$" 2>/dev/null ;; esac
+}
+use_cache() { # after a failed fetch: the last real snapshot, if recent enough, shown with its age and why it is old
+  local raw at t
+  [ -r "$CACHE" ] || return 0; raw=$(cat "$CACHE" 2>/dev/null) || return 0
+  jq -e '.agents | type == "array"' >/dev/null 2>&1 <<<"$raw" || return 0
+  at=$(jq -r '.generatedAt // empty' <<<"$raw"); t=$(date -d "$at" +%s 2>/dev/null) || return 0
+  [ $(($(now) - t)) -le "$CACHE_MAX" ] || return 0
+  SNAP=$raw; CACHED="last good copy, ${LOADERR#burn unreachable: }"
+}
+CACHED=
+load_and_order() { CACHED=; load; order; }
+
+# Most remaining first: an agent is ranked by its most constrained limit as displayed (100 minus the
+# used percent shown), the highest on top. An agent with no usage figure at all goes last, in the
+# default order; so does everything when burn cannot be read.
+order() {
+  IDS=("${DEFAULT_IDS[@]}")
+  [ -n "$SNAP" ] || return 0
+  local id i=0 rem rows=
+  for id in "${DEFAULT_IDS[@]}"; do
+    rem=$(jq -r --arg id "$id" '[.agents[] | select(.id == $id) | .limits[]? | select((.usedPercent | type) == "number") | 100 - (.usedPercent | floor)] | if length == 0 then -1 else min end' <<<"$SNAP")
+    rows+=$(printf '%s\t%d\t%s' "${rem:--1}" "$i" "$id")$'\n'
+    i=$((i + 1))
+  done
+  mapfile -t IDS < <(printf '%s' "$rows" | sort -t$'\t' -k1,1nr -k2,2n | cut -f3)
+}
+
+# "in 6d 18h" / "in 3h 05m" / "in 12m" / "now"
+until_text() {
+  local at=$1 t d
+  t=$(date -d "$at" +%s 2>/dev/null) || { echo "?"; return; }
+  d=$((t - $(now)))
+  if [ "$d" -le 0 ]; then echo "now"; return; fi
+  if [ "$d" -ge 86400 ]; then printf 'in %dd %dh' $((d / 86400)) $((d % 86400 / 3600))
+  elif [ "$d" -ge 3600 ]; then printf 'in %dh %02dm' $((d / 3600)) $((d % 3600 / 60))
+  else printf 'in %dm' $(((d + 59) / 60)); fi
+}
+
+bar() { # used percent -> 20 cells
+  local p=$1 n i out=
+  n=$(((p * 20 + 50) / 100)); [ "$n" -gt 20 ] && n=20; [ "$n" -lt 0 ] && n=0
+  for ((i = 0; i < 20; i++)); do [ $i -lt $n ] && out+="█" || out+="░"; done
+  echo "$out"
+}
+
+# The usage lines of one agent, each already indented.
+# Where the figures were measured. burn says it in source.method ("... in studio's login session")
+# and when in source.freshAt. A figure measured on another machine says nothing about whether the
+# agent can start here, and nothing here can tell without reading a login: say that, never guess.
+source_note() {
+  local id=$1 host fresh t age
+  host=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | (.source.method // "") | capture("in (?<h>[A-Za-z0-9_.-]+)'"'"'s login session").h // empty' <<<"$SNAP" 2>/dev/null)
+  [ -n "$host" ] || return 0
+  case $host in "$(hostname -s 2>/dev/null)" | server | localhost) return 0 ;; esac
+  fresh=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | .source.freshAt // empty' <<<"$SNAP")
+  age=
+  if [ -n "$fresh" ] && t=$(date -d "$fresh" +%s 2>/dev/null); then age=", $((($(now) - t) / 60))m ago"; fi
+  echo "    ${D}usage measured on ${host^}$age, not on this machine${R}"
+  echo "    ${Y}start here: sign-in not verified${R} ${D}(enter tries it; the agent asks if it must log in)${R}"
+}
+
+usage_lines() {
+  local id=$1 st
+  if [ -z "$SNAP" ]; then echo "    ${Y}usage unavailable${R} ${D}($LOADERR)${R}"; return; fi
+  st=$(jq -r --arg id "$id" '[.agents[] | select(.id == $id)] | if length == 0 then "missing" else .[0].status // "unknown" end' <<<"$SNAP")
+  if [ "$st" = missing ]; then echo "    ${Y}usage unavailable${R} ${D}(burn does not report it)${R}"; return; fi
+  local rows
+  rows=$(jq -r --arg id "$id" '
+    .agents[] | select(.id == $id) | .limits[]? | select((.usedPercent | type) == "number") |
+    [ ((.group // .name // "limit") + (if (.scope // "") != "" and .scope != $id then " " + .scope else "" end)),
+      (.usedPercent | floor | tostring),
+      (.resetsAt // ""), ((.active // true) | tostring) ] | @tsv' <<<"$SNAP")
+  if [ -z "$rows" ]; then
+    local why
+    why=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | (.error // .warnings[0]? // "") ' <<<"$SNAP")
+    echo "    ${Y}usage unavailable${R} ${D}(burn status: $st${why:+; $why})${R}"
+    source_note "$id"
+    return
+  fi
+  local label used reset active line w=16
+  while IFS=$'\t' read -r label _; do [ ${#label} -gt "$w" ] && w=${#label}; done <<<"$rows"
+  while IFS=$'\t' read -r label used reset active; do
+    line=$(printf '    %-*s %s %3d%% used' "$w" "$label" "$(bar "$used")" "$used")
+    [ -n "$reset" ] && line+="  resets $(until_text "$reset")"
+    [ "$active" = false ] && line="${D}$line${R}"
+    echo "$line"
+  done <<<"$rows"
+  [ "$st" = partial ] && echo "    ${D}(burn: partial data)${R}"
+  source_note "$id"
+}
+
+freshness() {
+  if [ -z "$SNAP" ]; then echo "${Y}no usage: $LOADERR${R}"; return; fi
+  local at t age
+  at=$(jq -r '.generatedAt // empty' <<<"$SNAP"); t=$(date -d "$at" +%s 2>/dev/null) || { echo "${D}snapshot age unknown${R}"; return; }
+  age=$(($(now) - t))
+  if [ -n "$CACHED" ]; then echo "${Y}burn unreachable now ($CACHED): figures are from $((age / 60))m ago${R}"
+  elif [ "$age" -gt "$STALE" ]; then echo "${Y}usage snapshot is $((age / 60))m old${R}"; else echo "${D}usage as of $((age < 0 ? 0 : age))s ago${R}"; fi
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Screen. One function per layout builds the whole screen as lines (SCR) and the clickable regions (HIT_*), so what
+# is drawn and what a click means can never disagree. Wide: three boxes. Narrow or short: the list.
+MINBOX=24 GAP=2
+ROWS=24 COLS=80
+screen_size() {
+  local r c
+  if [ -n "${AGENT_PICKER_COLS:-}" ]; then COLS=$AGENT_PICKER_COLS; ROWS=${AGENT_PICKER_ROWS:-24}
+  elif [ -t 0 ]; then read -r r c < <(stty size 2>/dev/null) && { ROWS=$r; COLS=$c; }; fi
+  [[ $COLS =~ ^[0-9]+$ ]] && [ "$COLS" -ge 1 ] || COLS=80
+  [[ $ROWS =~ ^[0-9]+$ ]] && [ "$ROWS" -ge 1 ] || ROWS=24
+}
+rep() { local n=$1 ch=$2 out=; while [ "$n" -gt 0 ]; do out+=$ch; n=$((n - 1)); done; printf %s "$out"; }
+bar_w() { # used percent, width -> cells
+  local p=$1 w=$2 n i out=
+  n=$(((p * w + 50) / 100)); [ "$n" -gt "$w" ] && n=$w; [ "$n" -lt 0 ] && n=0
+  for ((i = 0; i < w; i++)); do [ $i -lt $n ] && out+="█" || out+="░"; done; printf %s "$out"
+}
+wrap_lines() { # style text width -> "style<TAB>line" per wrapped line
+  local st=$1 line; while IFS= read -r line; do printf '%s\t%s\n' "$st" "$line"; done < <(printf '%s\n' "$2" | fold -s -w "$3")
+}
+# What one agent's box says, as "style<TAB>text" lines of at most $2 characters. The same facts as usage_lines,
+# never more: unavailable stays unavailable, a figure measured on another machine says so, sign-in is not claimed.
+box_content() {
+  local id=$1 tw=$2 st rows why host fresh t age label used reset active bw
+  if [ -z "$SNAP" ]; then wrap_lines w "usage unavailable" "$tw"; wrap_lines d "($LOADERR)" "$tw"; return; fi
+  st=$(jq -r --arg id "$id" '[.agents[] | select(.id == $id)] | if length == 0 then "missing" else .[0].status // "unknown" end' <<<"$SNAP")
+  if [ "$st" = missing ]; then wrap_lines w "usage unavailable" "$tw"; wrap_lines d "(burn does not report it)" "$tw"; return; fi
+  rows=$(jq -r --arg id "$id" '
+    .agents[] | select(.id == $id) | .limits[]? | select((.usedPercent | type) == "number") |
+    [ ((.group // .name // "limit") + (if (.scope // "") != "" and .scope != $id then " " + .scope else "" end)),
+      (.usedPercent | floor | tostring), (.resetsAt // ""), ((.active // true) | tostring) ] | @tsv' <<<"$SNAP")
+  if [ -z "$rows" ]; then
+    why=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | (.error // .warnings[0]? // "")' <<<"$SNAP")
+    wrap_lines w "usage unavailable" "$tw"; wrap_lines d "(burn status: $st${why:+; $why})" "$tw"
+  else
+    bw=$((tw - 5)); [ "$bw" -lt 4 ] && bw=4
+    while IFS=$'\t' read -r label used reset active; do
+      st2=n; [ "$active" = false ] && st2=d
+      printf '%s\t%s\n' "$st2" "${label:0:$tw}"
+      printf '%s\t%s %3d%%\n' "$st2" "$(bar_w "$used" "$bw")" "$used"
+      [ -n "$reset" ] && printf 'd\tresets %s\n' "$(until_text "$reset")"
+    done <<<"$rows"
+    [ "$st" = partial ] && wrap_lines d "(burn: partial data)" "$tw"
+  fi
+  host=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | (.source.method // "") | capture("in (?<h>[A-Za-z0-9_.-]+)'"'"'s login session").h // empty' <<<"$SNAP" 2>/dev/null)
+  if [ -n "$host" ]; then case $host in "$(hostname -s 2>/dev/null)" | server | localhost) host= ;; esac; fi
+  if [ -n "$host" ]; then
+    fresh=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | .source.freshAt // empty' <<<"$SNAP"); age=
+    if [ -n "$fresh" ] && t=$(date -d "$fresh" +%s 2>/dev/null); then age=", $((($(now) - t) / 60))m ago"; fi
+    wrap_lines d "usage measured on ${host^}$age, not on this machine" "$tw"
+    wrap_lines w "start here: sign-in not verified" "$tw"; wrap_lines d "(enter tries it; the agent asks if it must log in)" "$tw"
+  fi
+}
+style() { # style text -> text with colour for the style
+  case $1 in t) printf '%s%s%s' "$B" "$2" "$R" ;; d) printf '%s%s%s' "$D" "$2" "$R" ;; w) printf '%s%s%s' "$Y" "$2" "$R" ;; *) printf %s "$2" ;; esac
+}
+HIT_MODE=none; declare -a HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=(); SCR=()
+footer() { # layout -> one line that fits the terminal
+  local n=${#IDS[@]} t
+  if [ "$1" = boxes ]; then
+    for t in "most remaining first · click a box or press 1-$n · ←/→ choose · enter start · r refresh · q shell" "click a box · 1-$n · ←/→ · enter · r refresh · q shell" "click · 1-$n · ←/→ · r · q"; do [ ${#t} -le "$COLS" ] && break; done
+  else
+    for t in "most remaining first · click a row · ↑/↓ or 1-$n choose · enter start · r refresh · q shell" "click a row · ↑/↓ · 1-$n · enter · r refresh · q shell" "click · ↑/↓ · 1-$n · r · q"; do [ ${#t} -le "$COLS" ] && break; done
+  fi
+  printf '%s%s%s' "$D" "$t" "$R"
+}
+widest() { local l m=0 p; for l in "${SCR[@]}"; do p=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$l"); [ ${#p} -gt $m ] && m=${#p}; done; echo $m; }
+build_boxes() { # selected index; sets SCR and the regions
+  local sel=$1 n=${#IDS[@]} bw tw lm i id r h=0 maxh=0 line top bot v tl tr bl br hz x0 y0=3
+  bw=$(((COLS - 2 - GAP * (n - 1)) / n)); [ "$bw" -gt 34 ] && bw=34; tw=$((bw - 4))
+  local -a content=() cnt=()
+  for i in "${!IDS[@]}"; do id=${IDS[$i]}
+    mapfile -t "cont_$i" < <(box_content "$id" "$tw"); local -n ref="cont_$i"; cnt[$i]=${#ref[@]}; [ "${cnt[$i]}" -gt "$maxh" ] && maxh=${cnt[$i]}; unset -n ref
+  done
+  # title, a blank line, the content: the box is as tall as its longest content
+  h=$((maxh + 4)); lm=$(((COLS - (bw * n + GAP * (n - 1))) / 2)); [ "$lm" -lt 0 ] && lm=0
+  SCR=("${B}Start an agent${R}${AGENT_PICKER_CONTEXT:+  ${D}· ${AGENT_PICKER_CONTEXT:0:40}${R}}   $(freshness)" "")
+  HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=()
+  for i in "${!IDS[@]}"; do x0=$((lm + i * (bw + GAP) + 1)); HIT_X0[$i]=$x0; HIT_X1[$i]=$((x0 + bw - 1)); HIT_Y0[$i]=$y0; HIT_Y1[$i]=$((y0 + h - 1)); done
+  for ((r = 0; r < h; r++)); do
+    line=$(rep "$lm" " ")
+    for i in "${!IDS[@]}"; do
+      id=${IDS[$i]}; local -n ref="cont_$i"
+      if [ "$i" = "$sel" ]; then tl=┏ tr=┓ bl=┗ br=┛ hz=━ v=┃; else tl=┌ tr=┐ bl=└ br=┘ hz=─ v=│; fi
+      if [ $r -eq 0 ]; then seg="$tl$(rep $((bw - 2)) "$hz")$tr"
+      elif [ $r -eq $((h - 1)) ]; then seg="$bl$(rep $((bw - 2)) "$hz")$br"
+      else
+        local txt= stl=n
+        if [ $r -eq 1 ]; then if [ "$i" = "$sel" ]; then txt="▶ $((i + 1)) ${TITLE[$id]}"; else txt="  $((i + 1)) ${TITLE[$id]}"; fi; stl=t
+        elif [ $r -ge 3 ] && [ $((r - 3)) -lt "${cnt[$i]}" ]; then IFS=$'\t' read -r stl txt <<<"${ref[$((r - 3))]}"; fi
+        local pad=$((tw - ${#txt})); [ "$pad" -lt 0 ] && pad=0
+        seg="$v $(style "$stl" "$txt")$(rep "$pad" " ") $v"
+      fi
+      unset -n ref; [ "$i" = "$sel" ] && seg="$B$seg$R"
+      line+=$seg; [ "$i" -lt $((n - 1)) ] && line+=$(rep "$GAP" " ")
+    done
+    SCR+=("$line")
+  done
+  SCR+=("" "$(footer boxes)")
+  HIT_MODE=boxes
+}
+build_list() { # selected index; the one-column layout, one row range per agent
+  local sel=$1 i id mark l r=3
+  SCR=("${B}Start an agent${R}${AGENT_PICKER_CONTEXT:+  ${D}· ${AGENT_PICKER_CONTEXT:0:40}${R}}   $(freshness)" ""); HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=()
+  for i in "${!IDS[@]}"; do
+    id=${IDS[$i]}; HIT_Y0[$i]=$((${#SCR[@]} + 1)); HIT_X0[$i]=1; HIT_X1[$i]=$COLS
+    if [ "$i" -eq "$sel" ]; then mark="${I}> $((i + 1)) ${TITLE[$id]}${R}"; else mark="  $((i + 1)) ${B}${TITLE[$id]}${R}"; fi
+    SCR+=("$mark"); while IFS= read -r l; do SCR+=("$l"); done < <(usage_lines "$id")
+    HIT_Y1[$i]=$((${#SCR[@]} + 1)); SCR+=("")
+  done
+  SCR+=("$(footer list)")
+  HIT_MODE=list
+}
+build_stack() { # selected index; for terminals too narrow for the list: one wrapped column, nothing cut off
+  local sel=$1 i id tw stl txt
+  tw=$((COLS - 4)); [ "$tw" -lt 10 ] && tw=10
+  SCR=("${B}Start an agent${R}" "${AGENT_PICKER_CONTEXT:+${D}${AGENT_PICKER_CONTEXT:0:$((COLS - 1))}${R}}"); HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=()
+  [ -z "${AGENT_PICKER_CONTEXT:-}" ] && SCR=("${B}Start an agent${R}")
+  for i in "${!IDS[@]}"; do
+    id=${IDS[$i]}; HIT_Y0[$i]=$((${#SCR[@]} + 1)); HIT_X0[$i]=1; HIT_X1[$i]=$COLS
+    if [ "$i" -eq "$sel" ]; then SCR+=("${I}> $((i + 1)) ${TITLE[$id]}${R}"); else SCR+=("  $((i + 1)) ${B}${TITLE[$id]}${R}"); fi
+    while IFS=$'\t' read -r stl txt; do SCR+=("  $(style "$stl" "$txt")"); done < <(box_content "$id" "$tw")
+    HIT_Y1[$i]=${#SCR[@]}; SCR+=("")
+  done
+  SCR+=("${D}click · ↑/↓ · 1-${#IDS[@]} · r · q${R}"); HIT_MODE=stack
+}
+build_screen() { # selected index: boxes when they fit, else the list when it fits, else one wrapped column
+  local n=${#IDS[@]} need
+  need=$((MINBOX * n + GAP * (n - 1) + 2))
+  if [ "$COLS" -ge "$need" ]; then
+    build_boxes "$1"; [ "$ROWS" -ge $((${#SCR[@]} + 1)) ] && return
+  fi
+  build_list "$1"; [ "$(widest)" -le "$COLS" ] && return
+  build_stack "$1"
+}
+hit() { # x y -> index of the agent under that cell, or -1
+  local i; for i in "${!IDS[@]}"; do
+    [ "$2" -ge "${HIT_Y0[$i]}" ] && [ "$2" -le "${HIT_Y1[$i]}" ] && [ "$1" -ge "${HIT_X0[$i]}" ] && [ "$1" -le "${HIT_X1[$i]}" ] && { echo "$i"; return; }
+  done; echo -1
+}
+draw() { local l; build_screen "$1"; printf '\e[H\e[2J'; for l in "${SCR[@]}"; do printf '%s\e[K\r\n' "$l"; done; }
+
+launch() { # id
+  local id=$1
+  if [ -n "${AGENT_PICKER_DRY:-}" ]; then echo "would run: ${CMD[$id]}"; return 0; fi
+  # A child, not exec: when the agent ends the tab's shell is still there.
+  # shellcheck disable=SC2086
+  ${CMD[$id]}
+}
+MOUSE_ON=
+ui_on() { printf '\e[?25l'; if [ "${AGENT_PICKER_MOUSE:-1}" != 0 ]; then printf '\e[?1000h\e[?1006h'; MOUSE_ON=1; fi; }
+ui_off() { [ -n "$MOUSE_ON" ] && printf '\e[?1006l\e[?1000l'; MOUSE_ON=; printf '\e[?25h'; }
+finish() { # exit status: end here, or become a shell when this is the command of a tab
+  ui_off; stty "$saved" 2>/dev/null
+  if [ -n "$THEN_SHELL" ]; then
+    local sh=${AGENT_PICKER_SHELL:-${SHELL:-sh}}
+    if [ -n "${AGENT_PICKER_DRY:-}" ]; then echo "would run shell: $sh"; exit "$1"; fi
+    exec "$sh" -l
+  fi
+  exit "$1"
+}
+saved=
+
+if [ "${1:-}" = "--render" ]; then
+  screen_size; load_and_order; build_screen -1; printf '%s\n' "${SCR[@]}"; exit 0
+fi
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+  # Not a terminal: nothing to choose with. Show the options and leave.
+  screen_size; load_and_order; build_screen -1; printf '%s\n' "${SCR[@]}"; exit 0
+fi
+
+# One key or mouse event: sets K to up/down/left/right/enter/esc/tick/ignore/mouse/the character, and MB MX MY MF for a mouse event.
+read_input() {
+  local c c2 ch seq body rc
+  IFS= read -rsn1 -t 0.25 c; rc=$?
+  if [ $rc -gt 128 ]; then K=tick; return 0; fi        # timeout, or a signal (resize)
+  [ $rc -ne 0 ] && return 1                              # end of input
+  if [ "$c" = $'\e' ]; then
+    IFS= read -rsn1 -t 0.05 c2 || { K=esc; return 0; }
+    case $c2 in
+    '[')
+      seq=; while IFS= read -rsn1 -t 0.05 ch; do seq+=$ch; case $ch in [@-~]) break ;; esac; done
+      case $seq in
+      A) K=up ;; B) K=down ;; C) K=right ;; D) K=left ;; Z) K=backtab ;;
+      '<'*[Mm])
+        MF=${seq: -1}; body=${seq:1:${#seq}-2}; IFS=';' read -r MB MX MY <<<"$body"
+        if [[ $MB =~ ^[0-9]+$ && $MX =~ ^[0-9]+$ && $MY =~ ^[0-9]+$ ]]; then K=mouse; else K=ignore; fi ;;
+      *) K=ignore ;;
+      esac ;;
+    O) IFS= read -rsn1 -t 0.05 ch; case $ch in A) K=up ;; B) K=down ;; C) K=right ;; D) K=left ;; *) K=ignore ;; esac ;;
+    *) K=esc ;;
+    esac
+    return 0
+  fi
+  case $c in '') K=enter ;; $'\t') K=tab ;; *) K=$c ;; esac
+}
+
+sel=0 PRESS=-1 K= MB= MX= MY= MF= RESIZED=
+screen_size; load_and_order
+saved=$(stty -g)
+trap 'ui_off; stty "$saved" 2>/dev/null' EXIT
+trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP; trap 'RESIZED=1' WINCH
+ui_on
+need=1; ocols=$COLS orows=$ROWS
+start() { stty "$saved"; ui_off; printf '\e[H\e[2J'; launch "${IDS[$1]}"; finish $?; }
+while true; do
+  if [ -n "$RESIZED" ]; then RESIZED=; screen_size; need=1; fi
+  [ "$need" = 1 ] && { draw "$sel"; need=0; }
+  read_input || break
+  n=${#IDS[@]}
+  case $K in
+  tick) screen_size; { [ "$COLS" != "$ocols" ] || [ "$ROWS" != "$orows" ]; } && { ocols=$COLS orows=$ROWS; need=1; } ;;
+  up | left | backtab | k | h) sel=$(((sel + n - 1) % n)); need=1 ;;
+  down | right | tab | j | l) sel=$(((sel + 1) % n)); need=1 ;;
+  [1-9]) [ "$K" -le "$n" ] && { sel=$((K - 1)); start "$sel"; } ;;
+  enter) start "$sel" ;;
+  r) keep=${IDS[$sel]}; load_and_order; for i in "${!IDS[@]}"; do [ "${IDS[$i]}" = "$keep" ] && sel=$i; done; need=1 ;;
+  q | Q | esc) break ;;
+  mouse)
+    [ -n "$MOUSE_ON" ] || continue   # AGENT_PICKER_MOUSE=0: whatever arrives is not a click
+    # Only a plain left click (no modifier, no motion, no wheel) counts: press on a box, release on the SAME box starts it.
+    if [ "$MB" = 0 ]; then
+      h=$(hit "$MX" "$MY")
+      if [ "$MF" = M ]; then PRESS=$h; if [ "$h" -ge 0 ] && [ "$h" != "$sel" ]; then sel=$h; need=1; fi
+      else [ "$PRESS" -ge 0 ] && [ "$h" = "$PRESS" ] && { PRESS=-1; start "$h"; }; PRESS=-1; fi
+    else [ "$MF" = m ] && PRESS=-1; fi ;;
+  esac
+done
+printf '\e[H\e[2J'   # leaving: do not leave dead, clickable-looking boxes above the prompt
+finish 0

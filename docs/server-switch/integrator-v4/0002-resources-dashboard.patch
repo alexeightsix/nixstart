@@ -1,0 +1,658 @@
+diff --git a/hosts/server/orb-rex-titles.nix b/hosts/server/orb-rex-titles.nix
+index 7c7bd7c..2e69bbf 100644
+--- a/hosts/server/orb-rex-titles.nix
++++ b/hosts/server/orb-rex-titles.nix
+@@ -22,6 +22,7 @@ let
+     cp -r ${inputs.orbs}/rex $out/share/orbs/rex
+     chmod -R u+w $out/share/orbs
+     patch -d $out/share/orbs -p1 < ${./orbs-rex-titles.patch}
++    patch -d $out/share/orbs -p1 < ${./orbs-resources-dashboard.patch}
+     # as the package does it
+     grep -rl @orbs@ $out/share/orbs/rex | while read -r file; do
+       substituteInPlace "$file" --replace-fail @orbs@ ${cfg.package}/bin/orbs
+diff --git a/hosts/server/orbs-resources-dashboard.patch b/hosts/server/orbs-resources-dashboard.patch
+new file mode 100644
+index 0000000..e2e1ae9
+--- /dev/null
++++ b/hosts/server/orbs-resources-dashboard.patch
+@@ -0,0 +1,640 @@
++diff --git a/rex/block.lua b/rex/block.lua
++index a3e3713..1e9e644 100644
++--- a/rex/block.lua
+++++ b/rex/block.lua
++@@ -261,7 +261,8 @@ local function peak(values, least)
++ end
++ 
++ -- The top: three gauges, and what they add up to.
++-local function draw_total(frame, s)
+++local function draw_total(frame, s, y0)
+++  y0 = y0 or 0
++   local pool, width = s.pool, frame.width - 4
++   local cores, memory, load = 0, 0, 0
++   for _, m in pairs(pool.machines or {}) do
++@@ -269,7 +270,7 @@ local function draw_total(frame, s)
++   end
++   local count = #s.orbs == 1 and "1 orb" or #s.orbs .. " orbs"
++   local busy = (pool.busy or "") ~= "" and "  fewer cores while " .. pool.busy .. " is open" or ""
++-  frame:print(3, 2, color.cpu("◆ "), bold("Total"), dim("  " .. count .. " on " .. (s.host or "this machine") .. busy))
+++  frame:print(3, y0 + 2, color.cpu("◆ "), bold("Orbs"), dim("  " .. count .. " on " .. (s.host or "this machine") .. busy))
++   local bar = width - 9 - 24
++   if bar < 6 then bar = 0 end
++   local function one(y, name, value, limit, text, paint)
++@@ -278,14 +279,14 @@ local function draw_total(frame, s)
++     local share = limit > 0 and value / limit * 100 or 0
++     frame:print(12 + bar + (bar > 0 and 2 or 0), y, bold(text), dim(("  %d%%"):format(share + 0.5)))
++   end
++-  one(4, "CPU", cores, pool.cores, ("%.1f / %g cores"):format(cores, pool.cores), color.cpu)
++-  one(5, "Memory", memory, pool.memory, ("%.1f / %.1f GB"):format(gb(memory), gb(pool.memory)), color.memory)
++-  one(6, "Load", load, pool.cores, ("%.1f"):format(load), color.load)
+++  one(y0 + 4, "CPU", cores, pool.cores, ("%.1f / %g cores"):format(cores, pool.cores), color.cpu)
+++  one(y0 + 5, "Memory", memory, pool.memory, ("%.1f / %.1f GB"):format(gb(memory), gb(pool.memory)), color.memory)
+++  one(y0 + 6, "Load", load, pool.cores, ("%.1f"):format(load), color.load)
++   local disk = pool.disk
++   if disk and disk.limit > 0 then
++     local paint = disk.warning ~= "" and hot or color.memory
++-    one(7, "Disk", disk.used, disk.limit, ("%.0f / %.0f GB"):format(gb(disk.used), gb(disk.limit)), paint)
++-    if disk.warning ~= "" then frame:print(3, 8, hot("● "), disk.warning) end
+++    one(y0 + 7, "Disk", disk.used, disk.limit, ("%.0f / %.0f GB"):format(gb(disk.used), gb(disk.limit)), paint)
+++    if disk.warning ~= "" then frame:print(3, y0 + 8, hot("● "), disk.warning) end
++   end
++ end
++ 
++@@ -367,6 +368,134 @@ local function week_line(w)
++   return table.concat(bars), ("%.0f core-hours%s  %d made%s"):format(hours, worked, made, failed > 0 and (", " .. failed .. " failed") or "")
++ end
++ 
+++-- ---- The dashboard: what the machine itself does (not only its orbs), what each Claude agent in the
+++-- session is doing, and which orbs are due for garbage collection. All of it is read-only: it reads
+++-- /proc, the orbs list, and each terminal's program_status. It never calls gc, keep or destroy.
+++
+++local SOON = 2 * 3600 -- seconds: a marked orb is "soon" when its GC is that close
+++local LINKS = {
+++  { key = "a", label = "Agentsview", env = "ORBS_AGENTSVIEW_URL", url = "http://server.tailc159c9.ts.net:8090" },
+++  { key = "u", label = "Usage", env = "ORBS_USAGE_URL", url = "http://server.tailc159c9.ts.net:8888" },
+++}
+++local CLAUDE = { ["claude-code"] = true, claude = true }
+++local STATE_ORDER = { blocked = 1, error = 2, working = 3, idle = 4, done = 5 }
+++
+++-- What /proc says, from `cat /proc/stat /proc/meminfo /proc/loadavg`: cpu ticks (busy and all
+++-- of them), how many cores, memory in MiB, and the load averages. Numbers only.
+++local function parse_host(text)
+++  local h = { cores = 0 }
+++  for l in (text or ""):gmatch("[^\n]+") do
+++    local user, nice, sys, idle, wait, irq, soft, steal = l:match("^cpu%s+(%d+)%s+(%d+)%s+(%d+)%s+(%d+)%s+(%d+)%s+(%d+)%s+(%d+)%s*(%d*)")
+++    if user then
+++      local idle_all = tonumber(idle) + tonumber(wait)
+++      local total = user + nice + sys + idle + wait + irq + soft + (tonumber(steal) or 0)
+++      h.ticks = { total = total, busy = total - idle_all }
+++    elseif l:match("^cpu%d+ ") then
+++      h.cores = h.cores + 1
+++    end
+++    local total_kb = l:match("^MemTotal:%s+(%d+)")
+++    if total_kb then h.mem_total = tonumber(total_kb) / 1024 end
+++    local avail_kb = l:match("^MemAvailable:%s+(%d+)")
+++    if avail_kb then h.mem_avail = tonumber(avail_kb) / 1024 end
+++    local a, b, c = l:match("^(%d+%.%d+) (%d+%.%d+) (%d+%.%d+) %d+/%d+ %d+")
+++    if a then h.load = { tonumber(a), tonumber(b), tonumber(c) } end
+++  end
+++  if not (h.ticks and h.mem_total and h.mem_avail and h.load) then return nil end
+++  h.mem_used = h.mem_total - h.mem_avail
+++  return h
+++end
+++
+++-- Percent of all cores busy between two looks. nil at the first look, or if the counters reset.
+++local function cpu_percent(prev, cur)
+++  if not (prev and cur) then return nil end
+++  local total = cur.total - prev.total
+++  if total <= 0 then return nil end
+++  return math.max(0, math.min(100, (cur.busy - prev.busy) / total * 100))
+++end
+++
+++-- "due" (GC is now), "soon" (within SOON seconds), "marked" (later), or nil (not marked).
+++-- gc_left is 0 when not marked, and 1 when due.
+++local function gc_status(o)
+++  local left = tonumber(o.gc_left) or 0
+++  if left <= 0 or o.state == "destroying" then return nil end
+++  if left <= 1 then return "due" end
+++  if left <= SOON then return "soon" end
+++  return "marked"
+++end
+++
+++local function gc_summary(orbs)
+++  local due, soon, marked = {}, {}, 0
+++  for _, o in ipairs(orbs or {}) do
+++    local st = gc_status(o)
+++    if st == "due" then due[#due + 1] = o
+++    elseif st == "soon" then soon[#soon + 1] = o end
+++    if st then marked = marked + 1 end
+++  end
+++  table.sort(soon, function(a, b) return a.gc_left < b.gc_left end)
+++  return { due = due, soon = soon, marked = marked }
+++end
+++
+++-- The Claude agent in a terminal, from its program_status records. A record with an id is a line
+++-- that the orbs plugin wrote itself (orb, task): the task one has the title that the agent gave.
+++-- Not the msg of the agent: it can have a command or a path in it. Returns nil for a terminal
+++-- without a Claude agent, or whose process is not the record's owner (a record outlives its program).
+++local function claude_agent(records, foreground)
+++  local agent, task
+++  for _, r in ipairs(records or {}) do
+++    if r.id == "task" then task = r
+++    elseif not r.id and CLAUDE[r.effective_app or r.app or ""] then
+++      local alive = not foreground or (r.owner and r.owner.pid == foreground.pid and r.owner.name == foreground.name)
+++      if alive then agent = r end
+++    end
+++  end
+++  if not agent then return nil end
+++  local title = task and task.title or ""
+++  return { state = agent.state or "idle", title = (title:gsub("%c", " ")) }
+++end
+++
+++local function sort_agents(list)
+++  table.sort(list, function(a, b)
+++    local x, y = STATE_ORDER[a.state] or 9, STATE_ORDER[b.state] or 9
+++    if x ~= y then return x < y end
+++    return a.name < b.name
+++  end)
+++  return list
+++end
+++
+++local function agent_counts(list)
+++  local c = { working = 0, blocked = 0, idle = 0, total = #list }
+++  for _, a in ipairs(list) do
+++    if a.state == "working" then c.working = c.working + 1
+++    elseif a.state == "blocked" then c.blocked = c.blocked + 1
+++    else c.idle = c.idle + 1 end
+++  end
+++  return c
+++end
+++
+++-- The headline of the dashboard, which changes with what is going on.
+++local function headline(h, counts, gc)
+++  local parts = {}
+++  if h then
+++    parts[#parts + 1] = ("CPU %d%%"):format((h.cpu or 0) + 0.5)
+++    parts[#parts + 1] = ("Mem %d%%"):format(h.mem_used / h.mem_total * 100 + 0.5)
+++    parts[#parts + 1] = ("Load %.1f"):format(h.load[1])
+++  end
+++  if counts then
+++    local a = ("%d agent%s"):format(counts.total, counts.total == 1 and "" or "s")
+++    if counts.working > 0 then a = a .. (", %d working"):format(counts.working) end
+++    if counts.blocked > 0 then a = a .. (", %d blocked"):format(counts.blocked) end
+++    parts[#parts + 1] = a
+++  end
+++  if gc and #gc.due > 0 then parts[#parts + 1] = ("%d ready for GC"):format(#gc.due) end
+++  return table.concat(parts, " · ")
+++end
+++
+++local function link_url(l)
+++  local url = os.getenv(l.env)
+++  if url and url:match("^https?://[%w%.%-:/_]+$") then return url end
+++  return l.url
+++end
+++
++ -- ---- The second view of the pane, on the key p: what each orb may reach and do. What it shows and
++ -- sets goes through the API, as `orbs permissions` does.
++ 
++@@ -612,6 +741,8 @@ local function mouse_permissions(self, e)
++   end
++ end
++ 
+++local read_dashboard -- below, with the rest of the dashboard
+++
++ local function look(self)
++   -- Each minute: it is a read of files, and changes slowly.
++   self.state.looks = (self.state.looks or 0) + 1
++@@ -628,7 +759,7 @@ local function look(self)
++     past[name] = { cpu = add(p.cpu or {}, m.cores), load = add(p.load or {}, m.load or 0) }
++   end
++   self.state.error, self.state.orbs, self.state.pool, self.state.past = err, all or {}, pool, past
++-  if self.state.view == "permissions" then load_permissions(self) end
+++  if self.state.view == "permissions" then load_permissions(self) else read_dashboard(self, all) end
++ end
++ 
++ -- The tab of the orb whose card is at (x, y).
++@@ -652,6 +783,229 @@ local function scroll(self, by)
++   if c then self.state.scroll = math.max(0, math.min(c.most, (self.state.scroll or 0) + by)) end
++ end
++ 
+++local AGENT_ROWS = 6
+++local STATE_PAINT = { working = good, blocked = hot, error = hot }
+++
+++-- The machine itself: real CPU, memory and load from /proc, at each look. Returns the next row.
+++local function draw_server(frame, s, y)
+++  local h, width = s.hostnow, frame.width - 4
+++  local head = headline(h, s.counts, s.gc)
+++  frame:print(3, y, color.cpu("◆ "), bold(s.host or "This machine"), dim("  " .. clip(head, width - #(s.host or "This machine") - 4)))
+++  if not h then
+++    frame:print(3, y + 1, dim(s.host_error or "Reading /proc…"))
+++    return y + 3
+++  end
+++  local bar = width - 9 - 24
+++  if bar < 6 then bar = 0 end
+++  local function one(row, name, value, limit, text, paint)
+++    frame:print(3, row, dim(("%-9s"):format(name)))
+++    if bar > 0 then frame:print(12, row, gauge(value, limit, limit, bar, paint)) end
+++    local share = limit > 0 and value / limit * 100 or 0
+++    frame:print(12 + bar + (bar > 0 and 2 or 0), row, bold(text), dim(("  %d%%"):format(share + 0.5)))
+++  end
+++  local cpu = h.cpu or 0
+++  one(y + 1, "CPU", cpu, 100, ("%.0f%% of %d cores"):format(cpu, h.cores), color.cpu)
+++  one(y + 2, "Memory", h.mem_used, h.mem_total, ("%.1f / %.1f GB"):format(gb(h.mem_used), gb(h.mem_total)), color.memory)
+++  one(y + 3, "Load", h.load[1], h.cores, ("%.2f"):format(h.load[1]), color.load)
+++  frame:print(12, y + 4, dim(("load 1m %.2f · 5m %.2f · 15m %.2f"):format(h.load[1], h.load[2], h.load[3])))
+++  local past = (s.hostpast or {}).cpu or {}
+++  if bar > 0 and #past > 1 then
+++    frame:print(3, y + 5, dim(("%-9s"):format("History")))
+++    graph(frame, 12, y + 5, bar, 1, past, 100, color.cpu)
+++    return y + 7
+++  end
+++  return y + 6
+++end
+++
+++-- Each Claude agent in the session: its state, and the title that it gave its task.
+++local function draw_agents(frame, s, y)
+++  local width = frame.width - 4
+++  local c = s.counts
+++  local summary = c and ("%d · %d working%s"):format(c.total, c.working, c.blocked > 0 and (", " .. c.blocked .. " blocked") or "") or "no data"
+++  frame:print(3, y, color.cpu("◆ "), bold("Agents"), dim("  " .. summary))
+++  local list = s.agents or {}
+++  if #list == 0 then
+++    frame:print(3, y + 1, dim(s.agents and "No Claude agent is connected here." or "Waiting for the agents…"))
+++    return y + 3
+++  end
+++  for i = 1, math.min(AGENT_ROWS, #list) do
+++    local a = list[i]
+++    local name = clip((a.name:gsub("^orb%-", "")), 22)
+++    frame:print(3, y + i, (STATE_PAINT[a.state] or off)("● "), bold(("%-22s"):format(name)), " ",
+++      (STATE_PAINT[a.state] or dim)(("%-8s"):format(a.state)), " ", dim((clip(a.title ~= "" and a.title or "–", math.max(4, width - 36)))))
+++  end
+++  local shown = math.min(AGENT_ROWS, #list)
+++  if #list > shown then frame:print(3, y + shown + 1, dim(("+ %d more"):format(#list - shown))) shown = shown + 1 end
+++  return y + shown + 2
+++end
+++
+++-- Which orbs are due for garbage collection. Only a view: nothing here deletes or keeps an orb.
+++local function draw_gc(frame, s, y)
+++  local gc, width = s.gc, frame.width - 4
+++  if not gc then return y end
+++  local ready = #gc.due > 0
+++  frame:print(3, y, (ready and hot or color.load)("◆ "), bold("Garbage collection"),
+++    dim(("  %d ready now · %d within %dh · %d marked  (view only)"):format(#gc.due, #gc.soon, SOON / 3600, gc.marked)))
+++  local row = y + 1
+++  if ready then
+++    local names = {}
+++    for _, o in ipairs(gc.due) do names[#names + 1] = (o.name:gsub("^orb%-", "")) end
+++    frame:print(3, row, hot("ready now  "), clip(table.concat(names, ", "), width - 12))
+++    row = row + 1
+++  end
+++  if #gc.soon > 0 then
+++    local names = {}
+++    for _, o in ipairs(gc.soon) do names[#names + 1] = ("%s (%s)"):format(o.name:gsub("^orb%-", ""), age(o.gc_left)) end
+++    frame:print(3, row, dim("soon       "), clip(table.concat(names, ", "), width - 12))
+++    row = row + 1
+++  end
+++  if not ready and #gc.soon == 0 then
+++    frame:print(3, row, dim("No orb is ready to be collected."))
+++    row = row + 1
+++  end
+++  return row + 1
+++end
+++
+++-- ---- The title of the tab: `Resources`, then what is going on. Only the label of the window is
+++-- changed (watch.lua finds the tab by its block type, not by this label), only while it still
+++-- begins with "Resources" (someone who renamed the tab keeps their name), and not at all when
+++-- ~/.config/rex/orbs-static-title exists. At most 40 characters, like the titles of the orb tabs.
+++local TITLE = "Resources"
+++
+++local function tab_title(h, counts, gc)
+++  local parts = {}
+++  if h then parts[#parts + 1] = ("%d%%"):format((h.cpu or 0) + 0.5) end
+++  if counts and counts.blocked > 0 then parts[#parts + 1] = counts.blocked .. " blocked"
+++  elseif counts and counts.working > 0 then parts[#parts + 1] = counts.working .. " working" end
+++  if gc and #gc.due > 0 then parts[#parts + 1] = #gc.due .. " gc" end
+++  if #parts == 0 then return TITLE end
+++  local text = TITLE .. " · " .. table.concat(parts, " · ")
+++  if #text > 40 then text = text:sub(1, 39) .. "…" end
+++  return text
+++end
+++
+++local static_flag = (os.getenv("XDG_CONFIG_HOME") or os.getenv("HOME") .. "/.config") .. "/rex/orbs-static-title"
+++
+++-- The session of this block. self.session_id is nil for a plugin block in Rex 1.1.0-preview.4
+++-- (seen in a private server), so it looks the block up by its ID once, in each session, and keeps
+++-- the answer in the cache (not saved: a restored block looks again). Waits: not in a pcall.
+++local function session_of(self)
+++  if self.session_id then return self.session_id end
+++  if self.cache.session then return self.cache.session end
+++  for _, one in ipairs((rex.call("session.list") or {}).sessions or {}) do
+++    for _, b in ipairs((rex.call("session.list_blocks", { session_id = one.session_id }) or {}).blocks or {}) do
+++      if b.block_id == self.id then
+++        self.cache.session = one.session_id
+++        return one.session_id
+++      end
+++    end
+++  end
+++end
+++
+++-- Waits (rex.call): not in a pcall.
+++local function retitle(self, window, sid)
+++  local s = self.state
+++  if not (window and sid) then return end
+++  local f = io.open(static_flag)
+++  if f then
+++    f:close()
+++    return
+++  end
+++  local want = tab_title(s.hostnow, s.counts, s.gc)
+++  if want == s.tab_title then return end -- said at the last look, and nobody changed it since
+++  local view = rex.call("session.view", { session_id = sid })
+++  for _, w in ipairs(view and (view.view or view).windows or {}) do
+++    if w.window_id == window then
+++      if w.label ~= s.tab_title and w.label ~= TITLE and not (w.label or ""):match("^" .. TITLE .. " · ") then return end
+++      if w.label ~= want then
+++        rex.call("session.set_window_label", { session_id = sid, window_id = window, label = want })
+++      end
+++      s.tab_title = want
+++      return
+++    end
+++  end
+++end
+++
+++-- The two places for more detail, which open in the browser of the client: on a click, or the key.
+++local function draw_links(self, frame, y)
+++  local x, hits = 3, {}
+++  local s = self.state
+++  frame:print(x, y, dim("Open  "))
+++  x = x + 6
+++  for _, l in ipairs(LINKS) do
+++    local label = ("[%s] %s"):format(l.key, l.label)
+++    frame:print(x, y, color.cpu(label))
+++    hits[#hits + 1] = { y = y, x = x, w = #label, url = link_url(l) }
+++    x = x + #label + 3
+++  end
+++  if s.notice then frame:print(x, y, hot(clip(s.notice, math.max(4, frame.width - x - 1)))) end
+++  self.cache.links = hits
+++  return y + 2
+++end
+++
+++local function open_link(self, url)
+++  local r, err = rex.exec({ "rex", "open", url }, { timeout = 10 })
+++  if r and r.ok then
+++    self.state.notice = nil
+++  else
+++    self.state.notice = "could not open " .. url
+++  end
+++end
+++
+++local function open_key(self, key)
+++  if self.state.view == "permissions" then return end
+++  for _, l in ipairs(LINKS) do
+++    if l.key == key then return open_link(self, link_url(l)) end
+++  end
+++end
+++
+++-- The Claude agents of the session, and what the machine does now. Waits (rex.call, rex.exec),
+++-- so not in a pcall.
+++function read_dashboard(self, all)
+++  local r = rex.exec({ "cat", "/proc/stat", "/proc/meminfo", "/proc/loadavg" }, { timeout = 5 })
+++  local h = r and r.ok and parse_host(r.stdout) or nil
+++  local s = self.state
+++  if h then
+++    h.cpu = cpu_percent((s.hostnow or {}).ticks, h.ticks)
+++    if h.cpu == nil then h.cpu = (s.hostnow or {}).cpu or 0 end
+++    local past = s.hostpast or { cpu = {} }
+++    s.hostpast = { cpu = add(past.cpu or {}, h.cpu) }
+++    s.hostnow, s.host_error = h, nil
+++  else
+++    s.host_error = "Can't read /proc here."
+++  end
+++
+++  s.gc = gc_summary(all)
+++
+++  local agents, own_window = {}, nil
+++  local sid = session_of(self)
+++  local listed = sid and rex.call("session.list_blocks", { session_id = sid })
+++  if listed then
+++    local seen = 0
+++    for _, b in ipairs(listed.blocks or {}) do
+++      if b.block_id == self.id then own_window = b.window_id end
+++      if b.flavor == "com.superlogical.terminal.shell" and seen < 40 then
+++        seen = seen + 1
+++        local call = { session_id = sid, block_id = b.block_id }
+++        call.method, call.args = "program_status", {}
+++        local st = rex.call("block.method", call)
+++        if st and st.records and #st.records > 0 then
+++          call.method = "process"
+++          local p = rex.call("block.method", call)
+++          local a = claude_agent(st.records, p and p.foreground)
+++          if a then
+++            a.name = b.label or b.block_id
+++            agents[#agents + 1] = a
+++          end
+++        end
+++      end
+++    end
+++    s.agents = sort_agents(agents)
+++    s.counts = agent_counts(s.agents)
+++    retitle(self, own_window, sid)
+++  end
+++end
+++
++ rex.block_type{
++   name = "dev.orbs.orbs",
++   title = "Orbs",
++@@ -669,6 +1023,8 @@ rex.block_type{
++     k = function(self) if self.state.view == "permissions" then pick_orb(self, -1) else scroll(self, -1) end end,
++     up = function(self) if self.state.view == "permissions" then pick_orb(self, -1) else scroll(self, -1) end end,
++     p = toggle_view,
+++    a = function(self) open_key(self, "a") end,
+++    u = function(self) open_key(self, "u") end,
++     escape = function(self) if self.state.view == "permissions" then self.state.view = nil end end,
++     tab = function(self) if self.state.view == "permissions" then change_field(self, 1) end end,
++     ["shift+tab"] = function(self) if self.state.view == "permissions" then change_field(self, -1) end end,
++@@ -682,7 +1038,12 @@ rex.block_type{
++   on = {
++     mouse = function(self, e)
++       if self.state.view == "permissions" then return mouse_permissions(self, e) end
++-      if e.kind == "press" and e.button == "left" then open_card(self, e) end
+++      if e.kind == "press" and e.button == "left" then
+++        for _, h in ipairs(self.cache.links or {}) do
+++          if e.y == h.y and e.x >= h.x and e.x < h.x + h.w then return open_link(self, h.url) end
+++        end
+++        open_card(self, e)
+++      end
++       if e.kind == "wheel" then scroll(self, e.dy) end
++     end,
++   },
++@@ -696,11 +1057,19 @@ rex.block_type{
++     end
++     if not s.orbs then return end
++     if s.view == "permissions" then return draw_permissions(self, frame) end
+++    self.cache.links = nil
++     local top = 2
+++    local y = draw_server(frame, s, 2)
+++    y = draw_agents(frame, s, y)
+++    y = draw_gc(frame, s, y)
+++    y = draw_links(self, frame, y)
++     if s.pool then
++-      draw_total(frame, s)
+++      local base = y - 2
+++      draw_total(frame, s, base)
++       local disk = s.pool.disk
++-      top = 8 + (disk and disk.limit > 0 and 1 or 0) + (disk and disk.warning ~= "" and 1 or 0)
+++      top = base + 8 + (disk and disk.limit > 0 and 1 or 0) + (disk and disk.warning ~= "" and 1 or 0)
+++    else
+++      top = y
++     end
++     local bars, text = week_line(s.week)
++     if bars and s.pool then
++@@ -724,3 +1093,12 @@ rex.block_type{
++     if most > 0 then frame:print_right(2, dim(("%d of %d  "):format(math.min((skip + rows) * n, #s.orbs), #s.orbs))) end
++   end,
++ }
+++
+++-- For rex/block_test.lua only: the test sets this global before it loads the file.
+++if rawget(_G, "ORBS_BLOCK_TEST") then
+++  ORBS_BLOCK_TEST.helpers = {
+++    parse_host = parse_host, cpu_percent = cpu_percent, gc_status = gc_status, gc_summary = gc_summary,
+++    claude_agent = claude_agent, sort_agents = sort_agents, agent_counts = agent_counts,
+++    headline = headline, tab_title = tab_title, retitle = retitle, link_url = link_url, LINKS = LINKS, read_dashboard = read_dashboard,
+++  }
+++end
++diff --git a/rex/block_test.lua b/rex/block_test.lua
++new file mode 100644
++index 0000000..9ddfc70
++--- /dev/null
+++++ b/rex/block_test.lua
++@@ -0,0 +1,150 @@
+++-- Tests of the dashboard in block.lua. Run: luajit rex/block_test.lua   (from the repo folder)
+++-- rex is a stub that only answers what a test says it should, and records every call.
+++local calls = {}
+++local spec
+++local answers = { exec = {}, call = {} }
+++local style = function() return function(...) return table.concat({ ... }) end end
+++rex = {
+++  tui = { style = style },
+++  json = { array = function(t) return t end, encode = function() return "{}" end, decode = function() return {} end },
+++  block_type = function(s) spec = s end,
+++  exec = function(argv) calls[#calls + 1] = { "exec", table.concat(argv, " ") }
+++    local a = answers.exec[argv[1]]
+++    return a and (type(a) == "function" and a(argv) or a) or { ok = false, stderr = "no", stdout = "" } end,
+++  call = function(method, args) calls[#calls + 1] = { "call", method, args and args.method }
+++    local a = answers.call[method .. ((args and args.method) and ":" .. args.method or "")]
+++    return type(a) == "function" and a(args) or a end,
+++}
+++ORBS_BLOCK_TEST = {}
+++local chunk = assert(loadfile("rex/block.lua"))
+++chunk()
+++local H = ORBS_BLOCK_TEST.helpers
+++assert(H and spec, "block.lua did not register")
+++
+++local failed = 0
+++local function eq(got, want, name)
+++  if got ~= want then failed = failed + 1 print(("FAIL %s: got %s, want %s"):format(name, tostring(got), tostring(want))) end
+++end
+++
+++-- /proc parsing
+++local proc = [[
+++cpu  100 0 100 800 0 0 0 0 0 0
+++cpu0 50 0 50 400 0 0 0 0 0 0
+++cpu1 50 0 50 400 0 0 0 0 0 0
+++MemTotal:       16000000 kB
+++MemFree:         1000000 kB
+++MemAvailable:    4000000 kB
+++0.50 1.25 2.00 3/500 12345
+++]]
+++local h = H.parse_host(proc)
+++eq(h.cores, 2, "cores")
+++eq(h.ticks.total, 1000, "ticks total")
+++eq(h.ticks.busy, 200, "ticks busy")
+++eq(math.floor(h.mem_used), 11718, "mem used MiB")
+++eq(h.load[2], 1.25, "load 5m")
+++eq(H.parse_host("garbage"), nil, "garbage")
+++local next_ = H.parse_host(proc:gsub("cpu  100 0 100 800", "cpu  200 0 200 1600"))
+++eq(H.cpu_percent(h.ticks, next_.ticks), 100 * (400 - 200) / (2000 - 1000), "cpu percent")
+++eq(H.cpu_percent(nil, h.ticks), nil, "first look has no percent")
+++eq(H.cpu_percent(next_.ticks, h.ticks), nil, "counter reset")
+++
+++-- GC visibility
+++eq(H.gc_status({ gc_left = 0, state = "running" }), nil, "unmarked")
+++eq(H.gc_status({ gc_left = 1, state = "running" }), "due", "due")
+++eq(H.gc_status({ gc_left = 600, state = "running" }), "soon", "soon")
+++eq(H.gc_status({ gc_left = 90000, state = "running" }), "marked", "later")
+++eq(H.gc_status({ gc_left = 1, state = "destroying" }), nil, "already going")
+++local gc = H.gc_summary({ { name = "orb-a", gc_left = 1 }, { name = "orb-b", gc_left = 900 }, { name = "orb-c", gc_left = 300 }, { name = "orb-d", gc_left = 0 }, { name = "orb-e", gc_left = 99999 } })
+++eq(#gc.due, 1, "due count"); eq(#gc.soon, 2, "soon count"); eq(gc.marked, 4, "marked count")
+++eq(gc.soon[1].name, "orb-c", "soonest first")
+++
+++-- agents: Claude only, task title only, never msg
+++local rec = {
+++  { state = "working", app = "claude-code", effective_app = "claude-code", msg = "Running ssh secret-host", owner = { pid = 5, name = "bash" } },
+++  { id = "task", state = "idle", title = "fix login", msg = "details" },
+++  { id = "orb", state = "idle", title = "Resources", msg = "CPU 1" },
+++}
+++local a = H.claude_agent(rec, { pid = 5, name = "bash" })
+++eq(a.state, "working", "agent state"); eq(a.title, "fix login", "agent title"); eq(a.msg, nil, "msg not copied")
+++eq(H.claude_agent(rec, { pid = 6, name = "bash" }), nil, "stale record")
+++eq(H.claude_agent({ { state = "working", app = "codex", effective_app = "codex" } }, nil), nil, "not Claude")
+++eq(H.claude_agent({}, nil), nil, "empty")
+++local list = H.sort_agents({ { name = "b", state = "idle" }, { name = "a", state = "working" }, { name = "c", state = "blocked" } })
+++eq(list[1].name, "c", "blocked first"); eq(list[2].name, "a", "then working")
+++local c = H.agent_counts(list)
+++eq(c.working, 1, "working"); eq(c.blocked, 1, "blocked"); eq(c.idle, 1, "idle"); eq(c.total, 3, "total")
+++
+++-- dynamic headline
+++eq(H.headline(nil, nil, nil), "", "empty headline")
+++local hl = H.headline({ cpu = 12.4, mem_used = 4000, mem_total = 16000, load = { 0.42 } }, c, gc)
+++eq(hl, "CPU 12% · Mem 25% · Load 0.4 · 3 agents, 1 working, 1 blocked · 1 ready for GC", "headline")
+++
+++-- links: the verified destinations, and an env override only for plain http(s) URLs
+++eq(H.link_url(H.LINKS[1]), "http://server.tailc159c9.ts.net:8090", "agentsview default")
+++eq(H.link_url(H.LINKS[2]), "http://server.tailc159c9.ts.net:8888", "usage default")
+++
+++-- the whole read: only reads. Nothing may call gc, keep, destroy or any write.
+++local self = { state = {}, session_id = "s", cache = {} }
+++answers.exec.cat = { ok = true, stdout = proc }
+++answers.call["session.list_blocks"] = { blocks = { { block_id = "b1", label = "orb-x", flavor = "com.superlogical.terminal.shell" }, { block_id = "b2", label = "n", flavor = "dev.orbs.orbs" } } }
+++answers.call["block.method:program_status"] = { records = rec }
+++answers.call["block.method:process"] = { foreground = { pid = 5, name = "bash" } }
+++H.read_dashboard(self, { { name = "orb-x", gc_left = 1 } })
+++eq(#self.state.agents, 1, "one agent"); eq(self.state.agents[1].name, "orb-x", "agent name")
+++eq(#self.state.gc.due, 1, "gc due in state")
+++eq(self.state.hostnow.cores, 2, "host in state")
+++for _, c in ipairs(calls) do
+++  local text = table.concat(c, " ")
+++  assert(not text:match("gc") and not text:match("keep") and not text:match("destroy") and not text:match("DELETE") and not text:match("PATCH"), "write call: " .. text)
+++end
+++-- the tab title
+++eq(H.tab_title(nil, nil, nil), "Resources", "plain title")
+++eq(H.tab_title({ cpu = 12.4 }, { blocked = 0, working = 2 }, { due = { 1 } }), "Resources · 12% · 2 working · 1 gc", "title")
+++eq(H.tab_title({ cpu = 99 }, { blocked = 1, working = 2 }, { due = {} }), "Resources · 99% · 1 blocked", "blocked wins")
+++assert(#H.tab_title({ cpu = 99 }, { blocked = 100, working = 0 }, { due = { 1,2,3,4,5,6,7,8,9,10 } }) <= 42, "short enough")
+++local labelled = {}
+++local current = "Resources"
+++answers.call["session.view"] = function() return { view = { windows = { { window_id = "w1", label = current } } } } end
+++answers.call["session.set_window_label"] = function(a) labelled[#labelled + 1] = a.label current = a.label return {} end
+++local own = { state = { hostnow = { cpu = 10 }, counts = { blocked = 0, working = 1 }, gc = { due = {} } }, session_id = "s", id = "b0", cache = {} }
+++H.retitle(own, "w1", "s")
+++eq(labelled[1], "Resources · 10% · 1 working", "label set")
+++H.retitle(own, "w1", "s")
+++eq(#labelled, 1, "no repeat when the same")
+++own.state.hostnow.cpu = 50
+++H.retitle(own, "w1", "s")
+++eq(labelled[2], "Resources · 50% · 1 working", "label follows")
+++current = "my own name"; own.state.hostnow.cpu = 70
+++H.retitle(own, "w1", "s")
+++eq(#labelled, 2, "a typed name is kept")
+++current = "Resources"; own.state.tab_title = nil
+++-- the real timer path: create starts look, and look reads the dashboard (a forward reference once failed)
+++local timers = {}
+++local live = { state = {}, cache = {}, session_id = "s", id = "b0",
+++  after = function(_, _, fn) timers[#timers + 1] = fn end, every = function() end }
+++answers.exec.hostname = { ok = true, stdout = "box\n" }
+++answers.exec.env = { ok = true, stdout = "[]" }
+++spec.create(live)
+++for _, fn in ipairs(timers) do fn(live) end
+++eq(live.state.host, "box", "create ran")
+++assert(live.state.hostnow, "look read the host")
+++-- draw runs without error on a fake frame
+++local frame = setmetatable({ width = 100, height = 50 }, { __index = function() return function() return 1 end end })
+++self.state.orbs, self.state.pool = { { name = "orb-x", state = "running", gc_left = 1 } }, nil
+++self.cache = {}
+++spec.draw(self, frame)
+++assert(self.cache.links and #self.cache.links == 2, "links drawn")
+++-- a click on a link runs rex open with that URL; a click elsewhere on the row does not
+++answers.exec.rex = { ok = true, stdout = "" }
+++local before = #calls
+++local hit = self.cache.links[2]
+++spec.on.mouse(self, { kind = "press", button = "left", x = hit.x + 1, y = hit.y })
+++eq(calls[#calls][2], "rex open http://server.tailc159c9.ts.net:8888", "click opens usage")
+++local n = #calls
+++spec.on.mouse(self, { kind = "press", button = "left", x = hit.x + hit.w + 1, y = hit.y })
+++eq(calls[n + 1] and calls[n + 1][2] or "", "", "a click beside the link does nothing")
+++answers.exec.rex = { ok = false, stderr = "no app client is connected", stdout = "" }
+++spec.on.mouse(self, { kind = "press", button = "left", x = hit.x, y = hit.y })
+++assert(self.state.notice and self.state.notice:match("could not open"), "a failed open is shown")
+++if failed > 0 then print(failed .. " failed") os.exit(1) end
+++print("ok")

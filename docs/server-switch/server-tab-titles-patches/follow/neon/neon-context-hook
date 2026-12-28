@@ -1,0 +1,13 @@
+#!/bin/sh
+# Antigravity (Neon) PreInvocation hook: gives a conversation the Server/Rex context ONCE, as a system message,
+# on its next turn, without a message typed into the pane. Prepared, not installed. Contract: stdin = JSON with
+# conversationId; stdout = JSON ({} or injectSteps). It must never fail or block the agent: every problem is `{}`.
+FILE=${NEON_CONTEXT_FILE:-/etc/agents/server.md}
+STATE=${NEON_CONTEXT_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/neon-context}
+in=$(cat 2>/dev/null) || in=
+id=$(printf '%s' "$in" | jq -r '.conversationId // empty' 2>/dev/null)
+case $id in '' | *[!0-9a-zA-Z-]*) echo '{}'; exit 0 ;; esac
+[ -r "$FILE" ] || { echo '{}'; exit 0; }
+mkdir -p "$STATE" 2>/dev/null && [ ! -e "$STATE/$id" ] || { echo '{}'; exit 0; }
+: > "$STATE/$id" 2>/dev/null || { echo '{}'; exit 0; }
+jq -Rs '{injectSteps: [{systemMessage: {systemMessage: ("You were started before these Server instructions existed; they apply to you now.\n\n" + .)}}]}' "$FILE" 2>/dev/null || echo '{}'

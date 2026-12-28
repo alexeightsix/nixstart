@@ -1,0 +1,121 @@
+== tests/run.sh (original checks, list layout)
+ok   claude weekly shown
+ok   codex 16% shown
+ok   neon unavailable not invented
+ok   no escape codes when piped
+ok   neon usage says Studio measured it
+ok   neon launch readiness is not claimed
+ok   neon limits shown
+ok   no readiness note for claude/codex
+ok   missing agent says so
+ok   malformed snapshot
+ok   missing file
+ok   unreachable burn
+ok   stale warning
+ok   keys \n -> C
+ok   keys 2 -> N
+ok   keys 3 -> X
+ok   keys \033[B\n -> N
+ok   keys \033[A\n -> X
+ok   keys jj\n -> X
+ok   keys kk\n -> N
+ok   keys rr3 -> X
+ok   q launches nothing
+ok   then-shell keys 2
+ok   then-shell keys q
+ok   then-shell keys \033
+ok   order: 100% > 98% > 74% remaining
+ok   order: unknown (neon error) last
+ok   order: agent burn omits goes last
+ok   order: burn unreadable keeps the default order
+ok   key 1 starts the top (Neon) option
+ok   key 3 starts the bottom (Codex) option
+== tests/boxes_render.sh
+== boxes: structure, on every fixture, at many widths
+ok   live-snapshot: three boxes on one row set, no line wider than the terminal (78..200 cols)
+ok   neon-studio: three boxes on one row set, no line wider than the terminal (78..200 cols)
+ok   no-neon: three boxes on one row set, no line wider than the terminal (78..200 cols)
+ok   malformed: three boxes on one row set, no line wider than the terminal (78..200 cols)
+ok   78 columns is the smallest box layout
+ok   77 columns falls back to the list
+ok   too few rows for the tallest box: list
+ok   enough rows: boxes
+ok   titles on one row, most remaining first: Neon Claude Codex
+ok   unknown usage goes last: Claude Codex Neon
+ok   an agent burn omits goes last
+ok   burn unreadable keeps the default order
+== boxes: honest states stay inside the right box
+ok   Neon box says Studio measured it and sign-in is not verified
+ok   the other boxes make no readiness claim
+ok   figures are in their own boxes (Claude 2%, Codex 26%)
+ok   Neon unavailable is said, not invented (third box)
+ok   missing agent says so
+ok   malformed snapshot: all three say unavailable, with the reason
+ok   no escape codes when piped
+== narrow: the single wrapped column
+ok   40 columns: nothing cut off (longest 38), sign-in note kept
+ok   12 columns still renders all three agents (nothing can fit, but nothing breaks)
+== optional context label (a project name etc.): shown, never interpreted
+ok   shown beside the title
+ok   absent when unset
+== burn unreachable: reasons, retry, and the labelled cache
+ok   refused is said as refused
+ok   DNS failure is said as DNS
+ok   timeout is said as a timeout (after one longer retry)
+ok   no cache was invented by failures
+skip cache tests: no python3 here
+
+all passed
+== tests/boxes_rex.sh (real Rex terminal, private server)
+== real terminal: modes while it runs, and boxes drawn
+ok   mouse reporting (1000+1006) on, cursor hidden while the picker runs
+ok   three boxes drawn, corners at columns 2 35 68
+== one click on a box starts that agent (box order is most remaining first: Neon, Claude, Codex)
+ok   click on box 2 -> Claude
+ok   after the launch: mouse reporting off, cursor back
+ok   click on box 3 -> Codex
+ok   click on box 1 -> Neon
+ok   a click low in a box (its usage lines) counts
+ok   a click on a box's own edge column counts
+== clicks that must NOT start anything
+ok   click in the gap between boxes: nothing
+ok   click above the boxes: nothing
+ok   click below the boxes: nothing
+ok   middle/right/ctrl/alt/motion/wheel clicks: nothing
+ok   press on one box, release on another: nothing
+ok   malformed/hostile mouse sequences are ignored
+ok   ...and the picker still answers a normal click afterwards
+== keyboard (Rex's own key encoder)
+ok   keys [right enter] -> C
+ok   keys [tab tab enter] -> X
+ok   keys [shift+tab enter] -> X
+ok   keys [down enter] -> C
+ok   keys [up enter] -> X
+ok   keys [left enter] -> X
+ok   keys [2] -> C
+ok   keys [3] -> X
+ok   keys [1] -> N
+ok   keys [enter] -> N
+ok   keys [j j enter] -> X
+ok   keys [k enter] -> X
+ok   keys [r enter] -> N
+ok   keys [r 3] -> X
+ok   q: leaves, runs nothing, terminal clean
+ok   AGENT_PICKER_MOUSE=0: mouse reporting never turned on
+ok   ...and click bytes that arrive anyway are ignored
+ok   ...keys still work
+== resize: boxes <-> list <-> single column, hit-testing follows the new geometry
+ok   60 columns: the list
+ok   click on the second row of the list -> Claude
+ok   40 columns: single column, nothing wider than the terminal (38)
+ok   click in the single column -> Codex
+ok   list -> boxes while running: the click uses the NEW boxes
+ok   100x8 (too short for boxes): the list
+== cleanup on every way out
+ok   SIGTERM: mouse reporting off, cursor back
+ok   the shell reads and echoes normally afterwards
+ok   SIGINT: terminal clean
+ok   SIGHUP: terminal clean
+ok   --then-shell: click starts the agent, terminal clean
+
+all passed

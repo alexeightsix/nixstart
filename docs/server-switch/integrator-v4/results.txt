@@ -1,0 +1,73 @@
+== S1 check is read-only; apply needs APPLY+FROZEN
+check ok: all 3 layers apply strictly, in order, to 10 touched files; nothing was changed
+ok   check changed nothing
+ok   apply without APPLY/FROZEN refuses, nothing changed
+ok   APPLY alone (no FROZEN) refuses
+== S2 forward: ten paths equal the tested tree (bytes and executable bit); reverse restores everything
+   applied; every other file, index record and HEAD identical to the manifest
+   run: 20261227-195310-1456184
+ok   10/10 files identical to the tested tree incl. modes
+ok   new files are intent-to-add entries
+   reverted: only this run's changes were undone
+ok   after revert: HEAD, index, every file, mode and link identical to before
+ok   verify after revert says ours are gone (not 'intact')
+== S3 first-layer conflict (reviewer's repro): nothing changes, no layer left half applied
+ok   refused before any mutation; checkout byte-identical
+== S4 third-layer conflict
+ok   refused, nothing changed (mirror is strict git apply, no fuzz)
+== S5 a concurrent stage appears after our apply: revert leaves it alone
+ok   the other agent's staged prompt.md entry is untouched
+== S6 a file the run owns was edited later: revert refuses
+ok   refused, nothing changed
+== S7 late unrelated edit after apply: ours intact, reported, revert undoes only ours
+   ours (files): still exactly as the run left them
+   ours (index): intent entries and touched records as left
+   HEAD: unchanged
+   others (files): changed since the run (not ours):
+   hosts/server/usage-tools.nix
+ok   verify lists the drift as not ours
+ok   their later edit survived the revert
+== S8 drift between manifest and first mutation (concurrent writer) is refused
+ok   refused: after the manifest was taken
+ok   no layer applied
+== S9 HEAD moves between manifest and mutation: refused
+ok   refused
+== S10 git add -N fails (index.lock held): our changes are unwound, exit nonzero
+   git add -N failed (fatal: Unable to create '/tmp/ifx/.git/index.lock': File exists.): nothing was added to the index
+   layers taken out again
+   exit=1
+ok   failed add: every layer unwound, checkout identical to before
+== S11 symlinks are not followed; ignored/unrelated files are not hashed through links
+ok   changing a file OUTSIDE through a symlink is not seen as checkout drift
+== S12 two runs never overwrite each other's recovery data
+ok   second apply on an already-applied tree refuses
+ok   first run's data intact
+== S13 index lock held at the moment a revert must drop the intent entries: files are put back, state stays 'applied'
+   REVERT STOPPED: the index could not be updated (fatal: Unable to create '/tmp/ifx/.git/index.lock': File exists.); putting the files back as they were
+   exit=1
+ok   failed index update during revert: nothing net changed (still exactly applied, all intent entries still there)
+   reverted: only this run's changes were undone
+ok   ...and a later revert, once the lock is gone, completes
+== S14 a competing edit lands between the revert's checks and its swaps
+ok   an edit BEFORE the revert is refused up front, nothing changed
+   REVERT STOPPED: hosts/server/orb-rex-titles.nix changed under us; undoing what was already swapped
+   exit=1
+ok   their racing edit is kept
+ok   every OTHER touched path is back in the fully applied state (no five-paths-changed half state)
+== S15 a zero-byte file appears where one of ours was: never deleted on a guess
+ok   refused, the zero-byte file is still there
+== S16 the index record of an owned path is not ours any more
+ok   someone staged prompt.md: refused up front, their stage and our files untouched
+ok   an ordinary staged EMPTY file (same blob as intent-to-add) is not mistaken for ours
+== S17 verify sees index and HEAD drift
+   ours (files): still exactly as the run left them
+   ours (index): intent entries and touched records as left
+   HEAD: MOVED since the run
+   others (index): changed since the run (not ours)
+ok   HEAD movement and another index change are both reported
+== S18 the apply lock; the test hook is inert without INTEGRATE_TEST=1
+ok   INTEGRATE_TEST_HOOK alone does nothing
+== live checkout untouched by all of this
+ok   yes
+
+all passed

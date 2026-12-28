@@ -1,0 +1,103 @@
+== preflight (complete, successful, structured snapshots only)
+ok   good sandbox passes
+ok   failed share listing is NOT treated as empty
+ok   a live link blocks
+ok   ALLOW_LINK_LOSS=1 accepts it
+ok   a /tmp-only root fails
+ok   wrong running system fails
+ok   generation 58 not exactly OLD fails
+ok   unknown orbs state fails
+ok   orbs output with a nonzero exit is not accepted
+ok   a failed session.list fails (Rex snapshot is mandatory)
+ok   a failed session.view fails
+ok   a session with no windows is not a complete snapshot
+ok   a user unit file shadowing the Nix unit fails
+== begin: gating, verified backup, data not code
+ok   begin without APPLY changes nothing
+ok   begin ok: 20261227-195916-1744140
+ok   the highest generation is recorded as the NUMBER 58 (not a directory listing)
+ok   orb names with shell syntax were data; nothing executed
+ok   all Up names kept, one per line, verbatim
+ok   a second begin makes a NEW dir; the first is intact
+ok   a failed backup copy stops begin; no backup.ok
+ok   a failed backup-marker write is NOT reported as success
+ok   a service with pid 0 refuses begin
+== detach: bound to what begin recorded; preserves what it did not create
+ok   TX is required
+ok   both overrides detached
+ok   both managers reloaded; nothing restarted
+ok   detach twice: refused (one-way)
+ok   failed system reload: override restored, user override untouched
+ok   failed system override removal: user detach never reached
+ok   failed user reload: BOTH overrides restored
+ok   a changed RUNTIME override is refused, not removed
+ok   a changed USER override is refused, preserved; nothing was changed
+ok   a user unit shadow that appeared after begin refuses detach before any change
+ok   a FAILED effective-unit query is not read as 'no override': restored, nonzero
+ok   a corrupted backup copy refuses detach
+== inputs recorded at begin bind every later phase
+ok   moved current-system refuses
+ok   a share created after begin refuses
+ok   a changed set of orbs refuses
+ok   a competing new generation refuses
+ok   competing profile selection refuses
+ok   a stale preflight refuses, nothing removed
+== test: one-way, privileged
+ok   test refuses before detach
+ok   the switch program was run through sudo (the stub refuses it otherwise)
+ok   a second test is refused (one-way)
+ok   a failed test does NOT mark the test phase done
+ok   persist refuses after a failed test (profile untouched)
+== verify: exact facts, real argv, bounded wait
+ok   verify passes after a good test activation
+ok   PID 0 is not a changed PID
+ok   wrong executable fails
+ok   a prefixed path plus a decoy argument is NOT the candidate's watcher
+ok   unit text may be right but a stale running argv fails
+ok   an inactive watcher with a retained PID fails
+ok   picker byte mismatch fails
+ok   block:70 does NOT stand in for block:7 (exact IDs)
+ok   a changed session id with the same label fails
+ok   a lost block fails
+ok   no snapshot, no pass
+== persist: one-way, bound to the verified state, exact generation, privileged
+ok   persist: profile --set THEN switch, generation 59
+ok   verify after persist passes (profile, generation, exact boot entry, fallback, default)
+ok   persist twice: refused
+ok   failed profile registration: switch NOT run
+ok   ...and rollback then undoes only the live test (no profile change, no boot switch) because the profile never moved
+ok   an unexpected new generation (61, not 59): switch NOT run
+ok   state moved after verify: the verify marker is stale; persist refuses
+ok   failed switch after --set: not persisted, failure recorded
+ok   persist after rollback: refused
+== boot facts are exact (73 is not 730)
+ok   nixos-generation-590.conf does not stand in for generation 59
+ok   no boot entry at all fails
+ok   nixos-generation-580.conf is not the generation-58 fallback
+ok   a boot default that is not the new generation fails
+ok   unreadable boot entries: persistence NOT confirmed
+== rollback: actual state decides, privileged, never overwrites
+ok   after test only: overrides first, then OLD test (no profile change)
+ok   verify-rollback passes: overrides byte-identical and effective, watcher running staged argv, Rex pid same
+ok   rollback twice: refused
+ok   the old system never came back: verify-rollback FAILS (no false success)
+ok   a dead restored watcher fails verify-rollback
+ok   a changed Rex server pid fails verify-rollback
+ok   failed generation select: NO switch program ran
+ok   profile did not select OLD: no switch program
+ok   persisted rollback: generation first, then OLD's OWN switch program
+ok   persisted rollback verifies, including the boot default
+ok   failed OLD switch: rollback exits nonzero
+ok   overrides could not be restored: the generation is NOT touched
+ok   a corrupted runtime backup is NOT copied back (and nothing else is touched)
+ok   a different override that appeared meanwhile is preserved, rollback stops before any generation change
+== home state: restore only what the transaction changed
+ok   links and picker restored; the Gemini link the transaction created is removed
+ok   a picker edit made after the test is PRESERVED (and reported), not overwritten
+ok   a PRE-EXISTING matching Gemini link is kept
+ok   a file the user made meanwhile is left alone
+== separate authorisation
+ok   rex-reload is refused and made no Rex call
+ok   rollback without APPLY refuses
+
+all passed

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# tab-follow: names the tabs of RUNNING agents after the title the agent already shows for itself, so
+# sessions that started before the tab-title instructions existed (and cannot be told) still get a truthful
+# tab name. It only READS a tab (its terminal title and the status the agent reported to Rex); it types
+# nothing into it. It renames through tab-title, so a name someone typed on the tab wins and an orb's tab
+# is refused.
+#
+#   tab-follow           follow forever (every $TAB_FOLLOW_INTERVAL seconds, default 5)
+#   tab-follow --once    one pass
+# Environment: TAB_FOLLOW_SESSION (Rex session, default Orbs), TAB_FOLLOW_LABEL (pane label of the tabs the
+# picker opens, default agents), TAB_FOLLOW_APPS (agents to follow, default "codex").
+set -u
+SESSION=${TAB_FOLLOW_SESSION:-Orbs}; LABEL=${TAB_FOLLOW_LABEL:-agents}; APPS=${TAB_FOLLOW_APPS:-codex}
+INTERVAL=${TAB_FOLLOW_INTERVAL:-5}; HOST=$(hostname -s 2>/dev/null || hostname)
+export LC_ALL=${TAB_FOLLOW_LOCALE:-C.UTF-8}
+TT=${TAB_FOLLOW_TAB_TITLE:-tab-title}
+# What this program itself named, one file per window (window id -> "block<TAB>title"): the only thing `undo` may touch.
+LEDGER=${TAB_FOLLOW_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/tab-follow}
+log() { echo "tab-follow: $*" >&2; }
+
+# Which agent runs in a tab: what it reported to Rex (program_status). TAB_FOLLOW_AGENT_CMD replaces this in tests.
+agent_of() {
+  if [ -n "${TAB_FOLLOW_AGENT_CMD:-}" ]; then "$TAB_FOLLOW_AGENT_CMD" "$1"; return; fi
+  rex block call -b "$1" program_status 2>/dev/null | jq -r '[.records[]? | .effective_app // .app] | first // empty' 2>/dev/null
+}
+# The title the agent shows: without the spinner or bullet in front and without " | <this host>" behind.
+clean() {
+  sed -E -e 's/^[^[:alnum:]]+//' -e "s/[[:space:]]*\\|[[:space:]]*${HOST}\$//" -e 's/[[:space:]]+$//' <<<"$1"
+}
+record() {
+  local w; w=$(rex block inspect "$1" 2>/dev/null | sed -n 's/^window: window://p'); [ -n "$w" ] || return 0
+  mkdir -p "$LEDGER" && chmod 700 "$LEDGER" && printf '%s\t%s\n' "$1" "$2" > "$LEDGER/$w.tmp" && mv "$LEDGER/$w.tmp" "$LEDGER/$w"
+}
+declare -A shown=()
+once() {
+  local ids id app t c out
+  ids=$(rex block ls -s "$SESSION" --json 2>/dev/null | jq -r --arg l "$LABEL" '.blocks[]? | select(.flavor == "com.superlogical.terminal.shell" and .label == $l and (.label | startswith("orb-") | not)) | .block_id') || return 0
+  for id in $ids; do
+    app=$(agent_of "$id"); case " $APPS " in *" $app "*) ;; *) continue ;; esac
+    t=$(rex block call -b "$id" title 2>/dev/null | jq -r '.title // empty' 2>/dev/null); c=$(clean "$t")
+    [ -n "$c" ] || continue
+    case "${c,,}" in "$app" | codex | antigravity | neon) continue ;; esac  # the agent's own name says nothing
+    # Same title as last time: nothing to do, unless the tab was kept by hand (then look again: it may be handed back).
+    [ "${shown[$id]:-}" = "$c" ] && continue
+    out=$(REX_BLOCK=$id "$TT" set "$c" 2>&1)
+    case $out in
+      kept*) shown[$id]= ;;                       # named by hand: leave it, ask again next pass
+      set:*) shown[$id]=$c; record "$id" "$c"; log "${id: -6}: $c" ;;
+      *) log "${id: -6}: $out" ;;
+    esac
+  done
+}
+case "${1:-}" in
+--once) once ;;
+-h | --help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+*) while :; do once; sleep "$INTERVAL"; done ;;
+esac
