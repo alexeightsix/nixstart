@@ -42,6 +42,7 @@
     ./dev/agents.nix
     ./dev/agent-prompt.nix
     ./dev/claude-plugins.nix
+    ./dev/claude-mcp.nix
     ./dev/pi.nix
     ./dev/vscode.nix
     ./dev/rex.nix

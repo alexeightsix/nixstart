@@ -3,6 +3,14 @@
 # driver (flake.nix), and README.md says how to use them.
 { lib, pkgs, ... }:
 let
+  # What a new orb's ~/.claude.json starts with: no welcome screen, the dev folder trusted, and
+  # the MCP servers every Claude gets.
+  claudeJson = builtins.toJSON {
+    hasCompletedOnboarding = true;
+    projects."/home/server/dev".hasTrustDialogAccepted = true;
+    mcpServers = import ../../shared/claude-mcp.nix;
+  };
+
   # The machine that runs the Orbs. The Mac's are ARM. Intel ones are the same on the server
   # and the laptop, so agents are told how to find out.
   onMac = pkgs.stdenv.hostPlatform.isAarch64;
@@ -44,9 +52,10 @@ in
   users.users.server.extraGroups = [ "docker" ];
   virtualisation.docker.enable = true;
 
-  # Claude skips its welcome, and uses the shared login (config.toml).
+  # Claude skips its welcome, uses the shared login (config.toml) and has the MCP
+  # servers in shared/claude-mcp.nix.
   systemd.tmpfiles.rules = [
-    "f /home/server/.claude.json 0600 server users - {\"hasCompletedOnboarding\":true,\"projects\":{\"/home/server/dev\":{\"hasTrustDialogAccepted\":true}}}"
+    "f /home/server/.claude.json 0600 server users - ${claudeJson}"
   ];
 
   time.timeZone = "America/Toronto";
