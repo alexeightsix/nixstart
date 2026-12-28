@@ -1,0 +1,428 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-27T16:20:10Z",
+  "durationMs": 735,
+  "summary": {
+    "ok": 1,
+    "partial": 1,
+    "error": 1
+  },
+  "agents": [
+    {
+      "id": "claude",
+      "name": "Claude",
+      "status": "partial",
+      "collectedAt": "2026-12-27T16:20:10Z",
+      "limits": [
+        {
+          "name": "weekly_all",
+          "group": "weekly",
+          "scope": null,
+          "usedPercent": 1,
+          "remainingPercent": 99.0,
+          "resetsAt": "2027-01-03T10:00:00+00:00",
+          "active": true,
+          "severity": "normal"
+        },
+        {
+          "name": "weekly_scoped",
+          "group": "weekly",
+          "scope": "Fable",
+          "usedPercent": 0,
+          "remainingPercent": 100.0,
+          "resetsAt": "2027-01-03T10:00:00+00:00",
+          "active": false,
+          "severity": "normal"
+        }
+      ],
+      "spend": {
+        "amountUsd": null,
+        "currency": "USD",
+        "basis": "subscription",
+        "usageCreditsEnabled": false,
+        "spendLimitReached": false
+      },
+      "usage": {
+        "inputTokens": null,
+        "outputTokens": null,
+        "cacheReadTokens": null,
+        "cacheWriteTokens": null,
+        "localCostUsd": null,
+        "sessions": null,
+        "messages": null,
+        "firstSessionAt": null,
+        "lastComputedDate": null,
+        "models": []
+      },
+      "source": {
+        "method": "claude /usage via isolated tmux, then structured state cache",
+        "freshAt": "2026-12-27T16:19:59Z",
+        "version": "2.1.331 (Claude Code)",
+        "cacheChanged": false
+      },
+      "warnings": [
+        "Claude local usage statistics are unavailable"
+      ],
+      "errors": []
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "status": "ok",
+      "collectedAt": "2026-12-27T16:20:09Z",
+      "limits": [
+        {
+          "name": "codex",
+          "group": "primary",
+          "scope": "codex",
+          "usedPercent": 16,
+          "remainingPercent": 84.0,
+          "windowMinutes": 10080,
+          "resetsAt": "2027-01-02T22:28:55Z",
+          "active": true,
+          "severity": "normal"
+        }
+      ],
+      "spend": {
+        "amountUsd": null,
+        "currency": "USD",
+        "basis": "subscription",
+        "creditBalance": "0",
+        "hasCredits": false,
+        "unlimitedCredits": false
+      },
+      "usage": {
+        "lifetimeTokens": 7234628558,
+        "peakDailyTokens": 721209277,
+        "longestRunningTurnSec": 33387,
+        "currentStreakDays": 2,
+        "longestStreakDays": 13,
+        "daily": [
+          {
+            "startDate": "2026-03-22",
+            "tokens": 418565
+          },
+          {
+            "startDate": "2026-03-24",
+            "tokens": 2464106
+          },
+          {
+            "startDate": "2026-03-25",
+            "tokens": 230172
+          },
+          {
+            "startDate": "2026-07-07",
+            "tokens": 21385897
+          },
+          {
+            "startDate": "2026-07-08",
+            "tokens": 1345473
+          },
+          {
+            "startDate": "2026-07-09",
+            "tokens": 28304730
+          },
+          {
+            "startDate": "2026-07-10",
+            "tokens": 13719783
+          },
+          {
+            "startDate": "2026-07-11",
+            "tokens": 714465
+          },
+          {
+            "startDate": "2026-07-12",
+            "tokens": 28261870
+          },
+          {
+            "startDate": "2026-07-13",
+            "tokens": 84820841
+          },
+          {
+            "startDate": "2026-07-14",
+            "tokens": 37693840
+          },
+          {
+            "startDate": "2026-07-15",
+            "tokens": 42634218
+          },
+          {
+            "startDate": "2026-07-16",
+            "tokens": 112912508
+          },
+          {
+            "startDate": "2026-07-17",
+            "tokens": 17017998
+          },
+          {
+            "startDate": "2026-07-18",
+            "tokens": 39271276
+          },
+          {
+            "startDate": "2026-07-19",
+            "tokens": 301243205
+          },
+          {
+            "startDate": "2026-07-21",
+            "tokens": 63343019
+          },
+          {
+            "startDate": "2026-07-22",
+            "tokens": 76479338
+          },
+          {
+            "startDate": "2026-07-24",
+            "tokens": 14164780
+          },
+          {
+            "startDate": "2026-07-26",
+            "tokens": 170936358
+          },
+          {
+            "startDate": "2026-07-28",
+            "tokens": 26774204
+          },
+          {
+            "startDate": "2026-07-29",
+            "tokens": 227838316
+          },
+          {
+            "startDate": "2026-07-30",
+            "tokens": 12064000
+          },
+          {
+            "startDate": "2026-08-01",
+            "tokens": 85765594
+          },
+          {
+            "startDate": "2026-08-02",
+            "tokens": 6196151
+          },
+          {
+            "startDate": "2026-08-03",
+            "tokens": 9666977
+          },
+          {
+            "startDate": "2026-08-05",
+            "tokens": 111824008
+          },
+          {
+            "startDate": "2026-08-06",
+            "tokens": 246889256
+          },
+          {
+            "startDate": "2026-08-07",
+            "tokens": 408570223
+          },
+          {
+            "startDate": "2026-08-08",
+            "tokens": 67758739
+          },
+          {
+            "startDate": "2026-08-09",
+            "tokens": 113156681
+          },
+          {
+            "startDate": "2026-08-10",
+            "tokens": 333379923
+          },
+          {
+            "startDate": "2026-08-11",
+            "tokens": 535342855
+          },
+          {
+            "startDate": "2026-08-12",
+            "tokens": 416950830
+          },
+          {
+            "startDate": "2026-08-13",
+            "tokens": 492702542
+          },
+          {
+            "startDate": "2026-08-14",
+            "tokens": 279918813
+          },
+          {
+            "startDate": "2026-08-15",
+            "tokens": 185683196
+          },
+          {
+            "startDate": "2026-08-24",
+            "tokens": 1743308
+          },
+          {
+            "startDate": "2026-08-25",
+            "tokens": 649567
+          },
+          {
+            "startDate": "2026-08-26",
+            "tokens": 907698
+          },
+          {
+            "startDate": "2026-09-10",
+            "tokens": 1071587
+          },
+          {
+            "startDate": "2026-10-01",
+            "tokens": 570525
+          },
+          {
+            "startDate": "2026-10-04",
+            "tokens": 331784
+          },
+          {
+            "startDate": "2026-10-07",
+            "tokens": 8872544
+          },
+          {
+            "startDate": "2026-10-11",
+            "tokens": 28893518
+          },
+          {
+            "startDate": "2026-10-12",
+            "tokens": 22498896
+          },
+          {
+            "startDate": "2026-10-16",
+            "tokens": 3410026
+          },
+          {
+            "startDate": "2026-10-17",
+            "tokens": 41727997
+          },
+          {
+            "startDate": "2026-10-22",
+            "tokens": 14468210
+          },
+          {
+            "startDate": "2026-10-24",
+            "tokens": 31741787
+          },
+          {
+            "startDate": "2026-10-25",
+            "tokens": 15131912
+          },
+          {
+            "startDate": "2026-10-27",
+            "tokens": 30511203
+          },
+          {
+            "startDate": "2026-10-28",
+            "tokens": 26465283
+          },
+          {
+            "startDate": "2026-10-29",
+            "tokens": 45091380
+          },
+          {
+            "startDate": "2026-10-31",
+            "tokens": 43244969
+          },
+          {
+            "startDate": "2026-11-04",
+            "tokens": 26377766
+          },
+          {
+            "startDate": "2026-11-05",
+            "tokens": 10262541
+          },
+          {
+            "startDate": "2026-11-06",
+            "tokens": 13225361
+          },
+          {
+            "startDate": "2026-11-07",
+            "tokens": 83156052
+          },
+          {
+            "startDate": "2026-11-08",
+            "tokens": 42315747
+          },
+          {
+            "startDate": "2026-11-11",
+            "tokens": 90675746
+          },
+          {
+            "startDate": "2026-11-12",
+            "tokens": 4121458
+          },
+          {
+            "startDate": "2026-11-13",
+            "tokens": 11110139
+          },
+          {
+            "startDate": "2026-11-14",
+            "tokens": 31322440
+          },
+          {
+            "startDate": "2026-11-15",
+            "tokens": 351255
+          },
+          {
+            "startDate": "2026-11-18",
+            "tokens": 16672414
+          },
+          {
+            "startDate": "2026-11-19",
+            "tokens": 19235557
+          },
+          {
+            "startDate": "2026-11-23",
+            "tokens": 8610726
+          },
+          {
+            "startDate": "2026-12-06",
+            "tokens": 265172
+          },
+          {
+            "startDate": "2026-12-09",
+            "tokens": 629902
+          },
+          {
+            "startDate": "2026-12-13",
+            "tokens": 721209277
+          },
+          {
+            "startDate": "2026-12-15",
+            "tokens": 2533178
+          },
+          {
+            "startDate": "2026-12-16",
+            "tokens": 661830720
+          },
+          {
+            "startDate": "2026-12-20",
+            "tokens": 372875960
+          },
+          {
+            "startDate": "2026-12-21",
+            "tokens": 143990846
+          },
+          {
+            "startDate": "2026-12-25",
+            "tokens": 726881
+          },
+          {
+            "startDate": "2026-12-26",
+            "tokens": 37952476
+          }
+        ],
+        "rateLimitResetCredits": {
+          "availableCount": 0,
+          "credits": []
+        }
+      },
+      "source": {
+        "method": "codex app-server JSON-RPC: account/read, account/rateLimits/read, account/usage/read",
+        "freshAt": "2026-12-27T16:20:09Z",
+        "version": "codex-cli 0.171.0"
+      },
+      "warnings": [],
+      "errors": []
+    }
+  ],
+  "privacy": {
+    "mode": "identity",
+    "scrubbed": true
+  }
+}
