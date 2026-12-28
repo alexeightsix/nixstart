@@ -3,6 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 fx=tests/fixtures; fail=0
 export AGENT_PICKER_NOW=$(date -d "$(jq -r .generatedAt $fx/live-snapshot.json)" +%s)
+export AGENT_PICKER_COLS=100 AGENT_PICKER_ROWS=1   # a short, wide terminal: the list layout; tests/boxes_render.sh covers the boxes
 check() { # name, haystack, needle
   if grep -qF -- "$3" <<<"$2"; then echo "ok   $1"; else echo "FAIL $1: missing '$3'"; fail=1; fi; }
 absent() { if grep -qF -- "$3" <<<"$2"; then echo "FAIL $1: found '$3'"; fail=1; else echo "ok   $1"; fi; }

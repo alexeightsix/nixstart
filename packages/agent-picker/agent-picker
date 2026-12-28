@@ -4,10 +4,19 @@
 # (its /usage.json); anything burn does not report is shown as "unavailable", never guessed.
 # Needs bash, curl and jq. No network write, no credentials read.
 #
-#   agent-picker             interactive; runs the agent as a child, so the caller's shell follows
+#   agent-picker             interactive; runs the agent as a child, so the caller's shell follows.
+#                            Three boxes side by side (one per agent, most remaining first) when the terminal is wide
+#                            enough, else a list. A single click on a box or a row starts that agent; keys work too.
 #   agent-picker --render    print the screen once and exit (no keys, no launch)
 #   agent-picker --then-shell  after the agent ends, or on q, become a shell (for a tab whose command this is)
 #   agent-picker --help
+#   agent-picker --project NAME | --new-project NAME | --no-project   say the orb's project without asking
+#
+# In an orb that has no project yet, a first screen asks for its project: an existing one, a new one (n), or
+# none for now. The highlighted answer starts BLANK (none for now: nothing is written, and the watcher puts the
+# orb in the default project after its grace). A choice is only a claim file; the watcher on the server moves
+# the tab (and guards host-wide). This program never moves, closes or opens a tab or window itself.
+# Every screen has a visible "Terminal" button (key t): no agent, no claim, just the shell.
 #
 # Environment (all optional):
 #   AGENT_PICKER_URL      burn snapshot: http(s) URL or file path
@@ -16,7 +25,15 @@
 #   AGENT_PICKER_DRY=1    print the command instead of running it
 #   AGENT_PICKER_SHELL    the shell for --then-shell (default $SHELL, else sh)
 #   AGENT_PICKER_NOW      epoch seconds, for tests
+#   AGENT_PICKER_COLS/ROWS  the screen size when this is not a terminal (--render), default 80x24
+#   AGENT_PICKER_MOUSE=0  no mouse: keys only
+#   AGENT_PICKER_CONTEXT  a short read-only label shown beside the title (what this tab is for); never interpreted
 #   NO_COLOR              no colours
+#   AGENT_PICKER_PROJECTS   the projects the watcher publishes (default /var/cache/shared/projects/list.json)
+#   AGENT_PICKER_CLAIMS     where the claim goes (default /var/cache/shared/projects/claims)
+#   AGENT_PICKER_ASK_PROJECT  1 asks anywhere, 0 never (default: only in an orb)
+#   AGENT_PICKER_HOST       this machine's name, for tests (default hostname)
+#   AGENT_PICKER_POOL_STEP  optional executable: the shared-pool step (see pool_step below); unset = no step
 
 set -u
 URL=${AGENT_PICKER_URL:-http://server.tailc159c9.ts.net:8888/usage.json}
@@ -30,8 +47,19 @@ THEN_SHELL=
 case "${1:-}" in
 --then-shell) THEN_SHELL=1; shift ;;
 esac
+PROJECT_ARG= PROJECT_NEW= NO_PROJECT=
+while [ $# -gt 0 ]; do
+  case $1 in
+  --project) PROJECT_ARG=${2:-}; shift 2 2>/dev/null || shift ;;
+  --project=*) PROJECT_ARG=${1#*=}; shift ;;
+  --new-project) PROJECT_ARG=${2:-}; PROJECT_NEW=1; shift 2 2>/dev/null || shift ;;
+  --new-project=*) PROJECT_ARG=${1#*=}; PROJECT_NEW=1; shift ;;
+  --no-project) NO_PROJECT=1; shift ;;
+  *) break ;;
+  esac
+done
 case "${1:-}" in
--h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+-h | --help) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 
 if [ -n "${NO_COLOR:-}" ] || [ ! -t 1 ] && [ -z "${AGENT_PICKER_COLOR:-}" ]; then
@@ -42,13 +70,78 @@ fi
 
 now() { echo "${AGENT_PICKER_NOW:-$(date +%s)}"; }
 
+# ---- the project of a new orb (Bronze's project step; the watcher moves the tab, see rex/projects.lua)
+ME=${AGENT_PICKER_HOST:-$(hostname 2>/dev/null)}
+PLIST=${AGENT_PICKER_PROJECTS:-/var/cache/shared/projects/list.json}
+PCLAIMS=${AGENT_PICKER_CLAIMS:-/var/cache/shared/projects/claims}
+LASTP=${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/agent-picker-last-project
+CHOSEN_PROJECT= CHOSEN_NEW=0
+CTX=${AGENT_PICKER_CONTEXT:-}   # the read-only label beside the title; the chosen project is added to it
+valid_project() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,31}$ ]] && [ "$1" != Orbs ] && [[ $1 != Deletes\ in* ]]; }
+write_claim() { # project, create (true|false). Only an orb claims (the watcher reads only files named like an orb).
+  local f="$PCLAIMS/$ME.json" rc
+  case $ME in orb-*) ;; *) echo "not an orb ($ME): no project claim written" >&2; return 1 ;; esac
+  valid_project "$1" || return 1
+  mkdir -p "$PCLAIMS" 2>/dev/null && jq -nc --arg p "$1" --argjson c "$2" '{project:$p,create:$c}' >"$f.tmp.$$" 2>/dev/null && mv -f "$f.tmp.$$" "$f" 2>/dev/null
+  rc=$?
+  [ $rc -ne 0 ] && rm -f "$f.tmp.$$" 2>/dev/null
+  if [ $rc -eq 0 ]; then
+    CHOSEN_PROJECT=$1; [ "$2" = true ] && CHOSEN_NEW=1
+    { mkdir -p "$(dirname "$LASTP")" && printf '%s\n' "$1" >"$LASTP"; } 2>/dev/null
+  fi
+  return $rc
+}
+project_wanted() { # asked in an orb that has no project, when the watcher publishes the list
+  [ -n "$NO_PROJECT" ] && return 1
+  case ${AGENT_PICKER_ASK_PROJECT:-auto} in 0) return 1 ;; 1) ;; *) case $ME in orb-*) ;; *) return 1 ;; esac ;; esac
+  [ -r "$PLIST" ] || return 1
+  jq -e --arg h "$ME" '(.projects | type == "array") and (.assigned[$h] == null)' "$PLIST" >/dev/null 2>&1
+}
+PROJECTS=() DEFAULT_PROJECT= LAST_PROJECT=
+load_projects() {
+  PROJECTS=()
+  local p
+  while IFS= read -r p; do valid_project "$p" && PROJECTS+=("$p"); done < <(jq -r '.projects[]? | strings' "$PLIST" 2>/dev/null | head -50)
+  DEFAULT_PROJECT=$(jq -r '.default // empty | strings' "$PLIST" 2>/dev/null)
+  LAST_PROJECT=$(head -c 64 "$LASTP" 2>/dev/null | head -1)
+}
+
+# ---- the shared-pool step: an INTERFACE only, for the pool design (Bronze). Nothing here reserves anything.
+# When AGENT_PICKER_POOL_STEP names an executable, it runs once, just before an agent starts, on the restored
+# terminal (it may print or ask), as:   $AGENT_PICKER_POOL_STEP agent PROVIDER_ID
+# with AGENT_PICKER_PROJECT (chosen project, or empty), AGENT_PICKER_PROJECT_NEW (0/1) and AGENT_PICKER_HOST set.
+# Exit 0: start the agent. Any other status: do not start it; back to the boxes with a one-line note.
+# Unset or not executable: no step (and an unset step is not an error). The Terminal button never runs it.
+POOL_NOTE=
+pool_step() { # provider id -> 0 go on, 1 do not start
+  local hook=${AGENT_PICKER_POOL_STEP:-} rc
+  [ -n "$hook" ] || return 0
+  if [ ! -x "$hook" ]; then POOL_NOTE="pool step not runnable: ${hook:0:40}"; return 1; fi
+  AGENT_PICKER_PROJECT=$CHOSEN_PROJECT AGENT_PICKER_PROJECT_NEW=$CHOSEN_NEW AGENT_PICKER_HOST=$ME "$hook" agent "$1"; rc=$?
+  [ $rc -eq 0 ] && return 0
+  POOL_NOTE="the pool step said no (status $rc): ${TITLE[$1]} not started"; return 1
+}
+
 SNAP=
 LOADERR=
+# The cache is only ever a COPY of a snapshot burn really gave, kept to show (labelled, with its age) when burn cannot be reached
+# right now, for instance in an orb that was just restored and whose tailnet is not up yet. Nothing in it is made up.
+CACHE=${AGENT_PICKER_CACHE:-${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/agent-picker}/usage.json
+CACHE_MAX=${AGENT_PICKER_CACHE_MAX:-21600} # seconds after which a cached copy is not shown at all
 load() {
   SNAP= LOADERR=
-  local raw
+  local raw rc why t
   case $URL in
-  http://* | https://*) raw=$(curl -fsS -m 4 "$URL" 2>&1) || { LOADERR="burn unreachable"; return; } ;;
+  http://* | https://*)
+    raw=$(curl -fsS -m "${AGENT_PICKER_TIMEOUT:-4}" "$URL" 2>/dev/null); rc=$?
+    # a first connection over a relay can be slow: one more try, longer, only for a timeout
+    [ $rc -eq 28 ] && { raw=$(curl -fsS -m "${AGENT_PICKER_RETRY_TIMEOUT:-10}" "$URL" 2>/dev/null); rc=$?; }
+    if [ $rc -ne 0 ]; then
+      case $rc in
+      6) why="its name does not resolve" ;; 7) why="connection refused" ;; 28) why="timed out" ;; 22) why="burn answered an error" ;;
+      35 | 51 | 58 | 60) why="a TLS error" ;; *) why="curl $rc" ;; esac
+      LOADERR="burn unreachable: $why"; use_cache; return
+    fi ;;
   *) raw=$(cat "$URL" 2>/dev/null) || { LOADERR="snapshot file unreadable"; return; } ;;
   esac
   if ! jq -e '.agents | type == "array"' >/dev/null 2>&1 <<<"$raw"; then
@@ -56,8 +149,18 @@ load() {
     return
   fi
   SNAP=$raw
+  case $URL in http://* | https://*) { mkdir -p "$(dirname "$CACHE")" && printf '%s' "$raw" > "$CACHE.tmp.$$" && mv -f "$CACHE.tmp.$$" "$CACHE"; } 2>/dev/null || rm -f "$CACHE.tmp.$$" 2>/dev/null ;; esac
 }
-load_and_order() { load; order; }
+use_cache() { # after a failed fetch: the last real snapshot, if recent enough, shown with its age and why it is old
+  local raw at t
+  [ -r "$CACHE" ] || return 0; raw=$(cat "$CACHE" 2>/dev/null) || return 0
+  jq -e '.agents | type == "array"' >/dev/null 2>&1 <<<"$raw" || return 0
+  at=$(jq -r '.generatedAt // empty' <<<"$raw"); t=$(date -d "$at" +%s 2>/dev/null) || return 0
+  [ $(($(now) - t)) -le "$CACHE_MAX" ] || return 0
+  SNAP=$raw; CACHED="last good copy, ${LOADERR#burn unreachable: }"
+}
+CACHED=
+load_and_order() { CACHED=; load; order; }
 
 # Most remaining first: an agent is ranked by its most constrained limit as displayed (100 minus the
 # used percent shown), the highest on top. An agent with no usage figure at all goes last, in the
@@ -143,22 +246,168 @@ freshness() {
   local at t age
   at=$(jq -r '.generatedAt // empty' <<<"$SNAP"); t=$(date -d "$at" +%s 2>/dev/null) || { echo "${D}snapshot age unknown${R}"; return; }
   age=$(($(now) - t))
-  if [ "$age" -gt "$STALE" ]; then echo "${Y}usage snapshot is $((age / 60))m old${R}"; else echo "${D}usage as of $((age < 0 ? 0 : age))s ago${R}"; fi
+  if [ -n "$CACHED" ]; then echo "${Y}burn unreachable now ($CACHED): figures are from $((age / 60))m ago${R}"
+  elif [ "$age" -gt "$STALE" ]; then echo "${Y}usage snapshot is $((age / 60))m old${R}"; else echo "${D}usage as of $((age < 0 ? 0 : age))s ago${R}"; fi
 }
 
-screen() { # selected index
-  local sel=$1 i id mark
-  echo "${B}Start an agent${R}   $(freshness)"
-  echo
-  for i in "${!IDS[@]}"; do
-    id=${IDS[$i]}
-    if [ "$i" -eq "$sel" ]; then mark="${I}> $((i + 1)) ${TITLE[$id]}${R}"; else mark="  $((i + 1)) ${B}${TITLE[$id]}${R}"; fi
-    echo "$mark"
-    usage_lines "$id"
-    echo
-  done
-  echo "${D}most remaining first · ↑/↓ or 1-3 choose · enter start · r refresh · q shell${R}"
+# ---------------------------------------------------------------------------------------------------------------
+# Screen. One function per layout builds the whole screen as lines (SCR) and the clickable regions (HIT_*), so what
+# is drawn and what a click means can never disagree. Wide: three boxes. Narrow or short: the list.
+MINBOX=24 GAP=2
+ROWS=24 COLS=80
+screen_size() {
+  local r c
+  if [ -n "${AGENT_PICKER_COLS:-}" ]; then COLS=$AGENT_PICKER_COLS; ROWS=${AGENT_PICKER_ROWS:-24}
+  elif [ -t 0 ]; then read -r r c < <(stty size 2>/dev/null) && { ROWS=$r; COLS=$c; }; fi
+  [[ $COLS =~ ^[0-9]+$ ]] && [ "$COLS" -ge 1 ] || COLS=80
+  [[ $ROWS =~ ^[0-9]+$ ]] && [ "$ROWS" -ge 1 ] || ROWS=24
 }
+fit() { local s=$1 w=$((COLS - 1)); [ "$w" -lt 1 ] && w=1; printf %s "${s:0:$w}"; }   # text cut to the terminal width
+rep() { local n=$1 ch=$2 out=; while [ "$n" -gt 0 ]; do out+=$ch; n=$((n - 1)); done; printf %s "$out"; }
+bar_w() { # used percent, width -> cells
+  local p=$1 w=$2 n i out=
+  n=$(((p * w + 50) / 100)); [ "$n" -gt "$w" ] && n=$w; [ "$n" -lt 0 ] && n=0
+  for ((i = 0; i < w; i++)); do [ $i -lt $n ] && out+="█" || out+="░"; done; printf %s "$out"
+}
+wrap_lines() { # style text width -> "style<TAB>line" per wrapped line
+  local st=$1 line; while IFS= read -r line; do printf '%s\t%s\n' "$st" "$line"; done < <(printf '%s\n' "$2" | fold -s -w "$3")
+}
+# What one agent's box says, as "style<TAB>text" lines of at most $2 characters. The same facts as usage_lines,
+# never more: unavailable stays unavailable, a figure measured on another machine says so, sign-in is not claimed.
+box_content() {
+  local id=$1 tw=$2 st rows why host fresh t age label used reset active bw
+  if [ -z "$SNAP" ]; then wrap_lines w "usage unavailable" "$tw"; wrap_lines d "($LOADERR)" "$tw"; return; fi
+  st=$(jq -r --arg id "$id" '[.agents[] | select(.id == $id)] | if length == 0 then "missing" else .[0].status // "unknown" end' <<<"$SNAP")
+  if [ "$st" = missing ]; then wrap_lines w "usage unavailable" "$tw"; wrap_lines d "(burn does not report it)" "$tw"; return; fi
+  rows=$(jq -r --arg id "$id" '
+    .agents[] | select(.id == $id) | .limits[]? | select((.usedPercent | type) == "number") |
+    [ ((.group // .name // "limit") + (if (.scope // "") != "" and .scope != $id then " " + .scope else "" end)),
+      (.usedPercent | floor | tostring), (.resetsAt // ""), ((.active // true) | tostring) ] | @tsv' <<<"$SNAP")
+  if [ -z "$rows" ]; then
+    why=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | (.error // .warnings[0]? // "")' <<<"$SNAP")
+    wrap_lines w "usage unavailable" "$tw"; wrap_lines d "(burn status: $st${why:+; $why})" "$tw"
+  else
+    bw=$((tw - 5)); [ "$bw" -lt 4 ] && bw=4
+    while IFS=$'\t' read -r label used reset active; do
+      st2=n; [ "$active" = false ] && st2=d
+      printf '%s\t%s\n' "$st2" "${label:0:$tw}"
+      printf '%s\t%s %3d%%\n' "$st2" "$(bar_w "$used" "$bw")" "$used"
+      [ -n "$reset" ] && printf 'd\tresets %s\n' "$(until_text "$reset")"
+    done <<<"$rows"
+    [ "$st" = partial ] && wrap_lines d "(burn: partial data)" "$tw"
+  fi
+  host=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | (.source.method // "") | capture("in (?<h>[A-Za-z0-9_.-]+)'"'"'s login session").h // empty' <<<"$SNAP" 2>/dev/null)
+  if [ -n "$host" ]; then case $host in "$(hostname -s 2>/dev/null)" | server | localhost) host= ;; esac; fi
+  if [ -n "$host" ]; then
+    fresh=$(jq -r --arg id "$id" '.agents[] | select(.id == $id) | .source.freshAt // empty' <<<"$SNAP"); age=
+    if [ -n "$fresh" ] && t=$(date -d "$fresh" +%s 2>/dev/null); then age=", $((($(now) - t) / 60))m ago"; fi
+    wrap_lines d "usage measured on ${host^}$age, not on this machine" "$tw"
+    wrap_lines w "start here: sign-in not verified" "$tw"; wrap_lines d "(enter tries it; the agent asks if it must log in)" "$tw"
+  fi
+}
+style() { # style text -> text with colour for the style
+  case $1 in t) printf '%s%s%s' "$B" "$2" "$R" ;; d) printf '%s%s%s' "$D" "$2" "$R" ;; w) printf '%s%s%s' "$Y" "$2" "$R" ;; *) printf %s "$2" ;; esac
+}
+HIT_MODE=none; declare -a HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=(); SCR=()
+footer() { # layout -> one line that fits the terminal
+  local n=${#IDS[@]} t
+  if [ "$1" = boxes ]; then
+    for t in "most remaining first · click a box or press 1-$n · ←/→ choose · enter start · r refresh · t terminal" "click a box · 1-$n · ←/→ · enter · r refresh · t terminal" "click · 1-$n · ←/→ · r · t"; do [ ${#t} -le "$COLS" ] && break; done
+  else
+    for t in "most remaining first · click a row · ↑/↓ or 1-$n choose · enter start · r refresh · t terminal" "click a row · ↑/↓ · 1-$n · enter · r refresh · t terminal" "click · ↑/↓ · 1-$n · r · t"; do [ ${#t} -le "$COLS" ] && break; done
+  fi
+  printf '%s%s%s' "$D" "$t" "$R"
+}
+term_button() { # [keys line] the visible way to skip straight to a terminal: one clickable line (region index = number of agents),
+  # plus the pool step's note when it refused a start
+  local n=${#IDS[@]} txt="[ t  Terminal · no agent ]"
+  [ "$COLS" -lt 30 ] && txt="[ t Terminal ]"
+  [ -n "$POOL_NOTE" ] && SCR+=("${Y}${POOL_NOTE:0:$((COLS > 1 ? COLS - 1 : 1))}${R}")
+  HIT_Y0[$n]=$((${#SCR[@]} + 1)); HIT_Y1[$n]=${HIT_Y0[$n]}; HIT_X0[$n]=3; HIT_X1[$n]=$((2 + ${#txt}))
+  [ "${HIT_X1[$n]}" -ge "$COLS" ] && HIT_X1[$n]=$((COLS - 1))
+  if [ -n "${1:-}" ] && [ "$COLS" -ge $((${#txt} + 8)) ]; then SCR+=("  ${B}${txt}${R}  ${D}$(COLS=$((COLS - 4 - ${#txt})) fit "$1")${R}")   # $1: plain keys text, same line (compact)
+  else SCR+=("  ${B}$(COLS=$((COLS - 2)) fit "$txt")${R}"); [ -n "${1:-}" ] || SCR+=(""); fi
+}
+widest() { local l m=0 p; for l in "${SCR[@]}"; do p=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$l"); [ ${#p} -gt $m ] && m=${#p}; done; echo $m; }
+build_boxes() { # selected index; sets SCR and the regions
+  local sel=$1 n=${#IDS[@]} bw tw lm i id r h=0 maxh=0 line top bot v tl tr bl br hz x0 y0=3
+  bw=$(((COLS - 2 - GAP * (n - 1)) / n)); [ "$bw" -gt 34 ] && bw=34; tw=$((bw - 4))
+  local -a content=() cnt=()
+  for i in "${!IDS[@]}"; do id=${IDS[$i]}
+    mapfile -t "cont_$i" < <(box_content "$id" "$tw"); local -n ref="cont_$i"; cnt[$i]=${#ref[@]}; [ "${cnt[$i]}" -gt "$maxh" ] && maxh=${cnt[$i]}; unset -n ref
+  done
+  # title, a blank line, the content: the box is as tall as its longest content
+  h=$((maxh + 4)); lm=$(((COLS - (bw * n + GAP * (n - 1))) / 2)); [ "$lm" -lt 0 ] && lm=0
+  SCR=("${B}Start an agent${R}${CTX:+  ${D}· ${CTX:0:40}${R}}   $(freshness)" "")
+  HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=()
+  for i in "${!IDS[@]}"; do x0=$((lm + i * (bw + GAP) + 1)); HIT_X0[$i]=$x0; HIT_X1[$i]=$((x0 + bw - 1)); HIT_Y0[$i]=$y0; HIT_Y1[$i]=$((y0 + h - 1)); done
+  for ((r = 0; r < h; r++)); do
+    line=$(rep "$lm" " ")
+    for i in "${!IDS[@]}"; do
+      id=${IDS[$i]}; local -n ref="cont_$i"
+      if [ "$i" = "$sel" ]; then tl=┏ tr=┓ bl=┗ br=┛ hz=━ v=┃; else tl=┌ tr=┐ bl=└ br=┘ hz=─ v=│; fi
+      if [ $r -eq 0 ]; then seg="$tl$(rep $((bw - 2)) "$hz")$tr"
+      elif [ $r -eq $((h - 1)) ]; then seg="$bl$(rep $((bw - 2)) "$hz")$br"
+      else
+        local txt= stl=n
+        if [ $r -eq 1 ]; then if [ "$i" = "$sel" ]; then txt="▶ $((i + 1)) ${TITLE[$id]}"; else txt="  $((i + 1)) ${TITLE[$id]}"; fi; stl=t
+        elif [ $r -ge 3 ] && [ $((r - 3)) -lt "${cnt[$i]}" ]; then IFS=$'\t' read -r stl txt <<<"${ref[$((r - 3))]}"; fi
+        local pad=$((tw - ${#txt})); [ "$pad" -lt 0 ] && pad=0
+        seg="$v $(style "$stl" "$txt")$(rep "$pad" " ") $v"
+      fi
+      unset -n ref; [ "$i" = "$sel" ] && seg="$B$seg$R"
+      line+=$seg; [ "$i" -lt $((n - 1)) ] && line+=$(rep "$GAP" " ")
+    done
+    SCR+=("$line")
+  done
+  SCR+=(""); term_button; SCR+=("$(footer boxes)")
+  HIT_MODE=boxes
+}
+build_list() { # selected index; the one-column layout, one row range per agent
+  local sel=$1 i id mark l r=3
+  SCR=("${B}Start an agent${R}${CTX:+  ${D}· ${CTX:0:40}${R}}   $(freshness)" ""); HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=()
+  for i in "${!IDS[@]}"; do
+    id=${IDS[$i]}; HIT_Y0[$i]=$((${#SCR[@]} + 1)); HIT_X0[$i]=1; HIT_X1[$i]=$COLS
+    if [ "$i" -eq "$sel" ]; then mark="${I}> $((i + 1)) ${TITLE[$id]}${R}"; else mark="  $((i + 1)) ${B}${TITLE[$id]}${R}"; fi
+    SCR+=("$mark"); while IFS= read -r l; do SCR+=("$l"); done < <(usage_lines "$id")
+    HIT_Y1[$i]=$((${#SCR[@]} + 1)); SCR+=("")
+  done
+  term_button; SCR+=("$(footer list)")
+  HIT_MODE=list
+}
+build_stack() { # selected index; for terminals too narrow for the list: one wrapped column, nothing cut off
+  local sel=$1 i id tw stl txt
+  tw=$((COLS - 4)); [ "$tw" -lt 10 ] && tw=10
+  SCR=("${B}Start an agent${R}" "${CTX:+${D}${CTX:0:$((COLS - 1))}${R}}"); HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=()
+  [ -z "$CTX" ] && SCR=("${B}Start an agent${R}")
+  for i in "${!IDS[@]}"; do
+    id=${IDS[$i]}; HIT_Y0[$i]=$((${#SCR[@]} + 1)); HIT_X0[$i]=1; HIT_X1[$i]=$COLS
+    if [ "$i" -eq "$sel" ]; then SCR+=("${I}> $((i + 1)) ${TITLE[$id]}${R}"); else SCR+=("  $((i + 1)) ${B}${TITLE[$id]}${R}"); fi
+    while IFS=$'\t' read -r stl txt; do SCR+=("  $(style "$stl" "$txt")"); done < <(box_content "$id" "$tw")
+    HIT_Y1[$i]=${#SCR[@]}; SCR+=("")
+  done
+  term_button "click · ↑/↓ · 1-${#IDS[@]} · r"; HIT_MODE=stack
+}
+build_screen() { # selected index: boxes when they fit, else the list when it fits, else one wrapped column
+  local n=${#IDS[@]} need
+  need=$((MINBOX * n + GAP * (n - 1) + 2))
+  if [ "$COLS" -ge "$need" ]; then
+    build_boxes "$1"; [ "$ROWS" -ge $((${#SCR[@]} + 1)) ] && return
+  fi
+  build_list "$1"; [ "$(widest)" -le "$COLS" ] && return
+  build_stack "$1"
+}
+hit() { # x y -> index of the agent under that cell (the number of agents for the Terminal button), or -1
+  local i; for i in "${!HIT_Y0[@]}"; do
+    [ "$2" -ge "${HIT_Y0[$i]}" ] && [ "$2" -le "${HIT_Y1[$i]}" ] && [ "$1" -ge "${HIT_X0[$i]}" ] && [ "$1" -le "${HIT_X1[$i]}" ] && { echo "$i"; return; }
+  done; echo -1
+}
+paint() { # SCR on the screen from the top, never more lines than the terminal has and no newline after the last: the screen
+  # never scrolls, so row N on the screen is always SCR line N and a click is tested against what is really there
+  local i n=${#SCR[@]}; [ "$n" -gt "$ROWS" ] && n=$ROWS
+  printf '\e[H\e[2J'; for ((i = 0; i < n; i++)); do printf '%s\e[K' "${SCR[$i]}"; [ "$i" -lt $((n - 1)) ] && printf '\r\n'; done
+}
+draw() { build_screen "$1"; paint; }
 
 launch() { # id
   local id=$1
@@ -167,9 +416,11 @@ launch() { # id
   # shellcheck disable=SC2086
   ${CMD[$id]}
 }
-
+MOUSE_ON=
+ui_on() { printf '\e[?25l'; if [ "${AGENT_PICKER_MOUSE:-1}" != 0 ]; then printf '\e[?1000h\e[?1006h'; MOUSE_ON=1; fi; }
+ui_off() { [ -n "$MOUSE_ON" ] && printf '\e[?1006l\e[?1000l'; MOUSE_ON=; printf '\e[?25h'; }
 finish() { # exit status: end here, or become a shell when this is the command of a tab
-  stty "$saved" 2>/dev/null; printf "\e[?25h"
+  ui_off; stty "$saved" 2>/dev/null
   if [ -n "$THEN_SHELL" ]; then
     local sh=${AGENT_PICKER_SHELL:-${SHELL:-sh}}
     if [ -n "${AGENT_PICKER_DRY:-}" ]; then echo "would run shell: $sh"; exit "$1"; fi
@@ -180,40 +431,165 @@ finish() { # exit status: end here, or become a shell when this is the command o
 saved=
 
 if [ "${1:-}" = "--render" ]; then
-  load_and_order; screen -1; exit 0
+  screen_size; load_and_order; build_screen -1; printf '%s\n' "${SCR[@]}"; exit 0
 fi
-
 if [ ! -t 0 ] || [ ! -t 1 ]; then
   # Not a terminal: nothing to choose with. Show the options and leave.
-  load_and_order; screen -1; exit 0
+  screen_size; load_and_order; build_screen -1; printf '%s\n' "${SCR[@]}"; exit 0
 fi
 
-sel=0
-load_and_order
-saved=$(stty -g)
-trap 'stty "$saved" 2>/dev/null; printf "\e[?25h"' EXIT
-printf '\e[?25l'
-while true; do
-  printf '\e[H\e[2J'
-  screen "$sel"
-  IFS= read -rsn1 k || break
-  if [ "$k" = $'\e' ]; then
-    IFS= read -rsn2 -t 0.05 rest || rest=
-    case $rest in
-    '[A') k=up ;; '[B') k=down ;; *) k=q ;;
+# One key or mouse event: sets K to up/down/left/right/enter/esc/tick/ignore/mouse/the character, and MB MX MY MF for a mouse event.
+read_input() {
+  local c c2 ch seq body rc
+  IFS= read -rsn1 -t 0.25 c; rc=$?
+  if [ $rc -gt 128 ]; then K=tick; return 0; fi        # timeout, or a signal (resize)
+  [ $rc -ne 0 ] && return 1                              # end of input
+  if [ "$c" = $'\e' ]; then
+    IFS= read -rsn1 -t 0.05 c2 || { K=esc; return 0; }
+    case $c2 in
+    '[')
+      seq=; while IFS= read -rsn1 -t 0.05 ch; do seq+=$ch; case $ch in [@-~]) break ;; esac; done
+      case $seq in
+      A) K=up ;; B) K=down ;; C) K=right ;; D) K=left ;; Z) K=backtab ;;
+      '<'*[Mm])
+        MF=${seq: -1}; body=${seq:1:${#seq}-2}; IFS=';' read -r MB MX MY <<<"$body"
+        if [[ $MB =~ ^[0-9]+$ && $MX =~ ^[0-9]+$ && $MY =~ ^[0-9]+$ ]]; then K=mouse; else K=ignore; fi ;;
+      *) K=ignore ;;
+      esac ;;
+    O) IFS= read -rsn1 -t 0.05 ch; case $ch in A) K=up ;; B) K=down ;; C) K=right ;; D) K=left ;; *) K=ignore ;; esac ;;
+    *) K=esc ;;
     esac
+    return 0
   fi
-  case $k in
-  up | k) sel=$(((sel + ${#IDS[@]} - 1) % ${#IDS[@]})) ;;
-  down | j) sel=$(((sel + 1) % ${#IDS[@]})) ;;
-  [1-3]) sel=$((k - 1)); ;&
-  '' | $'\n') # enter, or a digit falling through
-    [ "$k" = "" ] || [[ $k =~ ^[1-3]$ ]] || continue
-    stty "$saved"; printf '\e[?25h\e[H\e[2J'
-    launch "${IDS[$sel]}"; finish $?
-    ;;
-  r) keep=${IDS[$sel]}; load_and_order; for i in "${!IDS[@]}"; do [ "${IDS[$i]}" = "$keep" ] && sel=$i; done ;;
-  q | Q) break ;;
+  case $c in '') K=enter ;; $'\t') K=tab ;; *) K=$c ;; esac
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# The project step. Items: 0 = none for now (the BLANK default), 1..m = the projects, m+1 = new project, m+2 = Terminal.
+# Drawn like the list layout: SCR + one region per item, so a click and what is drawn agree. Only writes a claim.
+PNOTE=
+build_projects() { # selected item
+  local psel=$1 m=${#PROJECTS[@]} i txt row first=0 room tag t
+  SCR=("${B}$(fit "Which project is this orb in?")${R}" "${D}$(fit "$ME · blank = none for now (the default project${DEFAULT_PROJECT:+, $DEFAULT_PROJECT,} follows later)")${R}" "")
+  HIT_X0=() HIT_X1=() HIT_Y0=() HIT_Y1=()
+  item_row() { # item text
+    HIT_Y0[$1]=$((${#SCR[@]} + 1)); HIT_Y1[$1]=${HIT_Y0[$1]}; HIT_X0[$1]=1; HIT_X1[$1]=$COLS
+    if [ "$1" -eq "$psel" ]; then SCR+=("${I}$(fit "> $2")${R}"); else SCR+=("$(fit "  $2")"); fi
+  }
+  item_row 0 "( none for now )"
+  # as many project rows as the terminal has room for, scrolled so the selected one shows
+  room=$((ROWS - 10)); [ "$room" -lt 1 ] && room=1
+  if [ "$psel" -ge 1 ] && [ "$psel" -le "$m" ] && [ "$psel" -gt "$room" ]; then first=$((psel - room)); fi
+  [ "$first" -gt 0 ] && SCR+=("${D}$(fit "  ↑ $first more")${R}")
+  for ((i = first; i < m && i < first + room; i++)); do
+    tag=; [ "${PROJECTS[$i]}" = "$DEFAULT_PROJECT" ] && tag+="  (default)"; [ "${PROJECTS[$i]}" = "$LAST_PROJECT" ] && tag+="  (last used)"
+    if [ "$i" -lt 9 ]; then txt="$((i + 1)) ${PROJECTS[$i]}$tag"; else txt="  ${PROJECTS[$i]}$tag"; fi
+    item_row $((i + 1)) "$txt"
+  done
+  [ $((first + room)) -lt "$m" ] && SCR+=("${D}$(fit "  ↓ $((m - first - room)) more")${R}")
+  item_row $((m + 1)) "+ n  New project…"
+  SCR+=("")
+  # the Terminal button, as on the agent screen
+  txt="[ t  Terminal · no agent ]"; [ "$COLS" -lt 30 ] && txt="[ t Terminal ]"
+  HIT_Y0[$((m + 2))]=$((${#SCR[@]} + 1)); HIT_Y1[$((m + 2))]=${HIT_Y0[$((m + 2))]}; HIT_X0[$((m + 2))]=3; HIT_X1[$((m + 2))]=$((2 + ${#txt}))
+  if [ "$psel" -eq $((m + 2)) ]; then SCR+=("  ${I}$(COLS=$((COLS - 2)) fit "$txt")${R}"); else SCR+=("  ${B}$(COLS=$((COLS - 2)) fit "$txt")${R}"); fi
+  [ -n "$PNOTE" ] && SCR+=("${Y}$(fit "$PNOTE")${R}")
+  for t in "click or ↑/↓ · 1-9 · enter select · n new · s skip · t terminal · esc cancel" "click · ↑/↓ · 1-9 · enter · n · s · t · esc" "↑↓ 1-9 n s t esc"; do [ ${#t} -lt "$COLS" ] && break; done
+  SCR+=("" "${D}$(fit "$t")${R}")
+}
+draw_projects() { build_projects "$1"; paint; }
+leave() { printf '\e[H\e[2J'; finish 0; }   # Terminal / cancel: nothing written, nothing started
+new_project() { # -> 0 claimed, 1 back to the list
+  local name
+  ui_off; stty "$saved" 2>/dev/null; printf '\e[H\e[2J'
+  IFS= read -r -p "New project name (empty: back): " name || name=
+  ui_on
+  [ -z "$name" ] && { PNOTE=; return 1; }
+  if ! valid_project "$name"; then PNOTE="not a project name: letters, digits, space . _ - ; at most 32"; return 1; fi
+  local p create=true; for p in "${PROJECTS[@]}"; do [ "$p" = "$name" ] && create=false; done   # an existing name is that project
+  write_claim "$name" "$create" && return 0
+  PNOTE="could not write the project claim"; return 1
+}
+choose() { # item -> 0 done (go on to the agents), 1 stay
+  local it=$1 m=${#PROJECTS[@]}
+  if [ "$it" -eq 0 ]; then return 0
+  elif [ "$it" -le "$m" ]; then write_claim "${PROJECTS[$((it - 1))]}" false && return 0; PNOTE="could not write the project claim"; return 1
+  elif [ "$it" -eq $((m + 1)) ]; then new_project
+  else leave; fi
+}
+project_step() {
+  local psel=0 m ni need=1 h
+  load_projects; m=${#PROJECTS[@]}; ni=$((m + 3)); PRESS=-1
+  while true; do
+    if [ -n "$RESIZED" ]; then RESIZED=; screen_size; need=1; fi
+    [ "$need" = 1 ] && { draw_projects "$psel"; need=0; }
+    read_input || leave
+    case $K in
+    tick) screen_size; { [ "$COLS" != "$ocols" ] || [ "$ROWS" != "$orows" ]; } && { ocols=$COLS orows=$ROWS; need=1; } ;;
+    up | left | backtab | k | h) psel=$(((psel + ni - 1) % ni)); need=1 ;;
+    down | right | tab | j | l) psel=$(((psel + 1) % ni)); need=1 ;;
+    [1-9]) [ "$K" -le "$m" ] && { choose "$K" && return; need=1; } ;;
+    enter) choose "$psel" && return; need=1 ;;
+    n | N) new_project && return; need=1 ;;
+    s | S) return ;;
+    t | T | q | Q | esc) leave ;;
+    mouse)
+      [ -n "$MOUSE_ON" ] || continue
+      if [ "$MB" = 0 ]; then
+        h=$(hit "$MX" "$MY")
+        if [ "$MF" = M ]; then PRESS=$h; [ "$h" -ge 0 ] && [ "$h" != "$psel" ] && { psel=$h; need=1; }
+        else [ "$PRESS" -ge 0 ] && [ "$h" = "$PRESS" ] && { PRESS=-1; choose "$h" && return; need=1; }; PRESS=-1; fi
+      else [ "$MF" = m ] && PRESS=-1; fi ;;
+    esac
+  done
+}
+
+sel=0 PRESS=-1 K= MB= MX= MY= MF= RESIZED=
+screen_size; load_and_order
+saved=$(stty -g)
+trap 'ui_off; stty "$saved" 2>/dev/null' EXIT
+trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP; trap 'RESIZED=1' WINCH
+ui_on
+need=1; ocols=$COLS orows=$ROWS
+if [ -n "$PROJECT_ARG" ]; then
+  if ! valid_project "$PROJECT_ARG"; then echo "not a name that a project can have: $PROJECT_ARG" >&2; sleep 1
+  else write_claim "$PROJECT_ARG" "$([ -n "$PROJECT_NEW" ] && echo true || echo false)" || { echo "could not say the project" >&2; sleep 1; }; fi
+elif project_wanted; then
+  project_step
+fi
+CTX=${AGENT_PICKER_CONTEXT:-}
+[ -n "$CHOSEN_PROJECT" ] && CTX="project ${CHOSEN_PROJECT}${CTX:+ · $CTX}"
+start() { # agent index. The pool step (if any) runs first, on the restored terminal; a refusal comes back here.
+  stty "$saved"; ui_off; printf '\e[H\e[2J'
+  if ! pool_step "${IDS[$1]}"; then ui_on; need=1; return 0; fi
+  launch "${IDS[$1]}"; finish $?
+}
+while true; do
+  if [ -n "$RESIZED" ]; then RESIZED=; screen_size; need=1; fi
+  [ "$need" = 1 ] && { draw "$sel"; need=0; }
+  read_input || break
+  n=${#IDS[@]}
+  case $K in
+  tick) screen_size; { [ "$COLS" != "$ocols" ] || [ "$ROWS" != "$orows" ]; } && { ocols=$COLS orows=$ROWS; need=1; } ;;
+  up | left | backtab | k | h) sel=$(((sel + n - 1) % n)); need=1 ;;
+  down | right | tab | j | l) sel=$(((sel + 1) % n)); need=1 ;;
+  [1-9]) [ "$K" -le "$n" ] && { sel=$((K - 1)); start "$sel"; } ;;
+  enter) start "$sel" ;;
+  r) keep=${IDS[$sel]}; load_and_order; for i in "${!IDS[@]}"; do [ "${IDS[$i]}" = "$keep" ] && sel=$i; done; need=1 ;;
+  q | Q | esc | t | T) break ;;
+  mouse)
+    [ -n "$MOUSE_ON" ] || continue   # AGENT_PICKER_MOUSE=0: whatever arrives is not a click
+    # Only a plain left click (no modifier, no motion, no wheel) counts: press on a box, release on the SAME box starts it.
+    # Region n (one past the agents) is the Terminal button.
+    if [ "$MB" = 0 ]; then
+      h=$(hit "$MX" "$MY")
+      if [ "$MF" = M ]; then PRESS=$h; if [ "$h" -ge 0 ] && [ "$h" -lt "$n" ] && [ "$h" != "$sel" ]; then sel=$h; need=1; fi
+      else
+        if [ "$PRESS" -ge 0 ] && [ "$h" = "$PRESS" ]; then PRESS=-1; if [ "$h" -eq "$n" ]; then break; else start "$h"; fi; fi
+        PRESS=-1
+      fi
+    else [ "$MF" = m ] && PRESS=-1; fi ;;
   esac
 done
+printf '\e[H\e[2J'   # leaving: do not leave dead, clickable-looking boxes above the prompt
 finish 0
