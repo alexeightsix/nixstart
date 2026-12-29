@@ -1,5 +1,5 @@
 // How this Mac uses the LG TV: tv-screen on | mirror | off | status
-// "on" gives it its own desktop next to the monitor, which is the main screen, "mirror" shows the monitor's picture on it, and
+// "on" gives it its own desktop to the right of the monitor, which is the main screen, "mirror" shows the monitor's picture on it, and
 // "off" leaves only the monitor; windows on the TV move to it. The TV itself is
 // not touched. Logging out also undoes it. macOS has no public call for turning a
 // screen off, so it uses the one System Settings and display utilities use.
@@ -41,10 +41,14 @@ static CGError mirror(CGDisplayConfigRef c, bool on) {
 }
 
 // The main screen is the one at 0,0. macOS may pick the TV, and all windows go there.
-static CGError monitor_main(CGDisplayConfigRef c, bool on) {
-  CGPoint m = CGDisplayBounds(monitor).origin, t = CGDisplayBounds(tv).origin;
+// The TV stands to the right of the monitor.
+static bool placed(void) {
+  CGRect m = CGDisplayBounds(monitor), t = CGDisplayBounds(tv);
+  return CGMainDisplayID() == monitor && t.origin.x == m.size.width && t.origin.y == 0;
+}
+static CGError place(CGDisplayConfigRef c, bool on) {
   CGError e = CGConfigureDisplayOrigin(c, monitor, 0, 0);
-  return e ? e : CGConfigureDisplayOrigin(c, tv, t.x - m.x, t.y - m.y);
+  return e ? e : CGConfigureDisplayOrigin(c, tv, CGDisplayBounds(monitor).size.width, 0);
 }
 
 static bool apply(CGError (*change)(CGDisplayConfigRef, bool), bool on) {
@@ -52,7 +56,7 @@ static bool apply(CGError (*change)(CGDisplayConfigRef, bool), bool on) {
   CGError e = CGBeginDisplayConfiguration(&config);
   if (!e && (e = change(config, on))) CGCancelDisplayConfiguration(config);
   else if (!e) e = CGCompleteDisplayConfiguration(
-      config, change == monitor_main ? kCGConfigurePermanently : kCGConfigureForSession);
+      config, change == place ? kCGConfigurePermanently : kCGConfigureForSession);
   if (e) fprintf(stderr, "macOS refused (error %d).\n", e);
   return !e;
 }
@@ -80,5 +84,5 @@ int main(int argc, char **argv) {
   }
   if (mirroring) return !mirrored && !apply(mirror, true);
   look(); // the end of mirroring moves them too
-  return monitor && in_use && !mirrored && CGMainDisplayID() == tv && !apply(monitor_main, true);
+  return monitor && in_use && !mirrored && !placed() && !apply(place, true);
 }
