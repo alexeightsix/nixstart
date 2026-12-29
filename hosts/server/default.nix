@@ -21,6 +21,7 @@
     ./orbs-socat.nix # the orbs daemon: web links find socat in the system closure, until the orbs input has it
     ./agents.nix
     ./ram-rgb.nix # the RAM lighting follows the dark in Montreal
+    ./server-metrics.nix # node_exporter on a local socket, for the Mac's menu bar
     (import ../common/creds.nix "server")
     ../common/ssh.nix
     ../common/zsh.nix
