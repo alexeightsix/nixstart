@@ -53,7 +53,7 @@
     # Rex, Superlogical's terminal multiplexer: its own prebuilt flake, with
     # the home-manager module used in home/dev/rex.nix. The channel URL locks
     # to a per-release URL, so `nix flake update` moves it to the newest preview.
-    # Preview, not stable: custom Lua block types (shared/dotfiles/rex/agent-widgets) need
+    # Preview, not stable:
     # 1.1.0-preview.2 or newer.
     rex = {
       url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
@@ -86,19 +86,6 @@
     # finds no Vulkan adapter and its window never opens (upstream docs/nix.md).
     hex = {
       url = "github:anomalyco/hex";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    # Disposable machines for coding agents (hosts/orb), and the daemon that makes them.
-    orbs = {
-      url = "github:alexeightsix/orbchestra";
-      inputs.nixpkgs.follows = "nixpkgs-server";
-    };
-
-    # The Neovim prompt for agents in Rex. Private: a machine that installs it, or updates
-    # this, has to be logged in with `gh auth login`.
-    agentvim = {
-      url = "git+https://github.com/alexeightsix/agentvim";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -177,25 +164,6 @@
           inherit specialArgs;
           modules = [
             (host "server")
-            ./hosts/server/orb-rex-titles.nix # Rex tab titles: the fix, until the orbs input has it
-          ];
-        };
-
-        # Every Orb (hosts/orb): in OrbStack on the Mac, and in Incus on the server and the laptop.
-        orb = inputs.nixpkgs-server.lib.nixosSystem {
-          inherit specialArgs;
-          modules = [
-            (host "orb")
-            inputs.orbs.nixosModules.orbstack
-            { nixpkgs.hostPlatform = "aarch64-linux"; }
-          ];
-        };
-        orb-incus = inputs.nixpkgs-server.lib.nixosSystem {
-          inherit specialArgs;
-          modules = [
-            (host "orb")
-            inputs.orbs.nixosModules.incus
-            { nixpkgs.hostPlatform = "x86_64-linux"; }
           ];
         };
       };

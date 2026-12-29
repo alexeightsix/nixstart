@@ -23,16 +23,7 @@
   xdg.configFile."rex/init.lua".text = ''
     rex.host{ label = "studio", endpoint = "ssh://studio@studio" }
     rex.host{ label = "server", endpoint = "ssh://server@server" }
-    require("orbs")
   '';
-  home.packages = [
-    pkgs.rex-float # where agents ask you for something
-    pkgs.workspace # `workspace up`, as on the Mac
-  ];
-
-  # The Orbs in the menu, for the machine whose session is in front. rex-wine runs the
-  # actions of this server's init.lua. system/services/orbs.nix has the package.
-  xdg.configFile."rex/orbs.lua".source = ../../shared/dotfiles/rex/orbs.lua;
 
   # The Windows client under Wine, on this server: `rex-wine`, or "Rex (Windows)"
   # in the launcher. studio and server appear as machines because they are hosts of

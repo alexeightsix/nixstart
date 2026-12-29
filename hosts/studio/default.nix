@@ -12,13 +12,10 @@ in
 {
   imports = [
     ./aerospace.nix
-    ./agent-bell.nix
     ./apps.nix
     ./capso.nix
     ./audio.nix
     ./macos.nix
-    ./orb.nix
-    ./rex-tailnet.nix
     ./samsung.nix
     ./tv.nix
     ../common/fonts.nix

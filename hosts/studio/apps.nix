@@ -16,8 +16,6 @@
     codex
     opencode
     grok-cli
-    rex-float # a floating pane, where agents ask you for something
-    workspace # `workspace up`: the hosts, tabs and panes of a workspace.yaml
     antigravity-cli # `agy`: Gemini, in place of the retired gemini-cli
 
     rsync
@@ -55,11 +53,11 @@
     };
     casks = [
       "tailscale-app" # standalone Tailscale; sign in, name the machine studio
-      "rex-app" # the default terminal; rex-settings.sh puts it on the snapshot channel, and it updates itself
+      "rex-app" # the default terminal; it updates itself
       "ghostty"
       "tinycast" # the Vicinae of the Mac: Option+D (home.nix)
       "forklift" # file manager with tabs and dual panes, beside Finder
-      "karabiner-elements" # End twice, Option+L, the question before Rex quits (shared/dotfiles/karabiner)
+      "karabiner-elements" # End twice, Option+L (shared/dotfiles/karabiner)
       "firefox"
       "obsidian"
       "claude"

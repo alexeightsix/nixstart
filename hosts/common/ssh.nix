@@ -1,4 +1,4 @@
-# `ssh xps`, `ssh studio`, `ssh server` and `ssh orb-xyz` from any machine, by
+# `ssh xps`, `ssh studio`, `ssh server` from any machine, by
 # Tailscale name and with the right user. `healthcheck` tries them all.
 { pkgs, ... }:
 {
@@ -13,11 +13,5 @@
       User root
     Host xps studio server
       StrictHostKeyChecking accept-new
-    # A new Orb can have an old one's name. Tailscale already proves which machine it is.
-    Host orb-*
-      User server
-      StrictHostKeyChecking no
-      UserKnownHostsFile /dev/null
-      LogLevel ERROR
   '';
 }

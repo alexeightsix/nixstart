@@ -1,5 +1,5 @@
 # server: the always-on machine without a screen, root@server over Tailscale.
-# SSH, Docker, Orbs, Rex, the laptop's zsh, agents' Rust builds, backups and the brief bot.
+# SSH, Docker, Rex, the laptop's zsh, agents' Rust builds, backups and the brief bot.
 #
 # README.md has the install and how to apply changes.
 {
@@ -12,13 +12,12 @@
   imports = [
     ./hardware.nix
     ./tools.nix
-    ./usage-tools.nix # agentsview and claude-monitor: not in tools.nix, which the orbs share
-    ./openlit.nix # what the agents in the orbs use
+    ./usage-tools.nix # agentsview and claude-monitor
+    ./openlit.nix # tokens, cost and models of the agents here, in OpenLIT
+    ./telemetry.nix # what the agents here send to it
     ./backup.nix
     ./samsung.nix
     ./brief.nix
-    ./orb.nix
-    ./orbs-socat.nix # the orbs daemon: web links find socat in the system closure, until the orbs input has it
     ./agents.nix
     ./ram-rgb.nix # the RAM lighting follows the dark in Montreal
     ./server-metrics.nix # node_exporter on a local socket, for the Mac's menu bar
@@ -58,7 +57,7 @@
 
   virtualisation.docker.enable = true;
 
-  # A browser for agents on the server (screenshots, headless runs). Not in tools.nix: the orbs share it.
+  # A browser for agents on the server (screenshots, headless runs).
   environment.systemPackages = [ pkgs.google-chrome ];
 
   # No screen manager, so the console logs straight in as server: the way in

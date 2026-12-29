@@ -1,25 +1,5 @@
 {
   "nodes": {
-    "agentvim": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1798244846,
-        "narHash": "sha256-B8tt8Hrtax0H5c9AATarIU0kECCJXO1HR5RdGndXWTE=",
-        "ref": "refs/heads/main",
-        "rev": "4eb6a23957dc6f9add09c2d2a835c695af0e1f54",
-        "revCount": 3,
-        "type": "git",
-        "url": "https://github.com/alexeightsix/agentvim"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://github.com/alexeightsix/agentvim"
-      }
-    },
     "brew-src": {
       "flake": false,
       "locked": {
@@ -470,26 +450,6 @@
         "type": "github"
       }
     },
-    "orbs": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs-server"
-        ]
-      },
-      "locked": {
-        "lastModified": 1798383433,
-        "narHash": "sha256-VVfTWM9MYPCuUB5QCbW99EhEuUJXzUXa3tcETIdDZ3A=",
-        "owner": "alexeightsix",
-        "repo": "orbchestra",
-        "rev": "365201e26064d8fc2fe3cf0cc1ce637dd50f5162",
-        "type": "github"
-      },
-      "original": {
-        "owner": "alexeightsix",
-        "repo": "orbchestra",
-        "type": "github"
-      }
-    },
     "pi": {
       "inputs": {
         "nixpkgs": "nixpkgs_2",
@@ -640,7 +600,6 @@
     },
     "root": {
       "inputs": {
-        "agentvim": "agentvim",
         "coding-agents": "coding-agents",
         "crane": "crane",
         "ghostty": "ghostty",
@@ -651,7 +610,6 @@
         "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs_4",
         "nixpkgs-server": "nixpkgs-server",
-        "orbs": "orbs",
         "rex": "rex",
         "rex-wine": "rex-wine",
         "rose-pine-gtk-theme": "rose-pine-gtk-theme",

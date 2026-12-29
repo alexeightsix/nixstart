@@ -45,14 +45,11 @@ in
   # already trusted, so a phone on the tailnet needs none of this. Only
   # inbound connections are affected.
   #
-  # Orbs are the exception: agents run freely in them, so their bridge gets only
-  # the DNS and DHCP that the orbs module opens.
-  #
-  # Each backend reads only its own option: extraInputRules is nftables, which
-  # Incus needs (system/services/orbs.nix), and extraCommands is iptables.
+  # Each backend reads only its own option: extraInputRules is nftables and
+  # extraCommands is iptables.
   networking.firewall.extraInputRules = lib.mkIf nftables ''
-    iifname != "incusbr0" ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
-    iifname != "incusbr0" ip6 saddr { fc00::/7, fe80::/10 } accept
+    ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    ip6 saddr { fc00::/7, fe80::/10 } accept
   '';
 
   # Appending is correct here. The module emits its own rules first, runs

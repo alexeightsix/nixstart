@@ -5,7 +5,7 @@
 #
 # Standalone on purpose: it takes only pkgs and lib, no flake arguments, and
 # the package path is relative to this file. default.nix imports it, not
-# tools.nix, so the orbs (which import tools.nix) don't run it too.
+# tools.nix.
 { pkgs, lib, ... }:
 let
   agentsview = pkgs.callPackage ../../packages/agentsview { };
@@ -37,8 +37,7 @@ in
     };
   };
 
-  # The Mac and every orb, also new ones: agentsview fetches their sessions every 5 minutes
-  # and keeps them when an orb is gone.
+  # The Mac: agentsview fetches its sessions every 5 minutes.
   systemd.user.services.agentsview-hosts = {
     description = "agentsview: which machines it fetches from";
     unitConfig.ConditionUser = "server";

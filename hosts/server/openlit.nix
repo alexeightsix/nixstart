@@ -1,5 +1,5 @@
-# OpenLIT: what the coding agents in all orbs use (tokens, cost, models), on every machine.
-# They send it to http://server:4318, the setting telemetry.endpoint in hosts/orb/config.toml.
+# OpenLIT: what the coding agents on the server use (tokens, cost, models). They send it to
+# http://127.0.0.1:4318 (telemetry.nix); older rows came from the orbs.
 #
 # The receiver is open to the tailnet only. The website is on loopback, as agentsview's is:
 #   ssh -L 8091:127.0.0.1:8091 server@server     then http://localhost:8091

@@ -1,11 +1,9 @@
-# One folder for what the language tools download and build. The Orbs of a machine share it
-# with each other, and on the server with the server itself: `share` in hosts/orb/config.toml.
+# One folder for what the language tools download and build.
 folder:
 { pkgs, ... }:
 {
   environment.systemPackages = [ pkgs.sccache ];
 
-  # Where it isn't shared, an Orb has its own.
   systemd.tmpfiles.rules = [ "d ${folder} 0755 server users -" ];
 
   # Only for server: root's files in there would lock server out.

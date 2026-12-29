@@ -37,7 +37,7 @@ For substantial independent investigation or review, Pi can use [provider-generi
 | `keybindings.json` | Key overrides — see [Keybindings](./keybindings.md) |
 | `mcp.json` | MCP servers — see [MCP](./mcp.md) |
 | `APPEND_SYSTEM.md` | The working order above, appended to every session's system prompt |
-| `AGENTS.md` | `shared/agents.md`, what every agent on every machine is told: ask the user in a floating Rex pane (`rex-float`), and more. Pi loads it in every session |
+| `AGENTS.md` | `shared/agents.md`, what every agent on every machine is told. Pi loads it in every session |
 | `themes/rose-pine.json` | The theme |
 | `extensions/` | Local extensions: coding tools, subagents, statusline, permission modes, safety gates, and focused workflow helpers |
 | `skills/` | Configuration-owned `auto-push`, `demo`, `pr-review`, `source-of-truth`, `tldr`, and `wrong-number`; user-global `code-review`, `diagnosing-bugs`, `codebase-design`, `find-skills`, `git-guardrails-claude-code`, and `grill-me` live under `~/.agents/skills/` |

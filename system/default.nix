@@ -30,7 +30,6 @@
     ./services/tailscale.nix
     ./services/snapshots.nix
     ./services/docker.nix
-    ./services/orbs.nix
 
     ./home.nix
   ];

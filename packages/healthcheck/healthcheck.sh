@@ -14,7 +14,7 @@ fail() { printf '  \e[31mFAIL\e[0m  %s\n' "$*"; bad=1; }
 off() { printf '  \e[90moff   %s\e[0m\n' "$*"; }
 check() { if "${@:2}" >/dev/null 2>&1; then ok "$1"; else fail "$1"; fi; }
 limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
-# On the server Rex and the Orbs belong to the user `server`, and healthcheck runs as root.
+# On the server Rex belongs to the user `server`, and healthcheck runs as root.
 owner() {
   if [[ $(uname) == Linux && $(id -u) == 0 ]]; then
     limit 15 runuser -u server -- env HOME=/home/server XDG_RUNTIME_DIR="/run/user/$(id -u server)" "$@"
@@ -22,16 +22,12 @@ owner() {
     limit 15 "$@"
   fi
 }
-# What runs the Orbs. Asking OrbStack for its status doesn't start it.
-backend() {
-  if [[ $(uname) == Darwin ]]; then [[ $(limit 15 /opt/homebrew/bin/orb status) == Running ]]; else owner incus query /1.0; fi
-}
 sign_in() { limit 12 ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$1" true; }
 
 # My machines on Tailscale: name and whether it's on.
 machines() {
   tailscale status --json | jq -r '[.Self, .Peer[]?][] | [(.DNSName | split(".")[0]), (.Online | tostring)] | @tsv' |
-    grep -E '^(xps|studio|server|orb-[a-z0-9-]+)\s' | sort
+    grep -E '^(xps|studio|server)\s' | sort
 }
 
 here() {
@@ -45,12 +41,7 @@ here() {
     failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | xargs)
     if [[ -z $failed ]]; then ok services; else fail "services: $failed"; fi
   fi
-  # Every machine that runs Orbs, so not the Orbs themselves.
-  if [[ -e $HOME/Library/LaunchAgents/org.nixos.orbs.plist || -e /etc/systemd/system/orbs.service ]]; then
-    check "Rex server" owner rex --autostart=false server status
-    if backend >/dev/null 2>&1; then ok "Orbs backend"; else fail "Orbs backend: OrbStack or Incus doesn't answer"; fi
-    check "Orbs daemon" owner orbs ls
-  fi
+  if owner rex --autostart=false server status >/dev/null 2>&1; then ok "Rex server"; else fail "Rex server"; fi
   local used
   used=$(df -P "$HOME" | awk 'NR == 2 { print $5 + 0 }')
   if ((used < 90)); then ok "disk ${used}% full"; else fail "disk ${used}% full"; fi

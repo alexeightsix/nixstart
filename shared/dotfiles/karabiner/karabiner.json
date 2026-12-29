@@ -9,65 +9,6 @@
       "complex_modifications": {
         "rules": [
           {
-            "description": "Rex: ask before closing it (Cmd+Q, Option+Q)",
-            "manipulators": [
-              {
-                "type": "basic",
-                "from": {
-                  "key_code": "q",
-                  "modifiers": {
-                    "mandatory": [
-                      "command"
-                    ],
-                    "optional": [
-                      "caps_lock"
-                    ]
-                  }
-                },
-                "to": [
-                  {
-                    "shell_command": "\"$HOME/dev/nixstart/hosts/studio/quit-rex.sh\""
-                  }
-                ],
-                "conditions": [
-                  {
-                    "type": "frontmost_application_if",
-                    "bundle_identifiers": [
-                      "^com\\.superlogical\\.rex"
-                    ]
-                  }
-                ]
-              },
-              {
-                "type": "basic",
-                "from": {
-                  "key_code": "q",
-                  "modifiers": {
-                    "mandatory": [
-                      "option"
-                    ],
-                    "optional": [
-                      "caps_lock"
-                    ]
-                  }
-                },
-                "to": [
-                  {
-                    "shell_command": "\"$HOME/dev/nixstart/hosts/studio/quit-rex.sh\""
-                  }
-                ],
-                "conditions": [
-                  {
-                    "type": "frontmost_application_if",
-                    "bundle_identifiers": [
-                      "^com\\.superlogical\\.rex"
-                    ]
-                  }
-                ]
-              }
-            ]
-          },
-          {
             "description": "Double-tap End types the saved text (packages/saved-text). In terminals Ctrl+U first, since a password prompt takes the first End as text",
             "manipulators": [
               {

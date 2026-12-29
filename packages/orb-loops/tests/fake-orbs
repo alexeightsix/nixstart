@@ -1,8 +1,0 @@
-#!/usr/bin/env bash
-# records every call; exec exits with $FAKE_EXIT
-echo "$*" >>"$FAKE_LOG"
-case $1 in
-create) echo "orb-fake-$RANDOM" ;;
-exec) exit "${FAKE_EXIT:-0}" ;;
-*) ;;
-esac
