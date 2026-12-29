@@ -1,6 +1,8 @@
 # Packages this repository builds, layered onto nixpkgs.
 inputs: final: prev: {
   dracula-zsh-theme = final.callPackage ./packages/dracula-zsh-theme { };
+  rex-float = final.callPackage ./packages/rex-float { };
+  agent-bell = final.callPackage ./packages/agent-bell { };
   weather-wallpaper = final.callPackage ./packages/weather-wallpaper {
     craneLib = inputs.crane.mkLib final;
   };

@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# tab-title: names the Rex tab this program runs in, for what the agent is doing now.
+#
+#   tab-title set TITLE    a few words, at most 40 characters: `fix login redirect`
+#   tab-title clear        give the tab its own name back
+#   tab-title status       what the tab is called, and whether someone named it
+#
+# A title that someone typed on the tab wins: then set and clear change nothing and say `kept`.
+# That is told by what this program last gave the tab (in $XDG_STATE_HOME/tab-title): a name that
+# is neither that nor the tab's own was typed. Typing the tab's own name back (`Window xxxxxxxx`)
+# hands the tab back. Needs REX_BLOCK, which Rex sets in every terminal it opens.
+set -u
+MAX=40
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/tab-title
+die() { echo "tab-title: $*" >&2; exit 1; }
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
+
+cmd=${1:-}
+case $cmd in
+set) shift; [ $# -ge 1 ] || die "set needs a title"; title="$*" ;;
+clear | status) title= ;;
+-h | --help | help) usage; exit 0 ;;
+*) usage >&2; exit 2 ;;
+esac
+[ -n "${REX_BLOCK:-}" ] || die "this is not a Rex tab (REX_BLOCK is not set)"
+
+# What the tab is made of: its window and session, and the label of each pane in it.
+info=$(rex block inspect "$REX_BLOCK" 2>&1) || die "cannot look at $REX_BLOCK: $info"
+field() { sed -n "s/^$1: *//p" <<<"$2" | head -1; }
+win=$(field window "$info"); ses=$(field session "$info")
+[ -n "$win" ] && [ -n "$ses" ] || die "no window or session for $REX_BLOCK"
+winfo=$(rex window inspect -s "$ses" "$win" 2>&1) || die "cannot look at $win: $winfo"
+label=$(field label "$winfo")
+
+id=${win#window:}
+own="Window ${id: -8}" # what Rex calls a window nobody named
+mkdir -p "$STATE" && chmod 700 "$STATE" || die "cannot write $STATE"
+file=$STATE/$id
+exec 9>"$file.lock" && flock -w 10 9 || die "another tab-title is running for this tab"
+applied=$(cat "$file" 2>/dev/null || true)
+
+# Who named the tab now: "own" (nobody), "agent" (what this program set) or "manual" (someone typed it).
+if [ -z "$label" ] || [ "$label" = "$own" ]; then who=own
+elif [ -n "$applied" ] && [ "$label" = "$applied" ]; then who=agent
+else who=manual; fi
+[ "$who" = own ] && [ -n "$applied" ] && rm -f "$file" # the tab was handed back
+
+case $cmd in
+status) echo "tab: ${label:-$own} ($who)"; exit 0 ;;
+esac
+if [ "$who" = manual ]; then
+  echo "kept: the tab is named \"$label\" by hand; nothing changed. Leave it; set a title again only after the name is cleared."
+  exit 0
+fi
+
+if [ "$cmd" = set ]; then
+  title=$(printf %s "$title" | tr "[:cntrl:]" " " | sed -e "s/^ *//" -e "s/ *$//")
+  [ -n "$title" ] || cmd=clear # an empty title gives the name back
+fi
+
+if [ "$cmd" = clear ]; then
+  rex window rename -s "$ses" "$win" "$own" >/dev/null || die "rename failed"
+  rm -f "$file"
+  echo "cleared: the tab is called $own"
+  exit 0
+fi
+
+[ "${#title}" -le $MAX ] || title="${title:0:$((MAX - 1))}…"
+# Written first: a name typed in between is then still told from this one.
+printf '%s' "$title" > "$file.tmp" && mv "$file.tmp" "$file" || die "cannot write $file"
+if ! rex window rename -s "$ses" "$win" "$title" >/dev/null; then
+  [ -n "$applied" ] && printf '%s' "$applied" > "$file" || rm -f "$file"
+  die "rename failed"
+fi
+echo "set: $title"

@@ -8,9 +8,14 @@
 #                 machine, so the user's own is linked to the text, and left alone where it exists.
 { pkgs, codexOtel, ... }:
 let
+  tab-title = pkgs.callPackage ../../packages/tab-title { };
   prompt = builtins.readFile ../../shared/agents.md + "\n" + builtins.readFile ./prompt.md;
 in
 {
+  environment.systemPackages = [
+    pkgs.rex-float
+    tab-title
+  ];
   environment.etc = {
     "claude-code/CLAUDE.md".text = prompt;
     # A string in JSON is one in TOML too. pkgs.formats.toml would build json2x, a Rust tool, for any new text.

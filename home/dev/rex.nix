@@ -24,6 +24,7 @@
     rex.host{ label = "studio", endpoint = "ssh://studio@studio" }
     rex.host{ label = "server", endpoint = "ssh://server@server" }
   '';
+  home.packages = [ pkgs.rex-float ]; # where agents ask you for something
 
   # The Windows client under Wine, on this server: `rex-wine`, or "Rex (Windows)"
   # in the launcher. studio and server appear as machines because they are hosts of

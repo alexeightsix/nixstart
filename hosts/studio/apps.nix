@@ -22,6 +22,7 @@
     google-chrome # Homebrew's cask has no version or checksum to pin
     linear # the desktop app of the issue tracker
 
+    rex-float # a floating pane, where agents ask you for something
     # The rest of the command line is in shared/tools.json; `rex` is in home.nix.
     vhs
     lazydocker
