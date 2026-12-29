@@ -77,6 +77,18 @@ in
         outer.bottom = 0;
       };
 
+      # All ten workspaces stay on the monitor, not on the TV (tv.nix), whichever is
+      # main. The TV gets a workspace of its own, from 11 up.
+      workspace-to-monitor-force-assignment = lib.listToAttrs (
+        map (
+          n:
+          lib.nameValuePair (toString n) [
+            "^MSI"
+            "main"
+          ]
+        ) ws
+      );
+
       # i3's mouse_warping none: focus changes leave the pointer alone.
       on-focused-monitor-changed = [ ];
 
