@@ -2,7 +2,7 @@
 #
 # On 2026-12-30 one Claude session ran about ten subagents at once, each with its own
 # Chrome. One of their processes reached 16G, then the 30G ran out, swap thrashed
-# for 35 minutes and the machine had to be reset. Four layers stop that now:
+# for 35 minutes and the machine had to be reset. Five layers stop that now:
 #
 #   1. Each Rex pane (a session and every subagent and command under it) gets at most
 #      16G. Rex makes a cgroup per pane and is delegated the memory controller, but it
@@ -14,6 +14,7 @@
 #      a hook (packages/agent-isolate) runs its Bash commands in app-agent-<id>.slice.
 #   4. earlyoom kills the biggest process when memory is nearly gone, before swap
 #      thrashes.
+#   5. sshd and tailscaled keep memory that is never reclaimed, so there is a way in.
 #
 # `capped` runs one command with its own limits, for builds, test suites, browsers and
 # simulations: the same cgroup limits `docker run --memory --cpus` sets, without an image.
@@ -69,6 +70,13 @@ in
     MemorySwapMax = "2G";
     CPUQuota = "2200%";
   };
+
+  # The way in. A slice has to reserve what its services do, or theirs has no effect.
+  # No OOMScoreAdjust on tailscaled: Tailscale SSH sessions, and all they start, would
+  # inherit it. earlyoom avoids both below.
+  systemd.slices.system.sliceConfig.MemoryMin = "512M";
+  systemd.services.tailscaled.serviceConfig.MemoryMin = "256M";
+  systemd.services.sshd.serviceConfig.MemoryMin = "64M";
 
   # Writes the limits into every Rex pane's cgroup, including ones made later.
   systemd.user.services.rex-pane-limits = {
