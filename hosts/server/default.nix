@@ -21,6 +21,7 @@
     ./agents.nix
     ./ram-rgb.nix # the RAM lighting follows the dark in Montreal
     ./server-metrics.nix # node_exporter on a local socket, for the Mac's menu bar
+    ./limits.nix # memory and CPU caps so agents cannot take the server down
     (import ../common/creds.nix "server")
     ../common/ssh.nix
     ../common/zsh.nix
