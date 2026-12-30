@@ -16,6 +16,7 @@ in
     ./apps.nix
     ./audio.nix
     ./burn-bar.nix
+    ./flameshot.nix
     ./macos.nix
     ./neon-usage.nix
     ./samsung.nix
