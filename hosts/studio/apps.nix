@@ -62,6 +62,7 @@
       "firefox"
       "obsidian"
       "claude"
+      "claude-duet" # Claude Duet, the agent app; sign in once. Updates itself
       "chatgpt"
       "zoom"
       "slack"
