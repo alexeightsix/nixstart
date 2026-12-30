@@ -16,7 +16,9 @@ in
     ./apps.nix
     ./capso.nix
     ./audio.nix
+    ./burn-bar.nix
     ./macos.nix
+    ./neon-usage.nix
     ./samsung.nix
     ./tv.nix
     ../common/fonts.nix

@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-27T17:04:25Z",
+  "agents": [
+    {
+      "id": "claude",
+      "name": "Claude",
+      "status": "partial",
+      "limits": [
+        {
+          "name": "weekly_all",
+          "group": "weekly",
+          "scope": null,
+          "windowMinutes": null,
+          "usedPercent": 2,
+          "remainingPercent": 98.0,
+          "resetsAt": "2027-01-03T10:00:00+00:00",
+          "active": true,
+          "severity": "normal"
+        },
+        {
+          "name": "weekly_scoped",
+          "group": "weekly",
+          "scope": "Fable",
+          "windowMinutes": null,
+          "usedPercent": 0,
+          "remainingPercent": 100.0,
+          "resetsAt": "2027-01-03T10:00:00+00:00",
+          "active": false,
+          "severity": "normal"
+        }
+      ],
+      "errors": [],
+      "warnings": [
+        "Claude local usage statistics are unavailable"
+      ],
+      "source": {
+        "freshAt": "2026-12-27T17:03:30Z"
+      }
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "status": "ok",
+      "limits": [
+        {
+          "name": "codex",
+          "group": "primary",
+          "scope": "codex",
+          "windowMinutes": 10080,
+          "usedPercent": 30,
+          "remainingPercent": 70.0,
+          "resetsAt": "2027-01-02T22:28:55Z",
+          "active": true,
+          "severity": "normal"
+        }
+      ],
+      "errors": [],
+      "warnings": [],
+      "source": {
+        "freshAt": "2026-12-27T17:04:25Z"
+      }
+    },
+    {
+      "id": "neon",
+      "name": "Gemini Neon",
+      "status": "ok",
+      "limits": [
+        {
+          "name": "weekly_gemini_models",
+          "group": "weekly",
+          "scope": "Shared Gemini limits",
+          "windowMinutes": 10080,
+          "usedPercent": 0.0,
+          "remainingPercent": 100.0,
+          "resetsAt": "2027-01-03T16:40:47Z",
+          "active": true,
+          "severity": "normal"
+        },
+        {
+          "name": "5h_gemini_models",
+          "group": "5h",
+          "scope": "Shared Gemini limits",
+          "windowMinutes": 300,
+          "usedPercent": 0.0,
+          "remainingPercent": 100.0,
+          "resetsAt": "2026-12-27T22:03:48Z",
+          "active": true,
+          "severity": "normal"
+        }
+      ],
+      "errors": [],
+      "warnings": [],
+      "source": {
+        "freshAt": "2026-12-27T17:03:49Z"
+      }
+    }
+  ]
+}

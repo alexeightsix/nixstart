@@ -52,6 +52,10 @@ in
   # Neovim config from shared/.
   xdg.configFile."nvim".source = ../../shared/nvim;
 
+  # Rex's keys: ctrl+b, and ctrl+p for the command palette.
+  xdg.configFile."rex/init.lua".source = ../../shared/dotfiles/rex/init.lua;
+  xdg.configFile."rex/keys.lua".source = ../../shared/dotfiles/rex/keys.lua;
+
   # Rex's theme and font are app settings: hosts/studio/rex-settings.sh, which
   # needs Remote Control (Settings > General): it lets the rex command, so any
   # program running as you, change the app.
