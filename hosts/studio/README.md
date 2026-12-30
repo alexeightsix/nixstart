@@ -11,7 +11,7 @@
    bash ~/dev/nixstart/hosts/studio/setup.sh
    ```
 
-3. Allow what macOS asks for: AeroSpace, Tinycast, Karabiner, Capso, TV On, Hex.
+3. Allow what macOS asks for: AeroSpace, Tinycast, Karabiner, TV On, Hex.
 4. Sign in to Tailscale (name it `studio`) and Google Drive (personal account).
 5. In Finder, open Google Drive and press **Enable**.
 6. Run `hosts/studio/setup.sh` again. Your music is in `~/Audio`.
@@ -78,9 +78,6 @@ In Rex they are as on Windows: Ctrl is Ctrl, Alt is Command, and Ctrl+Shift+C / 
 | Option+A | Workspace 4 |
 | Option+E | Finder |
 | Option+V | Clipboard history |
-| Ctrl+; | Screenshot the screen |
-| Option+; | Capso: area, window, scrolling, video |
-| Fn+F10 | Screenshot an area |
 | Option+T | TV on |
 | End twice | Type the saved text (`saved-text set` saves it) |
 | Option+Z | Dictate; again to type it |

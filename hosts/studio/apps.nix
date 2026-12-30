@@ -88,7 +88,6 @@
       "grok-bot"
       "etcher"
       "anomaly-hex" # Hex, voice dictation, as on the laptop: Option+Z
-      "capso" # screenshots and screen recording (capso.nix)
       "keepingyouawake" # menu bar switch that keeps the screen on
       "orbstack" # Docker and Linux machines. 2.2.5; updates itself
     ];

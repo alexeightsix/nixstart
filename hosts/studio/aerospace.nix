@@ -107,7 +107,6 @@ in
         "exec-and-forget open -g '/Applications/Nix Apps/Itsycal.app'" # the calendar in the menu bar
         "exec-and-forget open -ga Obsidian"
         "exec-and-forget open -ga Hex" # Option+Z needs it running
-        "exec-and-forget open -ga Capso" # so do its keys (capso.nix)
       ];
 
       mode.main.binding = lib.mergeAttrsList [
@@ -228,12 +227,6 @@ in
         # 10: settings, sound and MIDI.
         (assign "com.apple.systempreferences" 10)
         (assign "com.apple.audio.AudioMIDISetup" 10)
-
-        # Capso's capture overlay and cards must never tile.
-        {
-          "if".app-id = "com.awesomemacapps.capso";
-          run = [ "layout floating" ];
-        }
       ];
     };
   };
