@@ -1,5 +1,5 @@
--- Rex's shortcuts, with the ctrl+b prefix. A Rex server gives them to its own tabs only, so
--- this is for the tabs of the Mac (hosts/studio/home.nix).
+-- Rex's shortcuts, with the ctrl+b prefix. The app takes them from the Mac's own Rex server
+-- (hosts/studio/home.nix), also in tabs that another server hosts: that one needs no copy.
 local bind = rex.bind
 
 -- The prefix itself, and Ctrl+L, which moves between panes below.
