@@ -60,6 +60,7 @@
       "forklift" # file manager with tabs and dual panes, beside Finder
       "karabiner-elements" # End twice, Option+L (shared/dotfiles/karabiner)
       "firefox"
+      "ladybird" # alpha releases, newer than the snapshot in nixpkgs. Updates itself
       "obsidian"
       "claude"
       "claude-duet" # Claude Duet, the agent app; sign in once. Updates itself
