@@ -1,7 +1,11 @@
 # macOS settings: what AeroSpace needs, the habits carried over
 # (a hidden Dock, key repeat), and staying awake so the
 # Mac is always reachable over Tailscale and Rex.
-_: {
+{ config, ... }:
+let
+  user = config.system.primaryUser;
+in
+{
   system.defaults = {
     # Its version is pinned in packages/disbar.
     CustomUserPreferences."com.stuible.Disbar".SUEnableAutomaticChecks = false;
@@ -86,9 +90,22 @@ _: {
     # Clicking the wallpaper doesn't push every window away.
     WindowManager.EnableStandardClickToShowDesktop = false;
 
-    # Screenshots from the built-in tool (Cmd+Shift+4) land here, not on the desktop.
+    # If the built-in screenshot tool is opened by hand, it saves here. Its keys are off, below.
     screencapture.location = "~/Pictures/Screenshots";
   };
+
+  # macOS's own screenshot tool can't be uninstalled, so its keys are off: Cmd+Shift+3
+  # and 4 (28 to 31, with and without Ctrl) and Cmd+Shift+5 (184). -dict-add, because
+  # CustomUserPreferences would replace every other macOS shortcut setting.
+  system.activationScripts.postActivation.text = ''
+    echo "turning off macOS's screenshot keys..." >&2
+    as_user() { launchctl asuser "$(id -u ${user})" sudo --user=${user} -- "$@"; }
+    for key in 28 29 30 31 184; do
+      as_user defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys \
+        -dict-add "$key" '<dict><key>enabled</key><false/></dict>'
+    done
+    as_user /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u || true
+  '';
 
   # A desktop that hosts a Rex server and is reached over Tailscale: never
   # sleep, back on after a power cut. The display still sleeps.

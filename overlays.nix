@@ -51,6 +51,7 @@ inputs: final: prev: {
   saved-text = final.callPackage ./packages/saved-text { };
   healthcheck = final.callPackage ./packages/healthcheck { };
   move-checkout = final.callPackage ./packages/move-checkout { };
+  burn-bar = final.callPackage ./packages/burn-bar { };
   creds = final.callPackage ./packages/creds { };
   tv = final.callPackage ./packages/tv { };
   backup-dev = final.callPackage ./packages/backup-dev { };

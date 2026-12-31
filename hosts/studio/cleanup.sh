@@ -32,6 +32,7 @@ if [[ -x $brew ]]; then
     "$brew" uninstall --cask "$1" || failed=1
   }
   drop blackhole-2ch
+  drop capso
 
   # Chrome comes from Nix now; this is the older second copy. Your profile stays.
   if [[ -d "/Applications/Nix Apps/Google Chrome.app" && -d /opt/homebrew/Caskroom/google-chrome ]]; then

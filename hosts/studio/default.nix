@@ -14,9 +14,11 @@ in
     ./aerospace.nix
     ./agent-bell.nix
     ./apps.nix
-    ./capso.nix
     ./audio.nix
+    ./burn-bar.nix
+    ./flameshot.nix
     ./macos.nix
+    ./neon-usage.nix
     ./samsung.nix
     ./tv.nix
     ../common/fonts.nix

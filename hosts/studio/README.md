@@ -11,12 +11,12 @@
    bash ~/dev/nixstart/hosts/studio/setup.sh
    ```
 
-3. Allow what macOS asks for: AeroSpace, Tinycast, Karabiner, Capso, TV On, Hex.
+3. Allow what macOS asks for: AeroSpace, Tinycast, Karabiner, Flameshot, TV On, Hex.
 4. Sign in to Tailscale (name it `studio`) and Google Drive (personal account).
 5. In Finder, open Google Drive and press **Enable**.
 6. Run `hosts/studio/setup.sh` again. Your music is in `~/Audio`.
 7. In System Settings → Internet Accounts, add Google and leave only **Calendars** on. Open Itsycal and allow it to see your calendars.
-8. In System Settings → Menu Bar → **Menu Bar Controls**, turn off all but Itsycal and KeepingYouAwake.
+8. In System Settings → Menu Bar → **Menu Bar Controls**, turn off all but Itsycal and KeepingYouAwake, and leave **burn-bar** on if it is listed.
 9. Open Disbar, click **Allow…** for the two settings files, skip Protection Override, and choose **None** for **All Apps**. Turn on **Open at login**.
 10. On the PS5: Settings → System → Remote Play → turn it on, then **Link Device**. Run `tv ps5-link` and type its code.
 
@@ -79,7 +79,6 @@ In Rex they are as on Windows: Ctrl is Ctrl, Alt is Command, and Ctrl+Shift+C / 
 | Option+E | Finder |
 | Option+V | Clipboard history |
 | Ctrl+; | Screenshot the screen |
-| Option+; | Capso: area, window, scrolling, video |
 | Fn+F10 | Screenshot an area |
 | Option+T | TV on |
 | End twice | Type the saved text (`saved-text set` saves it) |

@@ -60,8 +60,10 @@
       "forklift" # file manager with tabs and dual panes, beside Finder
       "karabiner-elements" # End twice, Option+L (shared/dotfiles/karabiner)
       "firefox"
+      "ladybird" # alpha releases, newer than the snapshot in nixpkgs. Updates itself
       "obsidian"
       "claude"
+      "claude-duet" # Claude Duet, the agent app; sign in once. Updates itself
       "chatgpt"
       "zoom"
       "slack"
@@ -87,7 +89,6 @@
       "grok-bot"
       "etcher"
       "anomaly-hex" # Hex, voice dictation, as on the laptop: Option+Z
-      "capso" # screenshots and screen recording (capso.nix)
       "keepingyouawake" # menu bar switch that keeps the screen on
       "orbstack" # Docker and Linux machines. 2.2.5; updates itself
     ];
