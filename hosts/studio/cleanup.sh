@@ -33,6 +33,7 @@ if [[ -x $brew ]]; then
   }
   drop blackhole-2ch
   drop capso
+  defaults delete com.awesomemacapps.capso 2>/dev/null || true # its settings
 
   # Chrome comes from Nix now; this is the older second copy. Your profile stays.
   if [[ -d "/Applications/Nix Apps/Google Chrome.app" && -d /opt/homebrew/Caskroom/google-chrome ]]; then

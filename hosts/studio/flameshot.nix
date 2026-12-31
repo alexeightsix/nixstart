@@ -6,18 +6,21 @@ let
   # Opened as an app and not from its path in the store, so macOS asks for Screen
   # Recording for Flameshot itself and not for AeroSpace.
   flameshot = args: "exec-and-forget open -n -a '/Applications/Nix Apps/flameshot.app' --args ${args}";
+  keys = {
+    # Ctrl+; as on Linux and Windows: the screen the pointer is on, ready to edit.
+    # The Keychron's Ctrl sends Command, except in Rex, where it is Ctrl.
+    cmd-semicolon = flameshot "screen --edit";
+    ctrl-semicolon = flameshot "screen --edit";
+    f10 = flameshot "gui";
+  };
 in
 {
   environment.systemPackages = [ pkgs.flameshot ];
 
   services.aerospace.settings = {
-    mode.main.binding = {
-      # Ctrl+; as on Linux and Windows: the screen the pointer is on, ready to edit.
-      # The Keychron's Ctrl sends Command, except in Rex, where it is Ctrl.
-      cmd-semicolon = flameshot "screen --edit";
-      ctrl-semicolon = flameshot "screen --edit";
-      f10 = flameshot "gui";
-    };
+    # In every mode, so the keys always work.
+    mode.main.binding = keys;
+    mode.resize.binding = keys;
     # Its capture overlay must never tile.
     on-window-detected = [
       {

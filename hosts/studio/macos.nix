@@ -94,7 +94,9 @@ in
     screencapture.location = "~/Pictures/Screenshots";
   };
 
-  # macOS's own screenshot tool can't be uninstalled, so its keys are off: Cmd+Shift+3
+  # macOS's own screenshot and screen recording tool is on the sealed system volume and
+  # can't be uninstalled, so its agent, its Control Center button and its keys are off.
+  # Flameshot (flameshot.nix) is the only one. The keys: Cmd+Shift+3
   # and 4 (28 to 31, with and without Ctrl) and Cmd+Shift+5 (184). -dict-add, because
   # CustomUserPreferences would replace every other macOS shortcut setting.
   system.activationScripts.postActivation.text = ''
@@ -104,6 +106,8 @@ in
       as_user defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys \
         -dict-add "$key" '<dict><key>enabled</key><false/></dict>'
     done
+    launchctl disable "gui/$(id -u ${user})/com.apple.screencaptureui.agent" || true
+    as_user pluginkit -e ignore -i com.apple.controls.screenshot || true
     as_user /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u || true
   '';
 
