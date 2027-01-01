@@ -28,7 +28,7 @@ let
     exec /usr/bin/osascript -e 'tell application "loginwindow" to «event aevtrrst»'
   '';
 
-  # Runs on every workspace change. Chrome is always on 3, Rex on 4, ForkLift on 5
+  # Runs on every workspace change. Rex is always on 4, ForkLift on 5
   # and Obsidian on 6: open the app if it has no window. Any other empty workspace
   # has nothing selected, as in i3: macOS would otherwise keep the last app in front, with its name in the menu bar and
   # your typing going to it. The Finder desktop is what macOS calls nothing
@@ -39,7 +39,6 @@ let
     open=$("$aerospace" list-windows --all --format "%{app-bundle-id}")
     keep() { grep -qFx "$1" <<<"$open" || /usr/bin/open "$2"; exit 0; }
     case "$AEROSPACE_FOCUSED_WORKSPACE" in
-      3) keep com.google.Chrome "/Applications/Nix Apps/Google Chrome.app" ;;
       4) keep com.superlogical.rex /Applications/Rex.app ;;
       5) keep com.binarynights.ForkLift /Applications/ForkLift.app ;;
       6) keep md.obsidian /Applications/Obsidian.app ;;
@@ -94,8 +93,8 @@ in
 
       exec-on-workspace-change = [ "${onWorkspaceChange}" ];
 
-      # Opened at login, each on its workspace by the rules below: Chrome 3,
-      # Rex 4, ForkLift 5, Obsidian 6. Zoom, Slack, Discord and Teams are opened by hand
+      # Opened at login, each on its workspace by the rules below: Rex 4,
+      # ForkLift 5, Obsidian 6. Chrome has no workspace of its own. Zoom, Slack, Discord and Teams are opened by hand
       # and still go to 7. Not Live or Firefox either, and
       # Firefox has no workspace of its own: it opens where you are.
       # -g opens without stealing focus.
@@ -199,9 +198,6 @@ in
             "move-node-to-workspace 1"
           ];
         }
-
-        # 3: browsers.
-        (assign "com.google.Chrome" 3)
 
         # 4: Rex, Claude and ChatGPT.
         (assign "com.superlogical.rex" 4)

@@ -91,7 +91,6 @@ In Rex they are as on Windows: Ctrl is Ctrl, Alt is Command, and Ctrl+Shift+C / 
 | Workspace | Apps |
 | --- | --- |
 | 1 | Live |
-| 3 | Chrome |
 | 4 | Rex, Claude, ChatGPT |
 | 5 | ForkLift |
 | 6 | Obsidian |
